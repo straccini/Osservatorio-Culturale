@@ -9,6 +9,24 @@
 
 ---
 
+## ✅ GESTIONE AUTOMATICA DEI MODELLI — ATTIVA
+
+**Stato: ATTIVA** (decisione di Silvano, opzione C). Vale per ogni sessione su questo progetto, senza che l'utente debba chiederlo.
+
+**Regola per Claude**: quando delego lavoro (tool `Agent`, sessioni figlie) scelgo io il modello più economico adeguato, usando gli agenti in `.claude/agents/`. All'inizio di ogni sessione ricordo in una riga che la gestione automatica è attiva. Non posso cambiare il modello della sessione principale (lo sceglie l'utente dal selettore): posso solo assegnare il modello a ciò che delego.
+
+| Lavoro | Agente | Modello |
+|---|---|---|
+| Ricerca fonti, bandi, notizie, lettura file, riepiloghi | `ricerca-fonti` | Haiku |
+| Codice Osservatorio Culturale (GAS, HTML/JS, Fogli) | `sviluppo-gas` | Sonnet |
+| QA e collaudo prima di `clasp push`/deploy (sola lettura) | `qa-osservatorio` | Sonnet |
+| Documenti di progettazione culturale (PSPP, bandi, candidature, piani) | `progettazione-culturale` | Sonnet |
+| Revisione strategica / decisioni architetturali | `revisione-strategica` | Opus, **solo su richiesta esplicita** |
+
+Regole: (1) nel dubbio, il modello più leggero che garantisca la qualità; se il risultato è debole, riprovo con quello superiore e lo dichiaro. (2) Opus mai senza richiesta o conferma. (3) Le regole su codice funzionante (conferma e snapshot git) restano prevalenti. (4) La tabella è un punto di partenza non misurato: da rivedere dopo qualche settimana d'uso.
+
+---
+
 ## Mappa file → responsabilità
 
 ### Costanti e configurazione
