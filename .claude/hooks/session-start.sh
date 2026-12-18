@@ -19,6 +19,11 @@ else
   echo "ATTENZIONE: CLAUDE.md non trovato in $CLAUDE_MD — contesto di progetto non caricato." >&2
 fi
 
+# Banner gestione automatica modelli (richiesta Silvano): sempre visibile, a ogni avvio.
+echo ""
+echo "=== GESTIONE AUTOMATICA MODELLI: ATTIVA === (regole in CLAUDE.md, agenti in .claude/agents/)"
+echo "Dichiara in una riga all'utente, a inizio sessione, che e' attiva e assegna il modello giusto a ogni agente delegato."
+
 # ---------------------------------------------------------------------------
 # v4.38 — Promemoria skill "gstack-openclaw" (richiesta Silvano 25/09/2026).
 # A OGNI inizio/ripresa sessione, se sono passate >4h dall'ultimo promemoria,
