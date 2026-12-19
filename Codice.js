@@ -2344,13 +2344,32 @@ function getDigestLog() {
 // --- Digest send/build functions extracted to DigestService.js (Sprint 2, 2026-05-26) ---
 
 // -- SCANNER RSS ---------------------------------------------------
+// v4.18.x — Fix timeout 6 min (GAS): budget di tempo + cursore di ripresa + tetto AI per run.
+// Se il budget finisce, il cursore (ScriptProperties) ricorda da quale fonte ripartire
+// al prossimo giro; gli articoli non salvati vengono ritrovati perche' il dedup per URL li ignora solo se gia' salvati.
+const SCAN_SOURCES_BUDGET_MS = 270000;  // 4m30s: margine di sicurezza sul limite di 6 min
+const SCAN_SOURCES_MAX_AI    = 20;      // max articoli elaborati con Claude per esecuzione
+const SCAN_SOURCES_SLEEP_MS  = 250;     // pausa tra chiamate AI (era 600)
+const SCAN_SOURCES_CURSOR    = 'SCAN_SOURCES_CURSOR';
+
 function scanSources() {
+  const t0 = Date.now();
   const SS=getMainSS();
   const fonti=getFonti().fonti.filter(f=>f.Attiva);
   const sh=SS.getSheetByName(SH.ITEMS);
   const existing=getExistingURLs(sh);
-  let added=0;
-  for(const fonte of fonti) {
+  const props = PropertiesService.getScriptProperties();
+  const n = fonti.length;
+  let start = parseInt(props.getProperty(SCAN_SOURCES_CURSOR) || '0', 10);
+  if (!(start >= 0 && start < n)) start = 0;
+  let added=0, aiCalls=0, stopped=false, nextCursor=0;
+  for(let k=0; k<n; k++) {
+    const idx = (start + k) % n;
+    const fonte = fonti[idx];
+    // Budget di tempo o tetto AI raggiunto: salva il punto di ripresa ed esci
+    if (Date.now() - t0 > SCAN_SOURCES_BUDGET_MS || aiCalls >= SCAN_SOURCES_MAX_AI) {
+      stopped = true; nextCursor = idx; break;
+    }
     try {
       Logger.log(' Fonte: ' + fonte.Nome);
       const rssUrl = fonte.RSSURL || fonte.URL;
@@ -2362,7 +2381,13 @@ function scanSources() {
         // v4.18.41 — Dedup at-source con URL canonicalizzato (rimuove utm_*, trailing slash, ecc.)
         const itemKey = (typeof _canonicalUrl_ === 'function') ? _canonicalUrl_(item.url) : item.url;
         if(existing.has(itemKey)) continue;
-        Utilities.sleep(600);
+        // Budget/tetto raggiunti a meta' fonte: la fonte resta il punto di ripresa
+        // (gli articoli gia' salvati sono saltati dal dedup, gli altri verranno elaborati al prossimo giro)
+        if (Date.now() - t0 > SCAN_SOURCES_BUDGET_MS || aiCalls >= SCAN_SOURCES_MAX_AI) {
+          stopped = true; nextCursor = idx; break;
+        }
+        Utilities.sleep(SCAN_SOURCES_SLEEP_MS);
+        aiCalls++;
         const ai = processWithAI(item.titolo, item.estratto, fonte.Ambito);
         saveItem(sh, item, fonte, ai);
         existing.add(itemKey);
@@ -2370,11 +2395,17 @@ function scanSources() {
         nuovi++;
       }
       Logger.log('  OK ' + nuovi + ' nuovi / ' + items.length + ' trovati');
+      // Interrotta a meta' fonte: non marcarla come completata, il prossimo giro riparte da qui
+      if (stopped) break;
       updateFonteLastScan(SS, fonte.ID, items.length);
     } catch(err) {
       Logger.log('  ERR fonte "' + fonte.Nome + '": ' + err.message.substring(0,80));
     }
   }
+  // Salva il punto di ripresa (0 = giro completo, si riparte dalla prima fonte)
+  try { props.setProperty(SCAN_SOURCES_CURSOR, String(stopped ? nextCursor : 0)); } catch(eCur) {}
+  Logger.log('scanSources: ' + added + ' nuovi, ' + aiCalls + ' chiamate AI, ' + Math.round((Date.now()-t0)/1000) + 's' +
+             (stopped ? ' — INTERROTTO per budget, ripresa dalla fonte #' + nextCursor + ' di ' + n : ' — giro completo'));
   return added;
 }
 
