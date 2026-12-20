@@ -3,7 +3,7 @@
  *  Workflow_unified.gs — API unificata "leggi → memorizza → archivia"
  * ============================================================================
  *  Sprint 1.1 (INT-6 · 2026-04-29)
- *  Autore: Silvano Straccini / Duemilamusei
+ *  Autore: Silvano Straccini / Sinopia
  *
  *  SCOPO
  *  -----
@@ -52,11 +52,17 @@ function _wfConfig_(tipo) {
     case 'bando':
       return {
         getSheet: function() { return getSheetRadar(); },
-        colLetto:    (typeof COL !== 'undefined' && COL.LETTO_BANDO)    ? COL.LETTO_BANDO    : null,
-        colSalvato:  (typeof COL !== 'undefined' && COL.SALVATO)        ? COL.SALVATO        : null,
-        // Bandi usano colonna STATO_RECORD con valori 'attivo'/'archiviato' (testo).
+        // v4.27.74 — SCHEMA COL_B (Bandi_v5), non piu' COL (vecchio RADAR).
+        // Le collisioni erano gravi: COL.LETTO_BANDO=20 cadeva su
+        // COL_B.SOMMARIO (il "letto" avrebbe cancellato la descrizione del
+        // bando) e COL.STATO_RECORD=18 su COL_B.URL_VALIDATO (archiviazione
+        // mai registrata). Verificato il 31/07: 0 righe corrotte su 2421,
+        // quindi nessun recupero dati necessario.
+        colLetto:    (typeof COL_B !== 'undefined' && COL_B.LETTO)         ? COL_B.LETTO         : 25,
+        colSalvato:  (typeof COL_B !== 'undefined' && COL_B.SALVATO)       ? COL_B.SALVATO       : 26,
+        // Bandi usano colonna StatoRecord con valori 'attivo'/'archiviato' (testo).
         statoMode: 'text',
-        colStato:    (typeof COL !== 'undefined' && COL.STATO_RECORD)   ? COL.STATO_RECORD   : null,
+        colStato:    (typeof COL_B !== 'undefined' && COL_B.STATO_RECORD)  ? COL_B.STATO_RECORD  : 24,
         valArch:  'archiviato',
         valAttivo:'attivo',
         // Per archiviazione automatica/eliminazione bulk (riusa funzioni esistenti).
@@ -161,6 +167,11 @@ function markRead(tipo, id) {
 function toggleSaved(tipo, id) {
   // Role guard: richiede almeno lettore (livello >= 1)
   try {
+    // v4.47.0 — con la raccolta personale attiva la casella globale Salvato è dismessa:
+    // il browser passa già da raccoltaAggiungi/raccoltaTogli; qui non si scrive nulla.
+    if (typeof _racAttivaPer_ === 'function' && _racAttivaPer_('')) {
+      return { ok: false, error: 'usa la raccolta personale' };
+    }
     var _u = getCurrentUser_v44();
     if (!_u || _u.ruolo === 'guest' || _u.ruolo === 'anonimo' || _u.ruolo === 'ospite') {
       return { error: 'Azione riservata agli utenti registrati' };
@@ -190,22 +201,59 @@ function toggleSaved(tipo, id) {
 // Per items: Archiviato = true. Per podcast: StatoRecord = 'archiviato'.
 // ============================================================================
 
-function archive(tipo, id) {
-  // Role guard: richiede almeno lettore (livello >= 1)
+// v4.27.45 — Gate redazione: archiviare/cestinare/ripristinare è GESTIONE
+// RISORSE, riservata a redattori (livello 2) e admin (livello 3). Il token di
+// sessione arriva dal frontend (_tok_()); fallback su _isCurrentUserAdmin_
+// per l'esecuzione dall'editor GAS (Session attiva).
+function _wfIsEditorOrAdmin_(token) {
   try {
-    var _u = getCurrentUser_v44();
-    if (!_u || _u.ruolo === 'guest' || _u.ruolo === 'anonimo' || _u.ruolo === 'ospite') {
-      return { error: 'Azione riservata agli utenti registrati' };
+    if (typeof getRuoloCorrente === 'function') {
+      var r = getRuoloCorrente(token || null);
+      if (r && Number(r.livello) >= 2) return true;
     }
   } catch(e) {}
+  try { if (typeof _isCurrentUserAdmin_ === 'function' && _isCurrentUserAdmin_(token || null)) return true; } catch(e2) {}
+  return false;
+}
+
+/**
+ * v4.27.73 — Imposta StatoRecord su una riga di Bandi_v5 (fonte reale dei bandi).
+ * @param {number} riga indice riga del foglio (1-based, come l'id servito)
+ * @param {string} stato 'archiviato' | 'attivo'
+ */
+function _wfArchiviaBandoV5_(riga, stato) {
+  // v4.27.74 — delega a BandiCicloVita, che traccia anche DataArchiviazione
+  // (senza quella data la purge non sa quando scadono gli archiviati).
+  if (typeof bcvSetStato === 'function') return bcvSetStato(riga, stato);
+  try {
+    if (!riga || riga < 2) return { ok:false, error:'riga non valida: ' + riga };
+    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName('Bandi_v5');
+    if (!sh) return { ok:false, error:'foglio Bandi_v5 assente' };
+    if (riga > sh.getLastRow()) return { ok:false, error:'riga fuori range' };
+    var col = (typeof COL_B !== 'undefined' && COL_B.STATO_RECORD) ? COL_B.STATO_RECORD : 24;
+    sh.getRange(riga, col).setValue(stato);
+    return { ok:true, riga: riga, stato: stato };
+  } catch (e) { return { ok:false, error:e.message }; }
+}
+
+function archive(tipo, id, token) {
+  // v4.27.45 — solo redattori/admin (prima bastava essere registrati)
+  if (!_wfIsEditorOrAdmin_(token)) {
+    return { ok:false, error: 'Azione riservata a redattori e amministratori' };
+  }
   try {
     var c = _wfConfig_(tipo);
 
     if (tipo === 'bando' || tipo === 'bandi') {
-      // Riusa archiviaRecord esistente
-      if (typeof archiviaRecord === 'function') {
-        return archiviaRecord({ id: id });
-      }
+      // v4.27.73 — FIX CRITICO: la fonte dei bandi è Bandi_v5 (getBandiV5) e
+      // l'id è l'INDICE DI RIGA di quel foglio. archiviaRecord() scriveva
+      // invece sul vecchio foglio RADAR alla stessa riga → il bando non
+      // spariva mai (e si toccava un record diverso). Ora si archivia su
+      // Bandi_v5; RADAR resta come fallback per gli id legacy 'rNN'.
+      var idStr = String(id || '');
+      if (/^\d+$/.test(idStr)) return _wfArchiviaBandoV5_(Number(idStr), 'archiviato');
+      if (typeof archiviaRecord === 'function') return archiviaRecord({ id: idStr });
     }
 
     if (c.statoMode === 'boolean') {
@@ -228,21 +276,19 @@ function archive(tipo, id) {
 // Ripristina un record archiviato (lo riporta ATTIVO/non-archiviato).
 // ============================================================================
 
-function restore(tipo, id) {
-  // Role guard: richiede almeno lettore (livello >= 1)
-  try {
-    var _u = getCurrentUser_v44();
-    if (!_u || _u.ruolo === 'guest' || _u.ruolo === 'anonimo' || _u.ruolo === 'ospite') {
-      return { error: 'Azione riservata agli utenti registrati' };
-    }
-  } catch(e) {}
+function restore(tipo, id, token) {
+  // v4.27.45 — solo redattori/admin (gestione risorse)
+  if (!_wfIsEditorOrAdmin_(token)) {
+    return { ok:false, error: 'Azione riservata a redattori e amministratori' };
+  }
   try {
     var c = _wfConfig_(tipo);
 
     if (tipo === 'bando' || tipo === 'bandi') {
-      if (typeof ripristinaRecord === 'function') {
-        return ripristinaRecord({ id: id });
-      }
+      // v4.27.73 — come archive(): id numerico = riga di Bandi_v5
+      var idStrR = String(id || '');
+      if (/^\d+$/.test(idStrR)) return _wfArchiviaBandoV5_(Number(idStrR), 'attivo');
+      if (typeof ripristinaRecord === 'function') return ripristinaRecord({ id: idStrR });
     }
 
     if (c.statoMode === 'boolean') {
@@ -298,21 +344,96 @@ function autoArchiveOld(tipo, sogliaGiorni) {
 // Nei prossimi sprint si aggiunge il filtro per data archiviazione.
 // ============================================================================
 
-function autoDeleteVeryOld(tipo, sogliaMesi) {
+function autoDeleteVeryOld(tipo, sogliaMesi, opts) {
+  // v4.20 — Gate: solo admin dal frontend; trigger schedulati passano (nessun contesto utente)
+  if (opts && opts.token && typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(opts.token)) {
+    return { ok:false, error:'forbidden' };
+  }
   try {
     var c = _wfConfig_(tipo);
     sogliaMesi = sogliaMesi || (typeof OC_AUTO_DELETE_MONTHS !== 'undefined' ? OC_AUTO_DELETE_MONTHS : 12);
+    var sogliaMs = sogliaMesi * 30 * 86400000; // approssimazione mese = 30gg
+    var oggi = new Date(); oggi.setHours(0,0,0,0);
+    var cutoff = new Date(oggi.getTime() - sogliaMs);
 
+    // --- Items / News: foglio Items, colonna Archiviato (boolean) + DataAcquisizione ---
     if (tipo === 'item' || tipo === 'news' || tipo === 'items') {
-      if (typeof eliminaArchiviatiTutti === 'function') {
-        return eliminaArchiviatiTutti();
+      var shName = (c && c.sheetName) ? c.sheetName : 'Items';
+      var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+      var sh = ss.getSheetByName(shName);
+      if (!sh || sh.getLastRow() < 2) return { ok:true, eliminati:0 };
+      var rows = sh.getDataRange().getValues(), h = rows[0];
+      var archI = h.indexOf('Archiviato'), dataI = h.indexOf('DataAcquisizione'), idI = h.indexOf('ID');
+      if (archI < 0 || dataI < 0) return { ok:false, error:'colonne Archiviato/DataAcquisizione mancanti' };
+      var toDelete = [];
+      for (var i = rows.length - 1; i >= 1; i--) {
+        if (!rows[i][idI]) continue;
+        if (!rows[i][archI]) continue; // solo archiviati
+        var d = rows[i][dataI];
+        if (d instanceof Date && d < cutoff) { toDelete.push(i + 1); }
+        else if (d && !isNaN(new Date(d).getTime()) && new Date(d) < cutoff) { toDelete.push(i + 1); }
       }
+      toDelete.forEach(function(r) { try { sh.deleteRow(r); } catch(e2) {} });
+      return { ok:true, eliminati: toDelete.length };
     }
+
+    // --- Bandi: foglio RADAR BANDI, colonna StatoRecord + Scadenza ---
     if (tipo === 'bando' || tipo === 'bandi') {
-      if (typeof deleteArchivioTutto === 'function') {
-        return deleteArchivioTutto();
+      var sheetRadar = (typeof getSheetRadar === 'function') ? getSheetRadar() : null;
+      if (!sheetRadar || sheetRadar.getLastRow() < 2) return { ok:true, eliminati:0 };
+      var dataR = sheetRadar.getDataRange().getValues();
+      var headR = dataR[0];
+      var iStato = -1, iScad = -1;
+      for (var ci = 0; ci < headR.length; ci++) {
+        var hl = String(headR[ci]).toLowerCase();
+        if (hl === 'statorecord' || hl === 'stato') iStato = ci;
+        if (hl === 'scadenza') iScad = ci;
       }
+      if (iStato < 0) return { ok:false, error:'colonna StatoRecord mancante in RADAR BANDI' };
+      var dateCol = iScad >= 0 ? iScad : -1;
+      var toDeleteB = [];
+      for (var j = dataR.length - 1; j >= 1; j--) {
+        if (String(dataR[j][iStato]) !== 'archiviato') continue;
+        var rawD = dateCol >= 0 ? dataR[j][dateCol] : null;
+        if (!rawD) continue; // senza data, non eliminare
+        var dd = (rawD instanceof Date) ? rawD : new Date(rawD);
+        if (isNaN(dd.getTime())) continue;
+        if (dd < cutoff) { toDeleteB.push(j + 1); }
+      }
+      toDeleteB.forEach(function(r) { try { sheetRadar.deleteRow(r); } catch(e2) {} });
+      return { ok:true, eliminati: toDeleteB.length };
     }
+
+    // --- Podcast / Video / Libro: foglio con StatoRecord testo ---
+    if (tipo === 'podcast' || tipo === 'video' || tipo === 'libro') {
+      var shN = (c && c.sheetName) ? c.sheetName : null;
+      if (!shN) return { ok:false, error:'sheetName mancante per tipo ' + tipo };
+      var ssP = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+      var shP = ssP.getSheetByName(shN);
+      if (!shP || shP.getLastRow() < 2) return { ok:true, eliminati:0 };
+      var rowsP = shP.getDataRange().getValues(), hP = rowsP[0];
+      var statoN = (c.colStatoName) ? c.colStatoName : 'StatoRecord';
+      var iStatoP = hP.indexOf(statoN);
+      // Cerchiamo una colonna data per l'eta
+      var iDataP = hP.indexOf('DataPubblicazione');
+      if (iDataP < 0) iDataP = hP.indexOf('DataAcquisizione');
+      if (iDataP < 0) iDataP = hP.indexOf('DataRilevamento');
+      if (iStatoP < 0) return { ok:false, error:'colonna ' + statoN + ' mancante' };
+      var toDeleteP = [];
+      for (var k = rowsP.length - 1; k >= 1; k--) {
+        if (String(rowsP[k][iStatoP]).toLowerCase() !== 'archiviato') continue;
+        if (tipo === 'video' && !String(rowsP[k][0]).startsWith('VID')) continue;
+        if (tipo === 'podcast' && String(rowsP[k][0]).startsWith('VID')) continue;
+        var rawDP = (iDataP >= 0) ? rowsP[k][iDataP] : null;
+        if (!rawDP) continue;
+        var ddP = (rawDP instanceof Date) ? rawDP : new Date(rawDP);
+        if (isNaN(ddP.getTime())) continue;
+        if (ddP < cutoff) { toDeleteP.push(k + 1); }
+      }
+      toDeleteP.forEach(function(r) { try { shP.deleteRow(r); } catch(e2) {} });
+      return { ok:true, eliminati: toDeleteP.length };
+    }
+
     return { ok:false, error:'eliminazione non disponibile per tipo ' + tipo };
   } catch(e) {
     return { ok:false, error:e.message };
@@ -418,7 +539,9 @@ function autoArchiveAllOld(sogliaGiorni) {
 // Esposta via google.script.run per pulizia massiva da pannello admin.
 // ============================================================================
 
-function autoDeleteAllVeryOld(sogliaMesi) {
+function autoDeleteAllVeryOld(sogliaMesi, token) {
+  // v4.34 SEC — cancellazione massiva: solo admin (client passa il token di sessione).
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden: richiede admin' };
   sogliaMesi = sogliaMesi || (typeof OC_AUTO_DELETE_MONTHS !== 'undefined' ? OC_AUTO_DELETE_MONTHS : 12);
   var out = { ok:true, sogliaMesi: sogliaMesi, results: {}, totale: 0 };
   var tipi = ['bando','item','podcast'];
@@ -474,21 +597,12 @@ function getArchivedItems(tipo) {
       }
     }
     if (tipo === 'bando') {
-      var shb = getSheetRadar();
-      if (!shb || shb.getLastRow() < 2) return { ok: true, items: [] };
-      var rowsb = shb.getDataRange().getValues();
-      var hb = rowsb[0];
-      var statoColB = hb.indexOf('STATO_RECORD');
-      if (statoColB < 0) statoColB = 17;
-      for (var j = 1; j < rowsb.length; j++) {
-        var stato = String(rowsb[j][statoColB] || '').toLowerCase();
-        if (stato === 'archiviato') {
-          items.push({
-            id: rowsb[j][0], titolo: rowsb[j][0], ente: rowsb[j][1],
-            settore: rowsb[j][2], scadenza: rowsb[j][4], tipo: 'bando'
-          });
-        }
-      }
+      // v4.27.74 — FIX ARCHIVIO SEMPRE VUOTO: qui si cercava l'header
+      // 'STATO_RECORD' (Bandi_v5 lo chiama 'StatoRecord') e in mancanza si
+      // ripiegava sull'indice 17 = UrlValidato, dove 'archiviato' non c'è
+      // mai. Anche i campi erano letti con indici del vecchio RADAR.
+      // Unico lettore ora: bcvArchiviati (schema COL_B).
+      if (typeof bcvArchiviati === 'function') items = items.concat(bcvArchiviati(limit || 200));
     }
     if (tipo === 'podcast') {
       var shp = ss.getSheetByName('Podcast');

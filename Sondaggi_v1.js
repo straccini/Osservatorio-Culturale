@@ -148,6 +148,10 @@ function getSondaggioSchema(codice) {
  * @param {Object} data — { codice, risposte, nota, email, consent, museoNome }
  */
 function saveSondaggio(data) {
+  var sessioneResult = null;
+  if (typeof _rateLimited_ === 'function' && _rateLimited_('sondaggio', 10, 3600)) {
+    return { ok: false, error: 'Troppe richieste. Riprova tra qualche minuto.' };
+  }
   try {
     if (!data || !data.codice) return { ok:false, error:'codice sondaggio mancante' };
     if (!data.risposte || typeof data.risposte !== 'object') return { ok:false, error:'risposte mancanti' };
@@ -173,10 +177,10 @@ function saveSondaggio(data) {
       sondaggio.codice,
       sondaggio.nome,
       JSON.stringify(data.risposte),
-      String(data.nota || ''),
-      String(data.email || ''),
+      _sanitizeForCell_(data.nota || ''),
+      _sanitizeForCell_(data.email || ''),
       data.consent === true ? true : false,
-      String(data.museoNome || ''),
+      _sanitizeForCell_(data.museoNome || ''),
       ''
     ]);
 
@@ -185,10 +189,9 @@ function saveSondaggio(data) {
       try { _emailNotificaSondaggio_(sondaggio, data, responseId, scoreSintetico); } catch(eMail) { Logger.log('Mail notifica: ' + eMail.message); }
 
       // Sblocco sessione permanente (come Matrix)
-      var sessioneResult = null;
       try {
-        if (typeof createSessione === 'function') {
-          sessioneResult = createSessione(data.email, 'sondaggio_' + sondaggio.codice);
+        if (typeof _createSessione_ === 'function') {
+          sessioneResult = _createSessione_(data.email, 'sondaggio_' + sondaggio.codice);
           Logger.log('Sessione sondaggio: ' + JSON.stringify(sessioneResult));
         } else {
           Logger.log('WARN: createSessione non disponibile a runtime');
@@ -197,15 +200,15 @@ function saveSondaggio(data) {
 
       // CRM lead scoring (+10pt compilazione sondaggio)
       try {
-        if (typeof crm_recordEvent === 'function') {
-          crm_recordEvent(responseId, 'sondaggio_compilato', 10, {
+        if (typeof crm_recordEvent_ === 'function') {
+          crm_recordEvent_(responseId, 'sondaggio_compilato', 10, {
             codice: sondaggio.codice,
             tematica: sondaggio.tematicaKB,
             score: scoreSintetico
           });
           // +5pt extra se nota libera significativa
           if (data.nota && String(data.nota).trim().length > 10) {
-            crm_recordEvent(responseId, 'sondaggio_nota_libera', 5, { length: String(data.nota).trim().length });
+            crm_recordEvent_(responseId, 'sondaggio_nota_libera', 5, { length: String(data.nota).trim().length });
           }
         }
       } catch(eCrm) { Logger.log('CRM hook sondaggio: ' + eCrm.message); }
@@ -219,7 +222,10 @@ function saveSondaggio(data) {
       sondaggio: sondaggio.nome,
       sessioneCreata: sessioneOk,
       sessioneErrore: (sessioneResult && !sessioneResult.ok) ? (sessioneResult.error || 'unknown') : null,
-      magicLink: (sessioneResult && sessioneResult.magicLink) || null,
+      // v4.28.64 SEC — il link (con token) va al browser SOLO se la sessione è nuova:
+      // per un'email già attiva consegnerebbe a chiunque la sessione del titolare.
+      // In quel caso il titolare riceve il link via email.
+      magicLink: (sessioneResult && sessioneResult.nuova && sessioneResult.magicLink) || null,
       modelliKB: sondaggio.modelliKB || []
     };
   } catch(e) { return { ok:false, error: e.message }; }

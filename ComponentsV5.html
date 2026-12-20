@@ -1,0 +1,557 @@
+<!-- v5 - generato da tools/v5/components-v5.css (sorgente unico, 20/10/2026, Fase 2c). Incluso solo se uiV5. -->
+<style>
+/* ============================================================================
+   OSSERVATORIO CULTURALE SINOPIA — COMPONENTI v5 (struttura B: rail + sezioni)
+   ----------------------------------------------------------------------------
+   Destinazione: nuovo file GAS "ComponentsV5.html" (blocco di stile), incluso
+   DOPO Styles.html quando OC_UI_V5 è attivo. Sovrascrive la shell (sidebar →
+   rail, topbar alleggerita) e definisce i componenti ricorrenti disegnati sul
+   canvas. Prefisso "oc5-" per i componenti nuovi; le classi esistenti usate
+   da Navigation.html (.sidebar, .nav-item, .nav-badge, .topbar, .breadcrumb,
+   .page) vengono RISTILIZZATE, non rinominate: nessun gancio JS cambia.
+   Nessun !important: ordine di inclusione = specificità.
+   ========================================================================== */
+
+/* ---------- 0. Shell ------------------------------------------------------- */
+.app{ grid-template-columns:var(--sidebar-w) minmax(0,1fr); }
+/* v4.51.4 — logo OCS nella barra laterale (prima voce del blocco marchio) */
+.brand-logo{ display:block; margin:0 0 10px; text-decoration:none; line-height:0; }
+.brand-logo img{ height:40px; width:auto; display:block; }
+body.nav-collapsed .brand-logo{ display:none; }
+/* v4.51.4 — pulsanti di apertura e chiusura della barra, resi più visibili */
+.oc5-collapse{ position:absolute; top:12px; right:12px; z-index:6; width:30px; height:30px; display:flex; align-items:center; justify-content:center; background:var(--surface); border:1px solid var(--ink-3); border-radius:var(--r-sm); color:var(--ink); cursor:pointer; transition:background .16s ease, color .16s ease, border-color .16s ease; }
+.oc5-collapse:hover{ color:var(--paper); background:var(--ink); border-color:var(--ink); }
+.oc5-collapse:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.oc5-collapse svg{ width:16px; height:16px; }
+/* a menu chiuso il pulsante di riapertura si accende in negativo */
+.nav-reopen{ position:fixed; left:0; top:78px; z-index:60; width:34px; height:52px; display:none; align-items:center; justify-content:center; background:var(--ink); color:var(--paper); border:0; border-radius:var(--r-sm); cursor:pointer; transition:background .16s ease, width .16s ease; }
+.nav-reopen:hover{ background:var(--accent); width:40px; }
+.nav-reopen:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+body.nav-collapsed .nav-reopen{ display:flex; }
+.nav-reopen svg{ width:18px; height:18px; }
+
+/* v4.37.0 — chiusura laterale del menu (slide dx<->sx) */
+.sidebar{ position:relative; transition:transform .28s ease; }
+.app{ transition:grid-template-columns .28s ease; }
+body.nav-collapsed .app{ grid-template-columns:0 minmax(0,1fr); }
+body.nav-collapsed .sidebar{ transform:translateX(-100%); }
+/* Telefono e tablet: il menu e' un pannello sopra la pagina e non occupa colonna.
+   Va ripetuto qui perche' le regole sopra vengono dopo quelle di Styles.html. */
+@media (max-width:900px){
+  .app, body.nav-collapsed .app{ grid-template-columns:minmax(0,1fr); }
+  .sidebar{ position:fixed; left:0; top:0; z-index:50; visibility:hidden; transition:transform .28s ease, visibility .28s; }
+  .sidebar.open, body.nav-collapsed .sidebar.open{ transform:none; visibility:visible; }
+  body.nav-collapsed .nav-reopen{ display:none; }
+}
+
+/* Rail sinistro (riusa .sidebar + #sidebar + .sidebar.open del drawer mobile) */
+.sidebar{
+  padding:28px 0 32px;
+  border-right:1px solid var(--rule);
+  display:flex; flex-direction:column; justify-content:space-between; gap:48px;
+}
+.sidebar .brand{ padding:0 24px; display:flex; flex-direction:column; gap:10px; }
+.sidebar .brand-mark img{ width:96px; height:52px; object-fit:contain; display:block; }
+.sidebar .brand-sub{ font:600 10px/1.4 var(--font-ui); letter-spacing:var(--track-kicker); text-transform:uppercase; color:var(--ink-2); }
+.sidebar .brand-sub + .brand-sub{ color:var(--ink-3); text-transform:none; letter-spacing:.08em; }
+
+/* Blocco menu: accordion + lingua + social */
+.oc5-rail-menu{ border-top:1px solid var(--ink); display:flex; flex-direction:column; }
+.oc5-rail-toggle{
+  display:flex; align-items:center; justify-content:space-between;
+  height:52px; padding:0 24px; background:var(--paper); border:0; border-bottom:1px solid var(--rule);
+  cursor:pointer; font:600 12px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; color:var(--ink);
+}
+.oc5-rail-toggle svg{ width:14px; height:14px; transition:transform .2s; }
+.oc5-rail-toggle[aria-expanded="false"] svg{ transform:rotate(180deg); }
+/* v4.36.2: la freccia Menu comprime/espande i gruppi a discesa, non nasconde piu il corpo */
+.nav-group-wrap{ padding:8px 0; border-bottom:1px solid var(--rule); }
+.nav-group{ padding:0; }
+.nav-label{ font:600 10px var(--font-ui); letter-spacing:var(--track-kicker); text-transform:uppercase; color:var(--ink-3); padding:12px 24px 4px; }
+.nav-item{
+  display:flex; align-items:center; gap:12px; height:40px; padding:0 24px;
+  color:var(--ink-2); text-decoration:none; font:400 13px var(--font-ui);
+  border-left:2px solid transparent; border-radius:0; background:none;
+}
+.nav-item svg{ width:18px; height:18px; flex:0 0 18px; }
+.nav-item:hover{ color:var(--ink); background:var(--paper); }
+.nav-item.active{ color:var(--ink); font-weight:600; border-left-color:var(--accent); background:var(--accent-soft); }
+.nav-item .lbl{ flex:1; min-width:0; }
+/* Contatori neutri: l'accento resta solo alle scadenze (.is-urgent) */
+.nav-badge{
+  margin-left:auto; font:400 12px var(--font-ui); font-variant-numeric:tabular-nums;
+  color:var(--ink-3); background:none; border:0; padding:0; min-width:0; border-radius:0;
+}
+.nav-badge.is-urgent{ color:var(--accent); font-weight:600; }
+.nav-item.amb{ height:36px; font-size:12px; gap:10px; }
+.nav-item.amb .amb-dot{ width:8px; height:8px; border-radius:50%; flex:0 0 8px; }
+.nav-item.amb .amb-num{ font:600 11px var(--font-ui); color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.nav-item.a1 .amb-dot{background:var(--amb-1)} .nav-item.a2 .amb-dot{background:var(--amb-2)}
+.nav-item.a3 .amb-dot{background:var(--amb-3)} .nav-item.a4 .amb-dot{background:var(--amb-4)}
+.nav-item.a5 .amb-dot{background:var(--amb-5)}
+.matrix-tag{ margin-left:auto; font:italic 11px var(--font-ui); color:var(--ink-3); }
+.oc5-rail-lang{ display:flex; align-items:center; gap:12px; height:48px; padding:0 24px; border-bottom:1px solid var(--rule); font:600 12px var(--font-ui); letter-spacing:.08em; }
+.oc5-rail-lang a{ color:var(--ink-3); text-decoration:none; } .oc5-rail-lang .is-current{ color:var(--ink); }
+.oc5-rail-social{ display:flex; align-items:center; gap:16px; height:48px; padding:0 24px; }
+.oc5-rail-social a{ color:var(--ink); display:inline-flex; width:var(--touch-min); height:var(--touch-min); align-items:center; justify-content:center; margin:0 -14px; }
+.oc5-rail-social svg{ width:16px; height:16px; }
+
+/* Topbar alleggerita (B): niente filetto inferiore, ricerca con solo riga sotto */
+.topbar{ height:var(--topbar-h); padding:12px var(--gutter); border-bottom:0; background:var(--paper); gap:16px; }
+.breadcrumb{ font:13px var(--font-ui); color:var(--ink-3); display:flex; gap:8px; align-items:baseline; }
+.breadcrumb .crumb-root{ font:italic 15px var(--font-serif); color:var(--ink-3); text-decoration:none; }
+.breadcrumb .crumb-current{ color:var(--ink); font-weight:600; }
+.topbar-search,.search-wrap{ border:0; border-bottom:1px solid var(--rule-2); border-radius:0; background:transparent; height:40px; max-width:480px; }
+.topbar-search:focus-within,.search-wrap:focus-within{ border-bottom-color:var(--ink); box-shadow:none; }
+.topbar-icon,.icon-btn,.theme-toggle{ width:40px; height:40px; border-radius:0; border:1px solid transparent; background:var(--paper); color:var(--ink); }
+.topbar-user-btn{ height:40px; padding:0 14px; border:1px solid var(--rule-2); border-radius:0; background:var(--paper); font:500 13px var(--font-ui); color:var(--ink); }
+.oc5-topbar-note{ font:12px var(--font-ui); color:var(--ink-3); }
+
+/* ---------- 1. Testata di pagina ------------------------------------------ */
+.page{ padding:0 var(--gutter) 56px; }
+.oc5-head{ display:flex; align-items:flex-end; justify-content:space-between; gap:24px; flex-wrap:wrap; padding:32px 0; }
+.oc5-head-text{ display:flex; flex-direction:column; gap:8px; }
+.oc5-kicker{ font:600 11px var(--font-ui); letter-spacing:var(--track-kicker); text-transform:uppercase; color:var(--accent); }
+.oc5-h1{ margin:0; font:500 var(--fs-5xl)/1.05 var(--font-serif); color:var(--ink); }
+.oc5-h1 em{ font-style:italic; font-weight:400; }
+.oc5-head-sub{ font:14px var(--font-ui); color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.oc5-head-actions{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+.oc5-link-caps{ font:600 12px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; color:var(--ink); text-decoration:none; border-bottom:1px solid var(--ink); padding-bottom:2px; }
+.oc5-link-caps.is-accent{ color:var(--accent); border-bottom-color:transparent; }
+.oc5-link{ font:600 12px var(--font-ui); color:var(--accent); text-decoration:none; }
+
+/* Hero enunciato (Home) */
+.oc5-hero{ padding:40px 0 56px; display:flex; flex-direction:column; gap:24px; }
+.oc5-hero h1{ margin:0; font:400 var(--fs-hero)/1.08 var(--font-serif); color:var(--ink); max-width:980px; }
+.oc5-hero h1 em{ font-style:italic; }
+.oc5-hero-stats{ display:flex; gap:32px; flex-wrap:wrap; font:13px var(--font-ui); color:var(--ink-3); }
+.oc5-hero-stats strong{ color:var(--ink); font-variant-numeric:tabular-nums; }
+.oc5-hero-stats strong.is-urgent{ color:var(--accent); }
+
+/* ---------- 2. Barra sticky (sezioni in Home, filtri nelle pagine) --------- */
+/* Funziona perché .main-content è il contenitore che scorre (overflow-y:auto). */
+.oc5-sticky{
+  position:sticky; top:0; z-index:5; background:var(--paper);
+  border-top:1px solid var(--ink); border-bottom:1px solid var(--ink);
+}
+.oc5-sticky--sections{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.oc5-sticky--sections a{
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  height:var(--stickybar-h); padding:0 20px; text-decoration:none; color:var(--ink-3);
+  font:500 12px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; border-right:1px solid var(--rule);
+}
+.oc5-sticky--sections a:last-child{ border-right:0; }
+.oc5-sticky--sections a.is-active{ color:var(--ink); font-weight:600; }
+.oc5-sticky--sections a.is-active::after{ content:""; width:22px; height:22px; border-radius:50% 50% 50% 0; background:var(--accent); }
+.oc5-sticky--filters{ display:flex; flex-wrap:wrap; align-items:center; gap:16px 24px; padding:12px 0; }
+.oc5-sticky--filters .topbar-search{ flex:1 1 280px; max-width:420px; border:1px solid var(--rule-2); border-bottom-color:var(--rule-2); padding:0 12px; }
+@media (max-width:1100px){ .oc5-sticky--sections{ position:static; } } /* in Home sticky solo da 1100px */
+
+/* ---------- 3. Controlli ------------------------------------------------------- */
+.oc5-seg{ display:inline-flex; border:1px solid var(--ink); }
+.oc5-seg button{
+  font:600 11px var(--font-ui); letter-spacing:var(--track-btn); text-transform:uppercase;
+  padding:0 14px; height:var(--ctl-h); background:var(--paper); color:var(--ink); border:0; border-left:1px solid var(--ink); cursor:pointer;
+}
+.oc5-seg button:first-child{ border-left:0; }
+.oc5-seg button[aria-pressed="true"]{ background:var(--ink); color:var(--paper); }
+.oc5-seg--sm button{ height:var(--ctl-h-sm); font-size:10px; padding:0 10px; }
+.oc5-btn{ font:600 13px var(--font-ui); height:var(--ctl-h-lg); padding:0 18px; border:1px solid var(--ink); background:var(--paper); color:var(--ink); cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
+.oc5-btn--primary{ background:var(--accent); border-color:var(--accent); color:#FFFFFF; }
+.oc5-btn--ghost{ border-color:var(--rule-2); }
+.oc5-btn--icon{ width:32px; height:32px; padding:0; justify-content:center; border-color:var(--rule-2); }
+.oc5-chip{ font:500 12px var(--font-ui); padding:0 10px; height:var(--ctl-h-sm); background:var(--paper); color:var(--ink); border:1px solid var(--rule-2); cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
+.oc5-chip--amb[aria-pressed="true"]{ background:var(--amb-soft); color:var(--amb-ink); border-color:var(--amb-main); }
+.oc5-chips-row{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; font:12px var(--font-ui); color:var(--ink-3); padding:14px 0 0; }
+
+/* Tag di stato e fonte */
+.oc5-tag{ font:600 11px var(--font-ui); letter-spacing:.06em; text-transform:uppercase; padding:4px 8px; display:inline-block; }
+.oc5-tag--fonte{ border:1px solid var(--rule-2); color:var(--ink-2); }
+.oc5-tag--new{ background:var(--amb-2-soft); color:var(--amb-2-ink); }
+.oc5-tag--ted{ background:var(--cobalt-soft); color:var(--cobalt); }
+.oc5-tag--urgent{ background:var(--accent-soft); color:var(--accent-hover); }
+.oc5-tag--archived{ color:var(--ink-3); border:1px dashed var(--rule-2); font-weight:500; }
+
+/* Medaglione ambito: variabili locali impostate dalla classe .amb-N */
+.amb-1{ --amb-main:var(--amb-1); --amb-ink:var(--amb-1-ink); --amb-soft:var(--amb-1-soft); }
+.amb-2{ --amb-main:var(--amb-2); --amb-ink:var(--amb-2-ink); --amb-soft:var(--amb-2-soft); }
+.amb-3{ --amb-main:var(--amb-3); --amb-ink:var(--amb-3-ink); --amb-soft:var(--amb-3-soft); }
+.amb-4{ --amb-main:var(--amb-4); --amb-ink:var(--amb-4-ink); --amb-soft:var(--amb-4-soft); }
+.amb-5{ --amb-main:var(--amb-5); --amb-ink:var(--amb-5-ink); --amb-soft:var(--amb-5-soft); }
+.oc5-amb{ display:inline-flex; align-items:center; gap:8px; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-3); }
+.oc5-amb::before{ content:""; width:8px; height:8px; border-radius:50%; background:var(--amb-main,var(--ink-3)); flex:0 0 8px; }
+.oc5-kicker-row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-3); }
+.oc5-kicker-row .is-new{ color:var(--amb-2-ink); } .oc5-kicker-row .is-ted{ color:var(--cobalt); }
+
+/* ---------- 4. Card bando (lista) ---------------------------------------------- */
+.oc5-list{ display:flex; flex-direction:column; }
+.oc5-list-head{ display:flex; align-items:baseline; justify-content:space-between; gap:16px; padding-bottom:10px; border-bottom:1px solid var(--ink); font:12px var(--font-ui); color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.oc5-list-head .sort a{ color:var(--ink-3); text-decoration:none; margin-left:16px; }
+.oc5-list-head .sort a.is-active{ color:var(--ink); font-weight:600; border-bottom:1px solid var(--ink); }
+.oc5-bando{ display:grid; grid-template-columns:minmax(0,1fr) 96px; gap:20px; padding:20px 0; border-bottom:1px solid var(--rule); }
+.oc5-bando-body{ display:flex; flex-direction:column; gap:8px; min-width:0; }
+.oc5-bando-title{ font:600 19px/1.3 var(--font-display); color:var(--ink); text-decoration:none; }
+.oc5-bando-title:hover{ color:var(--accent); }
+.oc5-bando-abstract{ margin:0; font:13px/1.5 var(--font-ui); color:var(--ink-2); max-width:640px; }
+.oc5-bando-meta{ font:12px var(--font-ui); color:var(--ink-3); }
+.oc5-bando-side{ display:flex; flex-direction:column; align-items:flex-end; gap:4px; text-align:right; }
+/* Scadenza: il dato dominante. Colore solo per urgenza. */
+.oc5-days{ font:600 30px/1 var(--font-display); font-variant-numeric:tabular-nums; color:var(--ink); }
+.oc5-days-lbl{ font:10px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-3); }
+.oc5-bando.is-warn .oc5-days, .oc5-bando.is-warn .oc5-days-lbl{ color:var(--warning); }
+.oc5-bando.is-urgent .oc5-days, .oc5-bando.is-urgent .oc5-days-lbl{ color:var(--accent); font-weight:600; }
+.oc5-bando.is-nodate .oc5-days{ color:var(--ink-3); font-weight:400; }
+.oc5-bando-side .oc5-link{ margin-top:8px; }
+/* Variante compatta (Home, fila sotto l'evidenza) */
+.oc5-bando--compact{ display:flex; flex-direction:column; gap:8px; padding:0; border:0; }
+.oc5-bando--compact .oc5-bando-title{ font-size:15px; }
+.oc5-bando--compact .oc5-days{ font-size:20px; }
+
+/* ---------- 5. Card news ---------------------------------------------------------- */
+.oc5-news{ display:grid; grid-template-columns:112px minmax(0,1fr); gap:20px; padding:20px 0; border-top:1px solid var(--rule); }
+.oc5-news-thumb{ display:block; aspect-ratio:1/1; background:var(--amb-soft,var(--rule)); border:1px solid var(--rule); overflow:hidden; }
+.oc5-news-thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
+.oc5-news-body{ display:flex; flex-direction:column; gap:6px; min-width:0; }
+.oc5-news-src{ display:flex; justify-content:space-between; gap:12px; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-2); }
+.oc5-news-src time{ color:var(--ink-3); letter-spacing:0; text-transform:none; font-weight:400; font-variant-numeric:tabular-nums; }
+.oc5-news-title{ font:500 22px/1.18 var(--font-serif); color:var(--ink); text-decoration:none; }
+.oc5-news-title:hover{ color:var(--accent); }
+.oc5-news-abstract{ font:13px/1.5 var(--font-ui); color:var(--ink-2); }
+.oc5-news-foot{ display:flex; gap:12px; align-items:center; font:600 11px var(--font-ui); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); }
+.oc5-news-foot .oc5-link{ margin-left:auto; letter-spacing:.12em; }
+.oc5-credit{ font:10px var(--font-ui); color:var(--ink-3); } /* didascalia licenza immagine */
+/* Griglia a due colonne nelle pagine elenco */
+.oc5-news-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 48px; }
+@media (max-width:900px){ .oc5-news-grid{ grid-template-columns:1fr; } .oc5-news{ grid-template-columns:88px minmax(0,1fr); } }
+
+/* ---------- 6. Evidenza (immagine + testo) -------------------------------------- */
+.oc5-feature{ display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:32px; }
+.oc5-feature-media{ grid-column:span 5; display:block; aspect-ratio:4/3; background:var(--amb-soft,var(--cobalt-soft)); border:1px solid var(--rule); position:relative; overflow:hidden; }
+.oc5-feature-media img{ width:100%; height:100%; object-fit:cover; display:block; }
+.oc5-feature-body{ grid-column:span 7; display:flex; flex-direction:column; gap:14px; justify-content:center; }
+.oc5-feature-title{ font:500 32px/1.15 var(--font-serif); color:var(--ink); text-decoration:none; }
+.oc5-feature--news .oc5-feature-title{ font-size:36px; line-height:1.12; }
+.oc5-feature p{ margin:0; font:15px/1.55 var(--font-ui); color:var(--ink-2); max-width:600px; }
+@media (max-width:900px){ .oc5-feature-media,.oc5-feature-body{ grid-column:span 12; } }
+
+/* ---------- 7. Sezione Home (etichetta → titolo → "Vedi tutti") ---------------- */
+.oc5-section{ padding:56px 0 48px; border-bottom:1px solid var(--rule); display:flex; flex-direction:column; gap:32px; }
+.oc5-section-head{ display:flex; align-items:flex-end; justify-content:space-between; gap:24px; flex-wrap:wrap; }
+.oc5-section-head h2{ margin:0; font:400 var(--fs-4xl)/1.05 var(--font-display); color:var(--ink-2); }
+.oc5-row-4{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:24px; border-top:1px solid var(--ink); padding-top:20px; }
+.oc5-row-5{ display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:24px; border-top:1px solid var(--ink); padding-top:20px; }
+.oc5-row-6{ display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:24px; }
+@media (max-width:1100px){ .oc5-row-4,.oc5-row-5,.oc5-row-6{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width:600px){ .oc5-row-4,.oc5-row-5,.oc5-row-6{ grid-template-columns:1fr; } }
+
+/* ---------- 8. Pannello laterale (per regione / per ambito) ------------------- */
+.oc5-panel{ border:1px solid var(--rule); align-self:start; }
+.oc5-panel-head{ display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-bottom:1px solid var(--ink); font:600 11px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; color:var(--ink); }
+.oc5-panel-body{ padding:8px 16px 12px; display:flex; flex-direction:column; }
+.oc5-bar{ display:grid; grid-template-columns:120px minmax(0,1fr) 28px; gap:10px; align-items:center; height:34px; text-decoration:none; color:var(--ink); font:12px var(--font-ui); border-bottom:1px solid var(--rule); }
+.oc5-bar:last-child{ border-bottom:0; }
+.oc5-bar-track{ height:6px; background:var(--rule); position:relative; }
+.oc5-bar-fill{ position:absolute; left:0; top:0; bottom:0; background:var(--cobalt); }
+.oc5-bar-fill.is-national{ background:var(--ink); }
+.oc5-bar-num{ text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+.oc5-panel-note{ padding:12px 16px 16px; border-top:1px solid var(--rule); font:11px/1.5 var(--font-ui); color:var(--ink-3); }
+.oc5-layout-8-4{ display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:32px; padding:24px 0 56px; }
+.oc5-layout-8-4 > .oc5-list{ grid-column:span 8; } .oc5-layout-8-4 > .oc5-panel{ grid-column:span 4; }
+@media (max-width:1100px){ .oc5-layout-8-4 > .oc5-list, .oc5-layout-8-4 > .oc5-panel{ grid-column:span 12; } }
+
+/* ---------- 9. Paginazione e footer ---------------------------------------------- */
+.oc5-pager{ display:flex; justify-content:space-between; align-items:center; padding-top:20px; font:12px var(--font-ui); color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.oc5-footer{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:16px; margin-top:56px; padding-top:20px; border-top:1px solid var(--ink); font:12px var(--font-ui); color:var(--ink-3); }
+.oc5-footer a{ color:var(--ink-3); text-decoration:none; margin-left:20px; }
+.oc5-sources{ display:flex; flex-wrap:wrap; gap:12px 32px; font:20px var(--font-serif); color:var(--ink-2); }
+
+/* ---------- 10. Accessibilità ------------------------------------------------------- */
+:focus-visible{ outline:2px solid var(--cobalt); outline-offset:2px; }
+.skip-link:focus{ position:fixed; top:8px; left:8px; z-index:100; background:var(--paper); color:var(--ink); padding:8px 12px; border:1px solid var(--ink); }
+@media (prefers-reduced-motion:reduce){ .sidebar, .oc5-rail-toggle svg{ transition:none; } }
+
+/* ============================================================================
+   INNESTI v5 (Fase 2) — regole che collegano i componenti al markup esistente
+   ========================================================================== */
+/* Blocchi presenti nel markup ma visibili solo con la shell v5 */
+.oc5-only[hidden]{ display:block; }
+.oc5-only.oc5-sticky--sections[hidden]{ display:grid; }
+.oc5-hide{ display:none; }
+/* Fix preesistente: bottone utente invisibile in tema scuro (color:var(--paper) su fondo scuro) */
+[data-theme="dark"] .topbar-user-btn{ color:var(--ink); background:var(--surface-raised); border-color:var(--rule-2); }
+/* Rail: il toggle MENU chiude i gruppi; la riga lingua */
+.sidebar{ justify-content:flex-start; gap:24px; }
+.oc5-rail-menu .nav-group{ padding:0; }
+.oc5-rail-menu .nav-group + .nav-group{ margin-top:6px; }
+.sidebar .sidebar-footer{ padding:8px 0 0; border-top:1px solid var(--rule); margin-top:0; }
+/* Home ibrida: hero senza cornice, mini-mappa e card senza raggi */
+#page-home .home-headline-frame{ border:0; border-radius:0; padding:8px 0 0; background:transparent; }
+#page-home .home-headline-frame h1, #page-home .home-headline{ font-size:clamp(36px,4.2vw,56px); line-height:1.05; }
+#page-home #homeMiniMappa{ border-radius:0; }
+#page-home .home-masthead{ border-bottom:1px solid var(--rule); }
+#page-home .section-head{ border-bottom:1px solid var(--ink); padding-bottom:10px; }
+#page-home .section-title{ font:500 26px/1.1 var(--font-serif); }
+#page-home .section-action{ font:600 12px var(--font-ui); letter-spacing:.12em; text-transform:uppercase; color:var(--accent); background:none; border:0; cursor:pointer; }
+#page-home .oc5-sticky--sections{ margin:28px 0 8px; }
+/* Pagine: testata esistente allineata ai token (page-head) */
+.page-head{ border:0; border-top:2px solid var(--ink); border-radius:0; padding:28px 0 20px; margin-bottom:24px; background:transparent; }
+.page-head .page-title{ font:500 var(--fs-5xl)/1.05 var(--font-serif); letter-spacing:0; margin:0 0 6px; }
+.page-eyebrow{ font:600 11px var(--font-ui); letter-spacing:var(--track-kicker); text-transform:uppercase; color:var(--accent); }
+.page-title{ font:500 var(--fs-5xl)/1.05 var(--font-serif); }
+.page-title em{ font-style:italic; font-weight:400; }
+.page-sub{ font:14px var(--font-ui); color:var(--ink-3); }
+
+/* ---------- Fix dalla verifica su @HEAD (19/10, 14:20) --------------------------------
+   Unici !important del sistema v5: servono SOLO dove Styles.html usa !important o dove
+   il markup esistente porta stili inline (hero, mini-mappa). Da rimuovere quando quegli
+   inline migreranno a classi (Fase 2b). */
+#page-home .home-headline-frame{ border:0 !important; border-radius:0 !important; padding:8px 0 0 !important; background:transparent !important; }
+#page-home #homeMiniMappa{ border-radius:0 !important; }
+.sidebar .nav-badge.nav-badge-new{ background:none !important; color:var(--ink-3) !important; padding:0 !important; font:600 12px var(--font-ui) !important; font-variant-numeric:tabular-nums; }
+.sidebar .nav-badge.nav-badge-new::before{ content:'' !important; }
+.sidebar .nav-badge.urgent, .sidebar .nav-badge.is-urgent{ color:var(--accent) !important; }
+.sidebar .nav-badge.urgent::before{ content:'' !important; }
+.sidebar .tag, .sidebar .nav-badge, .sidebar .matrix-tag{ font-size:12px !important; }
+/* Breadcrumb esistente: <span>Osservatorio</span><span class="sep">/</span><b>Home</b> */
+.breadcrumb > span:first-child{ font:italic 15px var(--font-serif); color:var(--ink-3); }
+.breadcrumb .sep{ color:var(--ink-3); margin:0 8px; }
+.breadcrumb > b{ color:var(--ink); font-weight:600; }
+
+
+/* ============================================================================
+   FASE 2b (19/10/2026) — card bando, card news, righe Home, toolbar, filtri.
+   Lavora SUL MARKUP ESISTENTE (classi .br-*, .nr-*, .hlr-*, .filter-chip):
+   nessuna funzione di render è stata modificata. Attivo solo con la shell v5.
+   ========================================================================== */
+
+/* ---------- Card bando / news (lista) : .br-row ------------------------------- */
+.br-row{ grid-template-columns:minmax(0,1fr) 96px; gap:8px 20px; padding:20px 0; border-bottom:1px solid var(--rule); border-radius:0; }
+.br-row:hover{ background:transparent; }
+.br-left{ display:flex; flex-direction:column; gap:8px; min-width:0; }
+/* kicker (categorie) sopra il titolo, come sul canvas */
+.br-catline{ order:-1; margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:0 8px; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-3); }
+.br-row[data-amb]:not([data-amb="0"]) .br-catline::before{ content:""; width:8px; height:8px; border-radius:50%; display:inline-block; background:var(--amb-main,var(--ink-3)); margin-right:2px; }
+.br-row[data-amb="1"]{ --amb-main:var(--amb-1); --amb-ink:var(--amb-1-ink); --amb-soft:var(--amb-1-soft); }
+.br-row[data-amb="2"]{ --amb-main:var(--amb-2); --amb-ink:var(--amb-2-ink); --amb-soft:var(--amb-2-soft); }
+.br-row[data-amb="3"]{ --amb-main:var(--amb-3); --amb-ink:var(--amb-3-ink); --amb-soft:var(--amb-3-soft); }
+.br-row[data-amb="4"]{ --amb-main:var(--amb-4); --amb-ink:var(--amb-4-ink); --amb-soft:var(--amb-4-soft); }
+.br-row[data-amb="5"]{ --amb-main:var(--amb-5); --amb-ink:var(--amb-5-ink); --amb-soft:var(--amb-5-soft); }
+.br-catline .br-cat-urg{ color:var(--accent); font-weight:600; }
+.br-catline .br-cat-new{ color:var(--amb-2-ink); font-weight:600; }
+.br-title{ font:600 19px/1.3 var(--font-display); color:var(--ink); margin:0; letter-spacing:0; }
+.br-title:hover{ color:var(--accent); }
+/* titoli ufficiali scritti tutti in maiuscolo: il testo non si tocca, si abbassa il tono */
+.br-title.is-caps{ font-size:15px; line-height:1.4; font-weight:600; letter-spacing:.01em; }
+.br-summary{ font:13px/1.5 var(--font-ui); color:var(--ink-2); margin:0; max-width:640px; }
+.br-meta{ font:12px var(--font-ui); color:var(--ink-3); margin:0; }
+.br-meta .br-sep{ margin:0 6px; }
+/* colonna destra: la scadenza è il dato dominante */
+.br-right{ display:flex; flex-direction:column; align-items:flex-end; gap:6px; text-align:right; }
+.br-right-top{ flex-direction:column; align-items:flex-end; gap:2px; width:100%; }
+.br-scad{ display:flex; flex-direction:column; align-items:flex-end; gap:2px; font:12px var(--font-ui); font-weight:400; color:var(--ink-3); white-space:nowrap; }
+.br-giorni{ order:-1; display:block; font:600 30px/1 var(--font-display); font-variant-numeric:tabular-nums; background:none; padding:0; border-radius:0; margin:0; color:var(--ink); }
+.br-gd-ok{ background:none; color:var(--ink); }
+.br-gd-med{ background:none; color:var(--warning); }
+.br-gd-urgent{ background:none; color:var(--accent); }
+.br-scad-urgent, .br-scad-med{ color:var(--ink-3); }
+.br-scad-nd{ font:12px var(--font-ui); color:var(--ink-3); }
+.br-scad-nd::before{ content:"—"; display:block; font:400 30px/1 var(--font-display); color:var(--ink-3); margin-bottom:2px; }
+.br-link{ width:auto; padding:0; border:0; border-radius:0; background:none; font:600 12px var(--font-ui); color:var(--accent); line-height:1.4; white-space:nowrap; }
+.br-link:hover{ background:none; color:var(--accent-hover); border:0; }
+.br-link-alt{ color:var(--cobalt); }
+.br-link-nd{ color:var(--ink-3); font-weight:400; }
+/* menu a tre puntini: accanto alla scadenza, discreto */
+.br-acts-dots .br-dots{ width:28px; height:28px; border:1px solid var(--rule-2); border-radius:0; background:var(--paper); color:var(--ink-3); }
+.br-menu{ border-radius:0; border:1px solid var(--rule-2); box-shadow:var(--shadow-2); }
+/* v4.48.0 — azioni a icone: estetica squadrata V5 */
+.br-acts-icons .br-ico{ width:30px; height:28px; border:1px solid var(--rule-2); border-radius:0; background:var(--paper); color:var(--ink-3); }
+
+/* news: titolo in Garamond, fonte come kicker, niente pillole */
+.br-row.nr-row{ grid-template-columns:minmax(0,1fr) 112px; }
+.nr-row .br-tags{ order:-1; gap:12px; margin:0; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; }
+.nr-row .br-title{ font:500 22px/1.18 var(--font-serif); }
+.nr-fonte{ background:none; padding:0; border-radius:0; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-2); }
+.br-tema{ background:none; padding:0; border-radius:0; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-3); display:inline-flex; align-items:center; gap:6px; }
+.br-tema::before{ content:""; width:8px; height:8px; border-radius:50%; background:var(--ink-5); display:inline-block; }
+.br-tema.br-a1{ background:none; color:var(--amb-1-ink); } .br-tema.br-a1::before{ background:var(--amb-1); }
+.br-tema.br-a2{ background:none; color:var(--amb-2-ink); } .br-tema.br-a2::before{ background:var(--amb-2); }
+.br-tema.br-a3{ background:none; color:var(--amb-3-ink); } .br-tema.br-a3::before{ background:var(--amb-3); }
+.br-tema.br-a4{ background:none; color:var(--amb-4-ink); } .br-tema.br-a4::before{ background:var(--amb-4); }
+.br-tema.br-a5{ background:none; color:var(--amb-5-ink); } .br-tema.br-a5::before{ background:var(--amb-5); }
+.br-badge-new, .br-badge-urgent{ background:none; padding:0; border-radius:0; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; }
+.br-badge-new{ color:var(--amb-2-ink); }
+.br-badge-urgent{ color:var(--accent); }
+.nr-row .br-meta .nr-data, .nr-row .br-meta .nr-data + .br-sep{ display:none; } /* la data sta a destra */
+.nr-score{ background:none; padding:0; border-radius:0; font:600 11px var(--font-ui); letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); }
+.nr-score.high, .nr-score.med{ background:none; color:var(--ink-2); }
+.nr-row.nr-recente{ background:none; } /* la novità la dicono il divisore e «Nuovo» */
+@media (max-width:640px){ /* telefono: titolo a tutta larghezza, data e link sotto */
+  .br-row.nr-row{ grid-template-columns:minmax(0,1fr); }
+  .nr-row .br-right{ display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:16px; min-height:44px; }
+}
+.nr-data-right{ font:12px var(--font-ui); color:var(--ink-3); font-variant-numeric:tabular-nums; margin:0; }
+
+/* ---------- Righe Home : .home-list-row ------------------------------------------ */
+.home-list-row{ gap:8px 16px; padding:16px 0; border-radius:0; }
+.home-list-row:hover{ background:transparent; }
+.home-list-row .hlr-tags{ gap:12px; margin-bottom:6px; font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; }
+.home-list-row .hlr-urgent{ background:none; padding:0; border-radius:0; color:var(--accent); font:600 11px var(--font-ui); letter-spacing:var(--track-label); text-transform:uppercase; }
+.home-list-row .hlr-title{ font:600 16px/1.3 var(--font-display); letter-spacing:0; }
+#sez-news .home-list-row .hlr-title{ font:500 19px/1.2 var(--font-serif); }
+.home-list-row .hlr-sub{ font:13px/1.5 var(--font-ui); color:var(--ink-2); }
+.home-list-row .hlr-meta{ font:12px var(--font-ui); color:var(--ink-3); }
+.home-list-row .hlr-scad{ font:12px var(--font-ui); font-weight:400; color:var(--ink-3); }
+.home-list-row .hlr-scad.urgent{ font:600 26px/1 var(--font-display); font-variant-numeric:tabular-nums; color:var(--accent); }
+
+/* ---------- Toolbar Radar Bandi e filtri ------------------------------------------------
+   Lo stato attivo è scritto dal JS come stile inline (background/color) tramite --seg-on:
+   qui si toccano SOLO forma e tipografia. Gli !important servono perché i bottoni
+   portano stili inline di forma nel markup (Fase 2c: migrare il markup e toglierli). */
+#bandiVistaRow{ gap:16px 24px; margin:0 0 14px; }
+/* Fase 2c-D: il markup della toolbar usa le classi bt-* (Styles.html); qui si ridefiniscono
+   alla stessa specificita, senza regole forzate. Lo stato attivo resta inline via --seg-on. */
+#bandiVistaRow .bt-seg{ border:1px solid var(--ink); border-radius:0; }
+#bandiVistaRow .bt-seg-btn, #bandiVistaRow .bt-chip.filter-chip{
+  font:600 11px var(--font-ui); letter-spacing:var(--track-btn); text-transform:uppercase;
+  padding:0 14px; height:var(--ctl-h); min-height:0; border:0; border-radius:0; color:var(--ink);
+}
+#bandiVistaRow .bt-seg-btn-sep, #bandiVistaRow .bt-chip-sep.filter-chip{ border-left:1px solid var(--ink); }
+#bandiVistaRow .bt-chips{ border:1px solid var(--ink); border-radius:0; }
+#bandiVistaRow .bt-more{ font:600 11px var(--font-ui); letter-spacing:var(--track-btn); text-transform:uppercase; padding:0 14px; height:var(--ctl-h); border:1px solid var(--rule-2); border-radius:0; color:var(--ink); }
+.bandi-search-bar input, .bandi-search-bar{ border-radius:0; }
+.filter-chip{ border-radius:0; border:1px solid var(--rule-2); min-height:var(--ctl-h); padding:0 12px; font:600 11px var(--font-ui); letter-spacing:.06em; text-transform:uppercase; color:var(--ink); }
+.filter-chip.active{ background:var(--ink); color:var(--paper); border-color:var(--ink); }
+.filter-select{ border-radius:0 !important; border:1px solid var(--rule-2) !important; font:500 12px var(--font-ui) !important; height:var(--ctl-h); }
+#bandiMappaWrap{ border-radius:0 !important; border:1px solid var(--rule) !important; }
+#bandiMappaWrap[hidden]{ display:none !important; } /* il display:flex inline vinceva su hidden: con «Lista» la mappa restava */
+#bandiRegioniLista, #bandiEuropaLista{ font:12px var(--font-ui); }
+#bandiFiltriAttivi .filter-chip, #bandiFiltriAttivi span{ border-radius:0 !important; }
+
+
+/* ============================================================================
+   FASE 2c (20/10/2026) — pannello mappa 8/4, Home (promo, In evidenza, righe),
+   tema scuro (logo, campi). Lavora sul markup esistente, che porta stili inline:
+   gli !important servono a vincerli. Attivo solo con la shell v5.
+   ========================================================================== */
+
+/* ---------- A · Pannello mappa: 8/4, carta, lista regioni come tabella a filo ---- */
+#bandiMappaWrap{ border:0 !important; border-top:2px solid var(--ink) !important; border-bottom:1px solid var(--rule) !important; border-radius:0 !important; background:var(--paper) !important; margin:0 0 24px !important; overflow:visible !important; }
+#bandiBoxItalia{ background:var(--paper) !important; flex:2 1 560px !important; display:grid !important; grid-template-columns:minmax(0,8fr) minmax(240px,4fr); grid-template-rows:auto 1fr; column-gap:0; }
+#bandiBoxItalia > div:first-child{ grid-column:1; grid-row:1; padding:14px 0 6px 20px !important; }
+#bandiBoxItalia > #bandiMappaSvg{ grid-column:1; grid-row:2; height:min(58vh,560px) !important; padding:0 12px 8px; box-sizing:border-box; }
+#bandiBoxItalia > #bandiRegioniLista{ grid-column:2; grid-row:1 / 3; border-top:0 !important; border-left:1px solid var(--rule) !important; padding:12px 20px !important; max-height:min(58vh,600px) !important; overflow-y:auto !important; font:13px var(--font-ui) !important; }
+#bandiBoxItalia > #bandiRegioniLista[hidden]{ display:none !important; }
+#bandiBoxEuropa{ background:var(--paper) !important; flex:1 1 260px !important; border-left:1px solid var(--rule) !important; }
+#bandiBoxEuropa > div:first-child{ padding:14px 20px 6px !important; }
+#bandiEuropaLista{ padding:0 20px 12px !important; font:13px var(--font-ui) !important; }
+#bandiMappaReg, #bandiBoxEuropa > div:first-child > span:first-child{ font:500 18px/1.2 var(--font-serif) !important; color:var(--ink) !important; }
+#bandiMappaCnt, #bandiMappaEuCntLabel{ font:600 11px var(--font-ui) !important; letter-spacing:var(--track-label); text-transform:uppercase; color:var(--ink-3) !important; }
+#bandiMappaSvg path{ fill:var(--rule-2) !important; stroke:var(--paper) !important; }
+#bandiMappaSvg circle{ fill:var(--accent) !important; stroke:var(--paper) !important; }
+#bandiMappaSvg text{ fill:var(--paper) !important; font-family:var(--font-ui) !important; }
+#bandiRegioniLista > div, #bandiEuropaLista > div{ padding:9px 0 !important; border-bottom:1px solid var(--rule) !important; background:transparent !important; gap:12px !important; }
+#bandiRegioniLista > div:hover, #bandiEuropaLista > div:hover{ background:var(--paper-2) !important; }
+#bandiRegioniLista > div > span:first-child, #bandiEuropaLista > div > span:first-child{ font:500 13px var(--font-ui) !important; color:var(--ink) !important; }
+#bandiRegioniLista > div > span:last-child, #bandiEuropaLista > div > span:last-child{ background:none !important; color:var(--ink) !important; border-radius:0 !important; padding:0 !important; min-width:0 !important; font:600 14px var(--font-display) !important; font-variant-numeric:tabular-nums; }
+#bandiRegioniLista > div[data-bfreg="_italia"] > span:first-child, #bandiEuropaLista > div[data-bfpaese="_ue"] > span:first-child{ color:var(--accent) !important; font-weight:600 !important; }
+#bandiRegioniLista > div[data-bfreg=""] > span:first-child, #bandiEuropaLista > div[data-bfpaese=""] > span:first-child{ color:var(--ink-3) !important; font-weight:600 !important; }
+#bandiEuropaLista > div[data-bfpaese="_ue"]{ border-bottom:1px solid var(--ink) !important; }
+@media (max-width:1100px){
+  #bandiBoxItalia{ grid-template-columns:1fr; }
+  #bandiBoxItalia > #bandiRegioniLista{ grid-column:1; grid-row:3; border-left:0 !important; border-top:1px solid var(--rule) !important; max-height:260px !important; }
+  #bandiBoxEuropa{ border-left:0 !important; border-top:1px solid var(--rule) !important; }
+}
+
+/* ---------- B · Home: carosello promo, In evidenza, righe ----------------------- */
+#homeCarosello{ border:0 !important; border-top:2px solid var(--ink) !important; border-bottom:1px solid var(--rule) !important; border-radius:0 !important; background:var(--paper) !important; margin:32px 0 !important; }
+#homeCarosello article{ background:var(--paper) !important; padding:28px 0 32px !important; grid-template-columns:minmax(0,7fr) minmax(0,5fr) !important; gap:40px !important; }
+#homeCarosello article h2{ font:500 var(--fs-3xl)/1.1 var(--font-serif) !important; letter-spacing:0 !important; }
+#homeCarosello article h2 em{ font-style:italic !important; color:var(--accent) !important; }
+#homeCarosello article p{ font:14px/1.6 var(--font-ui) !important; color:var(--ink-2) !important; }
+#homeCarosello article > div:first-child > div:first-child{ font:600 11px var(--font-ui) !important; letter-spacing:var(--track-label) !important; color:var(--accent) !important; }
+#homeCarosello article button{ border-radius:0 !important; padding:0 18px !important; height:var(--ctl-h) !important; font:600 11px var(--font-ui) !important; letter-spacing:var(--track-btn) !important; text-transform:uppercase !important; background:var(--ink) !important; color:var(--paper) !important; }
+#homeCarosello article button:hover{ background:var(--accent) !important; }
+/* i tre punti-servizio: righe a filo, numerale al posto del cerchio */
+#homeCarosello article > div:last-child > div{ background:transparent !important; border:0 !important; border-top:1px solid var(--rule) !important; border-radius:0 !important; padding:10px 0 !important; }
+#homeCarosello article > div:last-child > div:last-child{ border-bottom:1px solid var(--rule) !important; }
+#homeCarosello article > div:last-child > div > div:first-child{ border-radius:0 !important; border:1px solid var(--ink) !important; width:28px !important; height:28px !important; }
+#homeCarosello .car-dot{ border-radius:0 !important; width:18px !important; height:2px !important; background:var(--ink-5) !important; opacity:1 !important; }
+#homeCarosello .car-dot.car-dot-active{ background:var(--ink) !important; }
+#homeCarosello > button[aria-label]{ border-radius:0 !important; border:1px solid var(--rule-2) !important; background:var(--paper) !important; box-shadow:none !important; }
+/* In evidenza: da scatola rossa a filetto + kicker */
+#homeTrendSlot > div[role="link"]{ border:0 !important; border-top:2px solid var(--accent) !important; border-bottom:1px solid var(--rule) !important; border-radius:0 !important; box-shadow:none !important; background:var(--paper) !important; }
+#homeTrendSlot > div[role="link"] > div:first-child{ background:transparent !important; color:var(--accent) !important; padding:10px 0 0 !important; font:600 11px var(--font-ui) !important; letter-spacing:var(--track-label) !important; }
+#homeTrendSlot > div[role="link"] > div:first-child > span:first-child{ display:none !important; }
+#homeTrendSlot > div[role="link"] > div:first-child > span:last-child{ color:var(--ink-3) !important; opacity:1 !important; }
+#homeTrendSlot > div[role="link"] > div:last-child{ padding:10px 0 18px !important; }
+#homeTrendSlot > div[role="link"] p{ font:500 26px/1.18 var(--font-serif) !important; }
+/* righe Home: ambito a kicker con punto, niente pillola */
+.home-list-row .hlr-amb{ background:none !important; padding:0 !important; border-radius:0 !important; font:600 11px var(--font-ui) !important; letter-spacing:var(--track-label) !important; color:var(--amb,var(--ink-3)) !important; display:inline-flex; align-items:center; gap:6px; }
+.home-list-row .hlr-amb::before{ content:""; width:8px; height:8px; border-radius:50%; background:var(--amb,var(--ink-5)); display:inline-block; }
+.home-list-row .hlr-amb-strong{ background:none !important; padding:0 !important; border-radius:0 !important; font:600 11px var(--font-ui) !important; letter-spacing:var(--track-label) !important; }
+/* barra sezioni: indicatore a filetto, non a goccia */
+.oc5-sticky--sections a.is-active::after{ width:auto !important; height:2px !important; border-radius:0 !important; background:var(--accent) !important; position:absolute; left:0; right:0; bottom:-1px; }
+.oc5-sticky--sections a{ position:relative; }
+
+/* ---------- C · Tema scuro: logo e campi ------------------------------------------ */
+[data-theme="dark"] #brandMark img{ filter:brightness(0) invert(1); opacity:.92; }
+[data-theme="dark"] #bandiSearch, [data-theme="dark"] .bandi-search-bar input, [data-theme="dark"] #page-news input[type="search"], [data-theme="dark"] .topbar input[type="search"]{ background:var(--paper-2) !important; color:var(--ink) !important; border-color:var(--rule-2) !important; box-shadow:none !important; }
+[data-theme="dark"] #homeCarosello article, [data-theme="dark"] #homeCarosello{ background:var(--paper) !important; }
+[data-theme="dark"] #bandiMappaSvg path{ fill:var(--rule-2) !important; }
+#bandiSearch, .bandi-search-bar input{ border-radius:0 !important; border:1px solid var(--rule-2) !important; box-shadow:none !important; background:var(--paper) !important; }
+
+
+/* v5 — stato RETINATO: risorse riservate, visibili ma bloccate (si attivano al login) */
+.nav-item.nav-locked, .nav-locked-group .nav-item{
+  opacity:.72; pointer-events:none; cursor:default; position:relative; color:var(--ink-4) !important;
+  background-image:repeating-linear-gradient(45deg, color-mix(in srgb, var(--ink) 14%, transparent) 0, color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1px, transparent 5px);
+}
+.nav-item.nav-locked .lbl, .nav-locked-group .nav-item .lbl{ color:var(--ink-4) !important; }
+.nav-item.nav-locked > svg, .nav-locked-group .nav-item > svg{ opacity:.42; }
+.nav-item.nav-locked .nav-badge, .nav-locked-group .nav-item .nav-badge{ display:none !important; }
+.nav-item.nav-locked::after, .nav-locked-group .nav-item::after{
+  content:""; position:absolute; right:8px; top:50%; transform:translateY(-50%);
+  width:13px; height:13px; opacity:.85; pointer-events:none;
+  background:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23908A84' stroke-width='2'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E");
+}
+.nav-guest-locked-group.nav-locked-group{ opacity:1; }
+.nav-guest-locked-group.nav-locked-group > .nav-label,
+.nav-guest-locked-group.nav-locked-group .nav-accordion-toggle{ color:var(--ink-4); }
+
+
+/* v5 — topbar: tacca d'accento sotto la barra + breadcrumb coerente */
+/* telefono: resta il nome della pagina, cosi' il pulsante di accesso non esce dallo schermo */
+@media (max-width:640px){
+  .topbar{ gap:8px; }
+  .topbar .breadcrumb{ flex:1 1 auto; min-width:0; overflow:hidden; }
+  .topbar .breadcrumb > *:not(:last-child){ display:none; }
+  .topbar .breadcrumb b{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .topbar-actions{ flex:none; gap:2px; }
+  .topbar-user-btn{ padding:0 10px; }
+  #topbarUserBtnLabel{ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+}
+.topbar::after{ content:""; position:absolute; left:36px; bottom:-1px; width:52px; height:2px; background:var(--accent); }
+.breadcrumb b{ font-family:var(--font-serif) !important; font-size:1.18rem !important; }
+/* v5 — footer ancorato al filetto nero (non piu' card) */
+.app-footer{ border:0 !important; border-top:2px solid var(--ink) !important; border-radius:0 !important; background:transparent !important; margin:48px 44px 28px !important; padding:30px 0 20px !important; }
+@media (max-width:900px){ .app-footer{ width:auto !important; margin:40px var(--gutter) 24px !important; } }
+
+
+/* v5 — SIDEBAR "come modello": niente icone, righe a filetto, tacca attiva (no sfondo pieno) */
+.sidebar .nav-item > svg{ display:none !important; }
+.sidebar .nav-item:not(.nav-item-bordered){
+  height:auto !important; min-height:0 !important; padding:9px 24px !important;
+  border-left:0 !important; border-bottom:1px solid var(--rule); border-radius:0 !important;
+  gap:0 !important; position:relative; font-size:13.5px;
+}
+.sidebar .nav-item:not(.nav-item-bordered):hover{ background:none !important; color:var(--accent); }
+.sidebar .nav-item.active:not(.nav-item-bordered){ background:none !important; color:var(--accent) !important; font-weight:600; }
+.sidebar .nav-item.active:not(.nav-item-bordered)::before{
+  content:""; position:absolute; left:0; top:50%; transform:translateY(-50%);
+  width:3px; height:15px; background:var(--accent); border-radius:0 2px 2px 0;
+}
+.sidebar .nav-item.amb{ height:auto !important; padding:8px 24px !important; }
+/* le card strumenti restano bordate, solo senza icona */
+.sidebar .nav-item.nav-item-bordered{ border-radius:var(--r-sm) !important; margin:0 12px 6px; padding:0 11px; width:auto; }
+
+</style>

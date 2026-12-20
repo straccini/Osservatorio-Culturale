@@ -1,0 +1,147 @@
+<!-- v5 — generato da tools/v5/tokens-v5.css (20/10/2026). Incluso solo se uiV5. Mai scrivere la sequenza di chiusura del tag style dentro i commenti CSS. -->
+<style>
+/* ============================================================================
+   OSSERVATORIO CULTURALE SINOPIA — TOKENS v5 ("Graticcio formalizzato")
+   ----------------------------------------------------------------------------
+   Destinazione: nuovo file GAS "TokensV5.html" (contenuto nel blocco di stile),
+   incluso in Index.html PRIMA di Styles.html quando il flag OC_UI_V5 è attivo.
+   Sostituisce il blocco :root di Styles.html v4.27.53 mantenendo TUTTI i nomi
+   esistenti (compatibilità con 2.508 usi di var(--…) in Index.html) e definendo
+   i 3 token richiamati nei fallback ma mai dichiarati: --cobalt-light, --line,
+   --sinopia.
+   Regole di sistema: carta bianca uniforme (D2 A), inchiostro caldo mai nero
+   puro, accento vermiglio + cobalto del marchio OCS, filetti al posto delle
+   ombre, angoli vivi. Valori in hex (equivalenti OKLCH nei commenti) per
+   semplificare SvgBando e le email.
+   ========================================================================== */
+:root{
+  /* ---- Carta e filetti ---------------------------------------------------- */
+  --paper:#FFFFFF;            /* fondo unico */
+  --paper-1:var(--paper);
+  --paper-2:#FFFFFF;
+  --surface:#FFFFFF;
+  --surface-2:#FFFFFF;
+  --surface-alt:var(--surface-2);
+  --surface-raised:var(--surface-2);
+  --bg:var(--paper);
+  --rule:#E5E5E7;             /* oklch(.91 .004 260) — filetto */
+  --rule-2:#D2D2D7;           /* oklch(.85 .004 260) — filetto forte */
+  --rule-strong:#141210;      /* filetto massimo = inchiostro */
+  --line:var(--rule);         /* NUOVO — richiamato in Index.html, mai definito */
+  --border:var(--rule);
+  --border-strong:var(--rule-2);
+
+  /* ---- Inchiostro --------------------------------------------------------- */
+  --ink:#141210;              /* oklch(.14 .005 70) — caldo, mai nero puro */
+  --ink-1:var(--ink);
+  --ink-2:#3A3A3C;            /* oklch(.32 .008 70) */
+  --ink-2-alias:var(--ink-2);
+  --ink-3:#66666C;            /* AA 5.5:1 su carta — testo secondario */
+  --ink-4:#6B6B70;            /* AA 5.2:1 — placeholder */
+  --ink-5:#D2D2D7;
+  --text-muted:var(--ink-3);
+
+  /* ---- Accenti del marchio ------------------------------------------------ */
+  --accent:#B8351A;           /* oklch(.50 .165 32) — vermiglio OCS */
+  --accent-hover:#94270F;     /* oklch(.42 .155 32) */
+  --accent-soft:#FBECE8;      /* velatura di pigmento */
+  --link:var(--accent);
+  --link-hover:var(--accent-hover);
+  --sinopia:var(--accent);    /* NUOVO — alias storico richiamato in Index.html */
+  --cobalt:#1E3A8A;           /* oklch(.36 .145 265) — dati, stati, istituzionale */
+  --cobalt-soft:#E8ECF8;
+  --cobalt-light:var(--cobalt-soft); /* NUOVO — richiamato in Index.html, mai definito */
+
+  /* ---- Reticolo di riporto ----------------------------------------------- */
+  --grid-line:rgba(184,53,26,.10);
+  --grid-line-2:rgba(184,53,26,.06);
+  --grid-step:88px;
+
+  /* ---- Semantici ----------------------------------------------------------- */
+  --danger:#B8351A;           /* = accento: la scadenza ≤2 gg è l'unico allarme */
+  --warning:#8A5A00;          /* scadenza ≤5 gg — AA su carta */
+  --success:#1F7A5E;          /* "Nuovo" */
+
+  /* ---- Ambiti MuseMu Matrix (pieno = identifica; -ink = legge; -soft = fondo) */
+  --amb-1:#5B3BC4;  --amb-1-ink:#4A2FA3;  --amb-1-soft:#EFEAFB;   /* 01 Identità museale */
+  --amb-2:#1F7A5E;  --amb-2-ink:#19634C;  --amb-2-soft:#E6F4EE;   /* 02 Inclusione e accessibilità */
+  --amb-3:#2653B8;  --amb-3-ink:#1F4499;  --amb-3-soft:#E8EDF9;   /* 03 Mostre e collezioni */
+  --amb-4:#8F5212;  --amb-4-ink:#7A4510;  --amb-4-soft:#F8EEE2;   /* 04 Comunità e welfare */
+  --amb-5:#236D84;  --amb-5-ink:#1C5A6E;  --amb-5-soft:#E5F0F4;   /* 05 Digital, AI e governance */
+  /* compatibilità Matrix 6–10 */
+  --amb-6:#2F4FB8; --amb-6-soft:#E8ECF8;
+  --amb-7:#6B3FB8; --amb-7-soft:#EEE8F8;
+  --amb-8:#8A6A1E; --amb-8-soft:#F6F0E2;
+  --amb-9:#2A2724; --amb-9-soft:#ECECEE;
+  --amb-10:#A83A6E; --amb-10-soft:#F8E8F0;
+
+  /* ---- Tipografia ---------------------------------------------------------- */
+  --font-display:'Inter Tight','Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-ui:'Inter','Inter Tight',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-italic:'Inter','Inter Tight',sans-serif;
+  --font-serif:'EB Garamond',Georgia,'Times New Roman',serif;
+  --font-mono:ui-monospace,'JetBrains Mono',Menlo,monospace;
+  --fs-xs:11px; --fs-sm:12px; --fs-base:14px; --fs-md:15px; --fs-lg:16px;
+  --fs-xl:19px; --fs-2xl:22px; --fs-3xl:28px; --fs-4xl:40px; --fs-5xl:48px; --fs-hero:56px;
+  --lh-tight:1.1; --lh-base:1.45; --lh-read:1.55;
+  --track-kicker:.14em; --track-label:.08em; --track-btn:.08em;
+
+  /* ---- Layout ---------------------------------------------------------------- */
+  --gutter:48px;              /* margine unico pagina (B: 48) */
+  --sidebar-w:232px;          /* B: rail (A era 272) */
+  --topbar-h:64px;
+  --stickybar-h:64px;         /* barra sezioni / filtri */
+  --content-max:1120px;
+
+  /* ---- Forma --------------------------------------------------------------- */
+  --r-sm:0px; --r-md:0px; --r-lg:0px;
+  --radius:var(--r-md); --radius-lg:var(--r-lg);
+  --shadow-soft:0 0 0 1px rgba(20,18,16,.05);
+  --shadow-1:var(--shadow-soft);
+  --shadow-2:0 0 0 1px rgba(20,18,16,.07);
+  --shadow-3:0 0 0 1px rgba(20,18,16,.10);
+
+  /* ---- Controlli ------------------------------------------------------------- */
+  --seg-on:var(--ink);        /* stato attivo dei toggle (Lista/Mappa, Italia/Europa, filtri rapidi) */
+  --seg-on-ink:var(--paper);
+  --ctl-h:38px; --ctl-h-sm:28px; --ctl-h-lg:44px; --touch-min:44px;
+}
+
+/* Responsive gutter (invariato rispetto a v4) */
+@media (max-width:900px){ :root{ --gutter:20px; } }
+@media (max-width:600px){ :root{ --gutter:14px; } }
+
+/* ============================================================================
+   DARK MODE — stesso selettore già usato da Styles.html ([data-theme="dark"],
+   84 regole). Solo i token: le 84 regole esistenti continuano a funzionare.
+   ========================================================================== */
+[data-theme="dark"]{
+  --paper:#141210; --paper-1:var(--paper); --paper-2:#1A1816;
+  --surface:#1A1816; --surface-2:#201E1B; --surface-alt:var(--surface-2); --surface-raised:#262320;
+  --bg:var(--paper);
+  --rule:#2E2B28; --rule-2:#3C3834; --rule-strong:#F2EFEA; --line:var(--rule);
+  --border:var(--rule); --border-strong:var(--rule-2);
+  --ink:#F2EFEA; --ink-1:var(--ink); --ink-2:#CFCBC4; --ink-3:#A39E96; --ink-4:#8E8982; --ink-5:#3C3834;
+  --text-muted:var(--ink-3);
+  --accent:#E0603F; --accent-hover:#F0795A; --accent-soft:#3A1F17; --link:var(--accent); --link-hover:var(--accent-hover);
+  --sinopia:var(--accent);
+  --cobalt:#7C9AE8; --cobalt-soft:#1C2440; --cobalt-light:var(--cobalt-soft);
+  --grid-line:rgba(224,96,63,.12); --grid-line-2:rgba(224,96,63,.07);
+  --danger:#E0603F; --warning:#D9A441; --success:#5FB893;
+  --amb-1:#A68CF0; --amb-1-ink:#C9B8FF; --amb-1-soft:#241B3E;
+  --amb-2:#5FB893; --amb-2-ink:#8FD6B5; --amb-2-soft:#17302A;
+  --amb-3:#7C9AE8; --amb-3-ink:#A9BEF5; --amb-3-soft:#1C2440;
+  --amb-4:#D9A441; --amb-4-ink:#F0C877; --amb-4-soft:#352814;
+  --amb-5:#6FB4CC; --amb-5-ink:#9CD0E2; --amb-5-soft:#15303A;
+  --shadow-soft:0 0 0 1px rgba(242,239,234,.08);
+  --shadow-1:var(--shadow-soft); --shadow-2:0 0 0 1px rgba(242,239,234,.11); --shadow-3:0 0 0 1px rgba(242,239,234,.15);
+}
+
+/* ============================================================================
+   NOTA PER SvgBando_v1.js — allineare SVG_BANDO_COLORS a questi valori:
+   1:{main:'#5B3BC4',soft:'#EFEAFB'} 2:{main:'#1F7A5E',soft:'#E6F4EE'}
+   3:{main:'#2653B8',soft:'#E8EDF9'} 4:{main:'#8F5212',soft:'#F8EEE2'}
+   5:{main:'#236D84',soft:'#E5F0F4'}
+   ========================================================================== */
+
+</style>

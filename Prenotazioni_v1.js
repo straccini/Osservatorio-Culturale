@@ -41,13 +41,20 @@ var OC_PRIVACY_VERSION_PRENOTAZIONE = 'v1.0-2026-05-13';
 function savePrenotazioneIntent(data) {
   try {
     data = data || {};
+    if (typeof _rateLimited_ === 'function' && _rateLimited_('prenotazione', 5, 3600)) {
+      return { ok: false, error: 'Troppe richieste. Riprova tra qualche minuto.' };
+    }
     if (data.consent !== true) {
       return { ok:false, error:'Per procedere è necessario il consenso al trattamento dati (Step 1).' };
     }
     if (!data.tematicaCodice) {
       return { ok:false, error:'Seleziona almeno una tematica di interesse (Step 2).' };
     }
-    // Tronca descrizione a 300 char (sicurezza server-side)
+    // v4.19.1 — Validazione email
+    if (data.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(data.email).trim())) {
+      return { ok:false, error:'Indirizzo email non valido.' };
+    }
+    // Tronca e sanitizza input (sicurezza server-side)
     var descr = String(data.descrizione || '').substring(0, 300);
     var sh = _getOrCreatePrenotazioniSheet_();
     var id = 'PR' + Date.now() + Math.random().toString(36).substring(2, 6);
@@ -56,11 +63,11 @@ function savePrenotazioneIntent(data) {
       new Date(),
       true,
       OC_PRIVACY_VERSION_PRENOTAZIONE,
-      String(data.tematicaCodice || ''),
-      String(data.tematicaNome || ''),
-      descr,
-      String(data.museoNome || ''),
-      String(data.email || ''),
+      _sanitizeForCell_(data.tematicaCodice || ''),
+      _sanitizeForCell_(data.tematicaNome || ''),
+      _sanitizeForCell_(descr),
+      _sanitizeForCell_(data.museoNome || ''),
+      _sanitizeForCell_(data.email || ''),
       '',
       'nuovo'
     ]);
@@ -72,20 +79,20 @@ function savePrenotazioneIntent(data) {
     var sessionResult = null;
     try {
       var emailUtente = String(data.email || '').trim().toLowerCase();
-      if (emailUtente && typeof createSessione === 'function') {
-        sessionResult = createSessione(emailUtente, 'prenotazione');
+      if (emailUtente && typeof _createSessione_ === 'function') {
+        sessionResult = _createSessione_(emailUtente, 'prenotazione');
       }
     } catch(eSess) { Logger.log('createSessione fallita (non bloccante): ' + eSess.message); }
 
     // v4.18.55 — Hook CRM: registra richiesta consulenza per lead scoring (+5 pt)
     try {
-      if (emailUtente && typeof crm_recordEvent === 'function') {
-        crm_recordEvent(emailUtente, 'consultation_requested', 5, {
+      if (emailUtente && typeof crm_recordEvent_ === 'function') {
+        crm_recordEvent_(emailUtente, 'consultation_requested', 5, {
           tematica: data.tematicaCodice || '',
           museo: data.museoNome || ''
         });
       }
-    } catch(eCrm) { Logger.log('crm_recordEvent prenotazione fallito (non bloccante): ' + eCrm.message); }
+    } catch(eCrm) { Logger.log('crm_recordEvent_ prenotazione fallito (non bloccante): ' + eCrm.message); }
 
     // Ritorna l'URL del calendario per il redirect
     var calendarUrl = '';

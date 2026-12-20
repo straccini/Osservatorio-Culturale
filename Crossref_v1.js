@@ -50,8 +50,8 @@ var CR_KEYWORDS = [
  *
  * Idempotente: una news già marcata come candidata non viene duplicata.
  */
-function scanCrossrefNewsBandi(opts) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) return { ok:false, error:'forbidden' };
+function scanCrossrefNewsBandi(opts, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token || (opts && opts.token))) return { ok:false, error:'forbidden' };
   opts = opts || {};
   var limit = Number(opts.limit) || 0;
   var dryRun = !!opts.dryRun;
@@ -165,8 +165,8 @@ function scanCrossrefNewsBandi(opts) {
  * Ritorna le candidate (pending di default) per il pannello admin di approvazione.
  * @param {Object} opts — { stato:string (default 'pending'), limit:int (default 50) }
  */
-function getCrossrefCandidates(opts) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) return { ok:false, error:'forbidden' };
+function getCrossrefCandidates(opts, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token || (opts && opts.token))) return { ok:false, error:'forbidden' };
   opts = opts || {};
   var statoFilter = opts.stato || 'pending';
   var limit = Number(opts.limit) || 50;
@@ -210,8 +210,8 @@ function getCrossrefCandidates(opts) {
  * Marca candidate come approved e crea voce in Bandi_v5 con stato 'candidato'
  * (da rifinire manualmente da Silvano nel foglio: scadenza, importo, ente).
  */
-function approveCrossrefCandidate(id) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) return { ok:false, error:'forbidden' };
+function approveCrossrefCandidate(id, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden' };
   if (!id) return { ok:false, error:'id mancante' };
 
   try {
@@ -233,7 +233,7 @@ function approveCrossrefCandidate(id) {
       try {
         var shBandi = ss.getSheetByName(typeof SH_BANDI_V5 === 'string' ? SH_BANDI_V5 : 'Bandi_v5');
         if (shBandi && typeof COL_B !== 'undefined') {
-          var nr = new Array(20).fill('');
+          var nr = new Array(typeof COL_B_HEADERS !== 'undefined' ? COL_B_HEADERS.length : 26).fill('');
           nr[COL_B.ID - 1]               = 'BC' + Date.now();
           nr[COL_B.FINGERPRINT - 1]      = '';
           nr[COL_B.DATA_RILEVAMENTO - 1] = new Date();
@@ -242,6 +242,7 @@ function approveCrossrefCandidate(id) {
           nr[COL_B.URL_BANDO - 1]        = vals[r][idx.news_link] || '';
           // STATO_RECORD = 'candidato' (da rifinire manualmente)
           nr[COL_B.STATO_RECORD - 1]     = 'candidato';
+          nr[COL_B.STATUS - 1]           = 'Nuovo';
           nr[COL_B.SOMMARIO - 1]         = 'Origine: news con keyword "' + (vals[r][idx.keyword_match] || '') + '". Da rifinire manualmente: scadenza, importo, ente effettivo, URL ufficiale.';
           shBandi.appendRow(nr);
         }
@@ -257,8 +258,8 @@ function approveCrossrefCandidate(id) {
 // ENDPOINT: rejectCrossrefCandidate(id, nota) — scarta candidate (no bando)
 // ============================================================================
 
-function rejectCrossrefCandidate(id, nota) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) return { ok:false, error:'forbidden' };
+function rejectCrossrefCandidate(id, nota, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden' };
   if (!id) return { ok:false, error:'id mancante' };
 
   try {

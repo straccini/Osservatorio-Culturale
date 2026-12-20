@@ -3,7 +3,7 @@
  *  Fonti_v1.gs — Modulo unificato gestione fonti (bandi, news, podcast, video)
  * ============================================================================
  *  Sprint 2 anticipato (2026-05-11) — blocco B1
- *  Autore: Claude (Cowork) per Silvano Straccini / Duemilamusei
+ *  Autore: Claude (Cowork) per Silvano Straccini / Sinopia
  *
  *  Scopo: introdurre uno schema 18 colonne (FU17) identico per tutte le fonti, con
  *  helper unico per leggere/scrivere indipendentemente dal tipo.
@@ -66,15 +66,26 @@ var FU_SHEETS = {
   bandi:   'FontiBandi_v5',
   news:    'FontiNews',
   podcast: 'FontiPodcast',
-  video:   'FontiVideo'
+  video:   'FontiVideo',
+  libri:   'FontiLibri',        // v4.22 — aggiunto
+  norme:   'FontiNorme',        // v4.22 — aggiunto
+  social:  'FontiSocial',       // v4.22 — aggiunto
+  lavoro:  'FontiNews'          // v4.27.24 — alias: le fonti lavoro vanno in FontiNews con tag dedicato
 };
+// NB: 'FontiFeed' NON va qui: ha schema a 20 colonne diverso da FU17, quindi
+// getFontiUnified/_fuRowToObj_ (indici FU17 fissi) lo leggerebbe corrotto.
+// Per l'admin del nuovo archivio usare getFontiFeedAdmin() (FontiFeed.js, lettura per nome colonna).
 
 // Tag validi per ogni tipo (per validazione + filtri UI)
 var FU_TAGS_PER_TIPO = {
   bandi:   ['ministero','regione','ue','aggregatore','fondazione','rivista','associazione'],
   news:    ['istituzionale','editoriale','settoriale','rivista'],
   podcast: ['audio'],
-  video:   ['video']
+  video:   ['video'],
+  libri:   ['pubblicazione','manuale','ricerca'],
+  norme:   ['decreto','circolare','legge','regolamento','direttiva'],
+  social:  ['instagram','linkedin','facebook','twitter','mastodon','bluesky'],
+  lavoro:  ['concorso','residenza','opencall','borsa','premio','opportunita']
 };
 
 // Esiti scansione (uniformi tra moduli)
@@ -116,7 +127,7 @@ function getFonteSheet(tipo) {
 // ============================================================================
 
 function _fuRowToObj_(row, tipo) {
-  return {
+  var obj = {
     id:           String(row[FU_COL.ID - 1] || ''),
     nome:         String(row[FU_COL.NOME - 1] || ''),
     url:          String(row[FU_COL.URL - 1] || ''),
@@ -137,6 +148,19 @@ function _fuRowToObj_(row, tipo) {
     livello:      String(row[FU_COL.LIVELLO - 1] || ''),
     extrasJson:   String(row[FU_COL.EXTRAS_JSON - 1] || '')
   };
+
+  // v4.22 — Produttivita: ultimo prelievo reale
+  var _extras = {};
+  try { if (obj.extrasJson) _extras = JSON.parse(obj.extrasJson); } catch(_){}
+  obj.recordTotali = Number(row[FU_COL.N_REC_TOTALI - 1] || 0);
+  obj.ultimoPrelievoReale = null;
+  if (obj.nRecUltimo > 0 && obj.ultimaScan) {
+    obj.ultimoPrelievoReale = obj.ultimaScan;
+  } else if (_extras.lastRealFetch) {
+    obj.ultimoPrelievoReale = _extras.lastRealFetch;
+  }
+
+  return obj;
 }
 
 // ============================================================================
@@ -170,6 +194,7 @@ function getFontiUnified(filtro) {
       for (var r = 1; r < vals.length; r++) {
         if (!vals[r][FU_COL.ID - 1]) continue;
         var obj = _fuRowToObj_(vals[r], tipo);
+        obj._row = r + 1; // v4.30.0 R1 — riga del foglio: serve allo scanner RSS per scrivere lo stato della fonte
 
         // Filtri
         if (filtro.attiva !== undefined && obj.attiva !== filtro.attiva) continue;
@@ -198,8 +223,8 @@ function getFontiUnified(filtro) {
         return tb - ta;
       });
     } else {
-      // stato: silente -> fail -> stantia -> ok -> mai
-      var ordStato = { silente:0, fail:1, stantia:2, mai:3, ok:4 };
+      // stato: fail -> silente -> stantia -> ok -> mai
+      var ordStato = { fail:0, silente:1, stantia:2, ok:3, mai:4 };
       out.sort(function(a, b) {
         return (ordStato[_fuStatoSemaforo_(a)] || 5) - (ordStato[_fuStatoSemaforo_(b)] || 5);
       });
@@ -234,7 +259,8 @@ function _fuStatoSemaforo_(f) {
 // @return { ok, id, tipo, sheetName } | { ok:false, error }
 // ============================================================================
 
-function addFonteUnificataV2(body) {
+function addFonteUnificataV2(body, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('addFonteUnificataV2'); // audit P0-3: solo admin
   try {
     body = body || {};
     var tipo = String(body.tipo || '').toLowerCase();
@@ -247,7 +273,19 @@ function addFonteUnificataV2(body) {
     var sh = getFonteSheet(tipo);
     if (!sh) return { ok: false, error: 'Foglio ' + FU_SHEETS[tipo] + ' non disponibile' };
 
-    var prefix = { bandi:'FB', news:'FN', podcast:'FP', video:'FV' }[tipo] || 'FF';
+    // v4.22 — Check duplicati: stessa URL nella stessa categoria
+    var urlNorm = String(body.url).trim().toLowerCase().replace(/\/+$/, '');
+    try {
+      var existVals = sh.getDataRange().getValues();
+      for (var dr = 1; dr < existVals.length; dr++) {
+        var existUrl = String(existVals[dr][FU_COL.URL - 1] || '').trim().toLowerCase().replace(/\/+$/, '');
+        if (existUrl === urlNorm) {
+          return { ok: false, error: 'Fonte gia presente in ' + tipo + ': ' + String(existVals[dr][FU_COL.NOME - 1] || '') };
+        }
+      }
+    } catch(_) {}
+
+    var prefix = { bandi:'FB', news:'FN', podcast:'FP', video:'FV', libri:'FL', norme:'FNR', social:'FS', lavoro:'FLV' }[tipo] || 'FF';
     var id = prefix + Date.now();
 
     var row = new Array(FU_HEADERS.length).fill('');
@@ -283,7 +321,8 @@ function addFonteUnificataV2(body) {
 // MAIN: toggleFonteUnified(tipo, id, attiva)
 // ============================================================================
 
-function toggleFonteUnified(tipo, id, attiva) {
+function toggleFonteUnified(tipo, id, attiva, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('toggleFonteUnified'); // v4.28.64 SEC — solo admin
   try {
     var sh = getFonteSheet(tipo);
     if (!sh) return { ok: false, error: 'Foglio non trovato per tipo ' + tipo };
@@ -303,7 +342,9 @@ function toggleFonteUnified(tipo, id, attiva) {
 // MAIN: deleteFonteUnified(tipo, id)
 // ============================================================================
 
-function deleteFonteUnified(tipo, id) {
+function deleteFonteUnified(tipo, id, token) {
+  // v4.34 SEC — eliminazione fonte: solo admin (client passa il token di sessione).
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden: richiede admin' };
   try {
     var sh = getFonteSheet(tipo);
     if (!sh) return { ok: false, error: 'Foglio non trovato per tipo ' + tipo };
@@ -427,6 +468,24 @@ function attivaFontiVuote(tipo) {
     });
     return { ok: true, perTipo: out };
   } catch(e) { return { ok: false, error: e.message }; }
+}
+
+// v4.22 — Salva data ultimo prelievo reale in extras_json
+function _fuUpdateLastRealFetch_(tipo, fonteId) {
+  try {
+    var sh = getFonteSheet(tipo);
+    if (!sh) return;
+    var vals = sh.getDataRange().getValues();
+    for (var r = 1; r < vals.length; r++) {
+      if (String(vals[r][FU_COL.ID - 1]) === String(fonteId)) {
+        var extras = {};
+        try { extras = JSON.parse(vals[r][FU_COL.EXTRAS_JSON - 1] || '{}'); } catch(_){}
+        extras.lastRealFetch = new Date().toISOString();
+        sh.getRange(r + 1, FU_COL.EXTRAS_JSON).setValue(JSON.stringify(extras));
+        return;
+      }
+    }
+  } catch(e) { Logger.log('_fuUpdateLastRealFetch_ err: ' + e.message); }
 }
 
 // ============================================================================

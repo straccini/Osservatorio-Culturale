@@ -3,7 +3,7 @@
  *  Privacy_v1.gs — UTM tracking + Right-to-be-forgotten + Trasparenza
  * ============================================================================
  *  Sprint 4 (2026-05-11) — Sezioni S4.2, S4.3, S4.4
- *  Autore: Claude (Cowork) per Silvano Straccini / Duemilamusei
+ *  Autore: Claude (Cowork) per Silvano Straccini / Sinopia
  *
  *  Tre responsabilita' nel modulo:
  *
@@ -78,16 +78,16 @@ function utm_logClick(meta) {
     // Hook CRM: se il click ha response_id e content == servizio Duemilamusei, scoring +5
     if (meta.response_id && /servizio|service/i.test(String(meta.utm_content || ''))) {
       try {
-        if (typeof crm_recordEvent === 'function') {
-          crm_recordEvent(meta.response_id, 'service_clicked', 5, { utm: meta });
+        if (typeof crm_recordEvent_ === 'function') {
+          crm_recordEvent_(meta.response_id, 'service_clicked', 5, { utm: meta });
         }
       } catch(e) {}
     }
     // Hook CRM: digest_opened
     if (meta.response_id && /digest/i.test(String(meta.utm_source || ''))) {
       try {
-        if (typeof crm_recordEvent === 'function') {
-          crm_recordEvent(meta.response_id, 'digest_opened', 1, { utm: meta });
+        if (typeof crm_recordEvent_ === 'function') {
+          crm_recordEvent_(meta.response_id, 'digest_opened', 1, { utm: meta });
         }
       } catch(e) {}
     }
@@ -129,6 +129,9 @@ function utm_handleRedirect(eventQueryString) {
       if (p.length === 2) params[p[0]] = decodeURIComponent(p[1] || '');
     });
     var target = params.utm_target || '/';
+    // v4.23 SICUREZZA — accetta SOLO http(s): blocca open-redirect e XSS (javascript:/data:/break-out attributo).
+    if (!/^https?:\/\//i.test(target)) target = '/';
+    var safe = String(target).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/'/g,'&#39;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     utm_logClick({
       utm_source:   params.utm_source,
       utm_campaign: params.utm_campaign,
@@ -136,8 +139,8 @@ function utm_handleRedirect(eventQueryString) {
       target_url:   target,
       response_id:  params.utm_rid
     });
-    var html = '<html><head><meta http-equiv="refresh" content="0;url=' + target + '"></head>'
-      + '<body>Redirect in corso... Se non vieni reindirizzato, <a href="' + target + '">clicca qui</a>.</body></html>';
+    var html = '<html><head><meta http-equiv="refresh" content="0;url=' + safe + '"></head>'
+      + '<body>Redirect in corso... Se non vieni reindirizzato, <a href="' + safe + '">clicca qui</a>.</body></html>';
     return HtmlService.createHtmlOutput(html);
   } catch(e) {
     return HtmlService.createHtmlOutput('Errore redirect: ' + e.message);
@@ -168,14 +171,36 @@ function _forgetHash_(s) {
     .join('').substring(0, 16);
 }
 
+// v4.23 — Registro consensi (prova GDPR): foglio append-only ConsensiLog.
+// Registra data/ora + versione testo + sorgente del consenso. Idempotente sulla creazione foglio.
+function _logConsenso_(email, sorgente, versione) {
+  try {
+    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName('ConsensiLog');
+    if (!sh) { sh = ss.insertSheet('ConsensiLog'); sh.appendRow(['timestamp','email','versione','sorgente']); sh.setFrozenRows(1); }
+    var ver = versione || (typeof OC_PRIVACY_VERSION !== 'undefined' ? OC_PRIVACY_VERSION : 'v1');
+    sh.appendRow([new Date().toISOString(), String(email || '').toLowerCase().trim(), ver, String(sorgente || '')]);
+  } catch (e) { Logger.log('_logConsenso_ err: ' + (e && e.message)); }
+}
+
 /**
  * Right-to-be-forgotten endpoint.
  * @param identifier {string} email O response_id (UUID Matrix)
  * @return { ok, deletedFrom: ['ResponsesMatrix','ContactsMatrix','CRM_Leads','MailingList'], audit }
  */
-function forgetMyData(identifier) {
+function forgetMyData(identifier, token) {
   try {
     if (!identifier) return { ok: false, error: 'identifier mancante (email o response_id)' };
+    // v4.19.2 — Protezione fail-closed: richiede sessione autenticata. L'utente può cancellare solo i propri dati.
+    if (typeof getRuoloCorrente !== 'function') {
+      return { ok: false, error: 'Autenticazione non disponibile.' };
+    }
+    var user = getRuoloCorrente(token || null, token || null);
+    if (!user || !user.email) return { ok: false, error: 'Autenticazione richiesta per la cancellazione dati.' };
+    // L'utente può cancellare solo i propri dati (a meno che non sia admin)
+    var isAdmin = user.livello >= 3;
+    var isOwn = String(identifier).toLowerCase().trim() === String(user.email).toLowerCase().trim();
+    if (!isAdmin && !isOwn) return { ok: false, error: 'Puoi cancellare solo i tuoi dati.' };
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var isEmail = String(identifier).indexOf('@') > 0;
     var idLow = String(identifier).toLowerCase().trim();
@@ -188,7 +213,7 @@ function forgetMyData(identifier) {
       var count = 0;
       for (var r = vals.length - 1; r >= 1; r--) {
         if (String(vals[r][colIdx]).toLowerCase().trim() === idLow) {
-          sh.deleteRow(r + 1);
+          _ocEliminaRiga_(sh, r + 1);
           count++;
         }
       }
@@ -205,11 +230,60 @@ function forgetMyData(identifier) {
     if (n2 > 0) deletedFrom.push('ContactsMatrix (' + n2 + ')');
     // CRM_Leads: email (1) o response_id (0)
     var n3 = isEmail ? purgeSheet('CRM_Leads', 1) : purgeSheet('CRM_Leads', 0);
+    // v4.55.0 — molte chiamate CRM usavano l'email come ID: righe con l'email in colonna A
+    if (isEmail) n3 += purgeSheet('CRM_Leads', 0);
     if (n3 > 0) deletedFrom.push('CRM_Leads (' + n3 + ')');
     // MailingList: email
     if (isEmail) {
-      var n4 = purgeSheet('MailingList', 0);
+      // v4.55.0 FIX — lo schema MailingList è ID,Nome,Email,…: la colonna 0 è l'ID, non l'email
+      var _shMl = ss.getSheetByName('MailingList');
+      var _iEmMl = _shMl ? _shMl.getRange(1, 1, 1, _shMl.getLastColumn()).getValues()[0].map(function(x){ return String(x||'').trim(); }).indexOf('Email') : -1;
+      var n4 = purgeSheet('MailingList', _iEmMl >= 0 ? _iEmMl : 2);
       if (n4 > 0) deletedFrom.push('MailingList (' + n4 + ')');
+    }
+
+    // v4.23 — Cancellazione COMPLETA (diritto all'oblio): rimuove l'email da OGNI colonna
+    // degli altri fogli con dati personali. Robusto (match su qualsiasi colonna);
+    // no-op se il foglio non esiste. Prima restavano copie in questi fogli.
+    function purgeByEmailAnyCol(sheetName) {
+      var sh2 = ss.getSheetByName(sheetName);
+      if (!sh2 || sh2.getLastRow() < 2) return 0;
+      var v = sh2.getDataRange().getValues(), cnt = 0;
+      for (var rr = v.length - 1; rr >= 1; rr--) {
+        var hit = false;
+        for (var cc = 0; cc < v[rr].length; cc++) {
+          if (String(v[rr][cc]).toLowerCase().trim() === idLow) { hit = true; break; }
+        }
+        if (hit) { _ocEliminaRiga_(sh2, rr + 1); cnt++; }
+      }
+      return cnt;
+    }
+    if (isEmail) {
+      ['Utenti','Sessioni_v1','RichiestePrenotazione','SondaggiMirati','ProfiloAgenti','ProfiliPro','Segnalazioni','UnsubscribeLog','LaMiaRaccolta','ReazioniNews','CommentiLettori',
+       // v4.55.0 — fogli prima non coperti (stress test privacy 11/11/2026)
+       'DigestSentLog','DigestQueue','AgentDeliveryLog','OutreachSequence','LS3_Outreach','ROC_Outreach','PreferenzePrivacy','RegolarizzazioneLog'
+      ].forEach(function(nm){   // v4.47.0 + LaMiaRaccolta, v4.49.0 + ReazioniNews
+        var nn = purgeByEmailAnyCol(nm);
+        if (nn > 0) deletedFrom.push(nm + ' (' + nn + ')');
+      });
+      // v4.55.0 — anagrafica musei (MuseiDB_v1): la riga descrive l'ente, si svuota solo la cella con l'email
+      // ConsensiLog: la prova del consenso resta, ma l'email è sostituita dal suo hash (pseudonimizzazione)
+      [['MuseiDB_v1', ''], ['ConsensiLog', 'hash:' + _forgetHash_(idLow)]].forEach(function(cfg){
+        var shB = ss.getSheetByName(cfg[0]);
+        if (!shB || shB.getLastRow() < 2) return;
+        var vb = shB.getDataRange().getValues(), cntB = 0;
+        for (var rb = 1; rb < vb.length; rb++) {
+          for (var cb = 0; cb < vb[rb].length; cb++) {
+            if (String(vb[rb][cb]).toLowerCase().trim() === idLow) { shB.getRange(rb + 1, cb + 1).setValue(cfg[1]); cntB++; }
+          }
+        }
+        if (cntB > 0) deletedFrom.push(cfg[0] + ' (' + cntB + ' celle)');
+      });
+      try { __ocPrefCache = null; } catch(_) {}
+      try { if (typeof __ocDisiscrittiCache !== 'undefined') __ocDisiscrittiCache = null; } catch(_) {}
+      if (typeof _racInvalidaCache_ === 'function') _racInvalidaCache_();   // v4.47.0 — le protezioni della raccolta non devono sopravvivere alla cancellazione
+      if (typeof _reaInvalidaCache_ === 'function') _reaInvalidaCache_();   // v4.49.0 — anche i conteggi delle reazioni
+      if (typeof _comInvalidaCache_ === 'function') _comInvalidaCache_();   // v4.60.0 — e dei commenti
     }
 
     // Audit
@@ -222,7 +296,7 @@ function forgetMyData(identifier) {
       deletedFrom.length ? 'success' : 'no_records'
     ]);
 
-    Logger.log('forgetMyData: ' + idLow + ' -> ' + deletedFrom.join(', '));
+    Logger.log('forgetMyData: ' + _forgetHash_(idLow) + ' -> ' + deletedFrom.join(', '));   // v4.55.0 — niente email in chiaro nei log
     return {
       ok: true,
       identifierType: isEmail ? 'email' : 'response_id',

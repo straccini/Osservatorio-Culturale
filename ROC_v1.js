@@ -3,7 +3,7 @@
  *  ROC_v1.gs — Radar Opportunita Cultura
  * ============================================================================
  *  Sprint 5 (2026-05-11)
- *  Autore: Claude (Cowork) per Silvano Straccini / Duemilamusei
+ *  Autore: Claude (Cowork) per Silvano Straccini / Sinopia
  *
  *  Scopo: motore outbound bando-driven Duemilamusei. Affianca MuseMu Matrix
  *  (inbound) come secondo motore di acquisizione lead.
@@ -404,9 +404,35 @@ function _roc_saveBatch_(batchId, bando, emails) {
 // Silvano approva e invia il batch. Approvazione manuale obbligatoria.
 // ============================================================================
 
-function roc_approveBatch(batchId, approverEmail) {
+function roc_approveBatch(batchId, approverEmail, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('roc_approveBatch');
+  // v4.55.0 PRIVACY — invii commerciali a freddo SOSPESI (art. 130 Codice Privacy: serve il
+  // consenso preventivo anche per indirizzi istituzionali). Si riattivano solo con
+  // la ScriptProperty OC_OUTBOUND_FREDDO=on, dopo verifica della base giuridica.
+  if (!_ocOutboundFreddoAttivo_()) return { ok: false, sospeso: true, error: 'Invii a freddo sospesi (OC_OUTBOUND_FREDDO non attivo)' };
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+
+    // --- Cap mensile: conta email outreach inviate questo mese ---
+    var outSh = ss.getSheetByName(ROC_OUTREACH_SHEET);
+    if (outSh) {
+      var outVals = outSh.getDataRange().getValues();
+      var now = new Date();
+      var thisMonth = now.getMonth(), thisYear = now.getFullYear();
+      var sentThisMonth = 0;
+      for (var oi = 1; oi < outVals.length; oi++) {
+        var ts = outVals[oi][0]; // colonna timestamp
+        if (!ts) continue;
+        var d = new Date(ts);
+        if (d.getMonth() === thisMonth && d.getFullYear() === thisYear && String(outVals[oi][5]) === 'sent') {
+          sentThisMonth++;
+        }
+      }
+      if (sentThisMonth >= ROC_CAP_PREPROG_MESE) {
+        return { ok: false, error: 'Cap mensile raggiunto (' + sentThisMonth + '/' + ROC_CAP_PREPROG_MESE + ')' };
+      }
+    }
+
     var sh = ss.getSheetByName(ROC_BATCH_LOG_SHEET);
     if (!sh) return { ok: false, error: 'ROC_BatchLog non trovato' };
     var vals = sh.getDataRange().getValues();
@@ -426,6 +452,7 @@ function roc_approveBatch(batchId, approverEmail) {
         var sent = 0, failed = 0;
         emails.forEach(function(em){
           if (!em.emailTo) { failed++; return; }
+          if (MailApp.getRemainingDailyQuota() < 5) return;
           try {
             MailApp.sendEmail({
               to: em.emailTo, subject: em.subject,
@@ -511,6 +538,7 @@ function roc_setupMuseiDB() {
  */
 function roc_importMuseiDB_fromDrive(opts) {
   opts = opts || {};
+  if (!_ocSoloInterno_(opts.token)) return _ocVietato_('roc_importMuseiDB_fromDrive'); // v4.55.0 PRIVACY
   var fileName = opts.fileName || 'MuseiDB_v1.tsv';
   var dryRun = opts.dryRun === true;
   try {
@@ -542,6 +570,7 @@ function roc_importMuseiDB_fromDrive(opts) {
  */
 function roc_importMuseiDB_fromString(opts) {
   opts = opts || {};
+  if (!_ocSoloInterno_(opts.token)) return _ocVietato_('roc_importMuseiDB_fromString'); // v4.55.0 PRIVACY
   if (!opts.tsv) return { ok: false, error: 'opts.tsv (stringa) richiesto' };
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
