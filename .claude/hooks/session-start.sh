@@ -51,4 +51,22 @@ if [ $(( GSTACK_NOW - GSTACK_LAST )) -ge 14400 ]; then
   echo "=== Fine promemoria ==="
 fi
 
+# ---------------------------------------------------------------------------
+# ARCHIVIO UNICO (20/12/2026): promemoria + controllo di allineamento a master.
+# ---------------------------------------------------------------------------
+echo ""
+echo "=== ARCHIVIO UNICO: GitHub master e' l'unica fonte di verita' ==="
+if git -C "$PROJECT_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+  timeout 15 git -C "$PROJECT_DIR" fetch -q origin master 2>/dev/null || true
+  AU_BR=$(git -C "$PROJECT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
+  AU_BEHIND=$(git -C "$PROJECT_DIR" rev-list --count HEAD..origin/master 2>/dev/null || echo "?")
+  AU_AHEAD=$(git -C "$PROJECT_DIR" rev-list --count origin/master..HEAD 2>/dev/null || echo "?")
+  echo "Branch: $AU_BR | rispetto a origin/master: avanti $AU_AHEAD, indietro $AU_BEHIND"
+  if [ "$AU_BEHIND" != "0" ] && [ "$AU_BEHIND" != "?" ]; then
+    echo "ATTENZIONE: il branch e' indietro rispetto a master: segnalalo a Silvano e allinea PRIMA di lavorare."
+  fi
+fi
+echo "Regole: lavora su branch da master; traccia nel diario docs/diario/; NESSUN clasp push/deploy se Silvano non lo chiede."
+echo "=== Fine ARCHIVIO UNICO ==="
+
 exit 0

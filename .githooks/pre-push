@@ -1,0 +1,10 @@
+#!/bin/bash
+# Archivio unico: su master si entra SOLO tramite Pull Request, mai con push diretto.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/master|refs/heads/main)
+      echo "BLOCCATO: push diretto su ${remote_ref#refs/heads/}. Pubblica il branch di lavoro e apri una Pull Request." >&2
+      exit 1 ;;
+  esac
+done
+exit 0

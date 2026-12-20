@@ -9,6 +9,27 @@
 
 ---
 
+## 🔒 ARCHIVIO UNICO — regola operativa (decisione di Silvano, 20/12/2026)
+
+**Unica fonte di verità**: GitHub `straccini/Osservatorio-Culturale`, branch `master`. Apps Script è solo la *destinazione* del deploy, non un posto dove si lavora. Non esistono altre copie ufficiali (né cartelle locali parallele, né modifiche nell'editor GAS).
+
+| Momento | Cosa si fa | Strumento (PowerShell, dal PC) |
+|---|---|---|
+| Inizio giornata | Sincronizza da `master`, crea il branch `lavoro/AAAA-MM-GG`, (opz.) confronta Apps Script live con `master` | `tools\oc-inizio.ps1` [`-ConfrontaLive`] |
+| Durante | Si lavora SOLO su quel branch (in locale o in sessione cloud) | — |
+| Fine giornata | Diario `docs/diario/AAAA-MM-GG.md` + commit + push del branch. **Nessun deploy** | `tools\oc-chiudi-giornata.ps1 -Nota "..."` |
+| Integrazione | Pull Request verso `master` (push diretto su `master` bloccato da `.githooks/pre-push`) | GitHub |
+| Deploy | **Solo quando Silvano lo chiede.** Parte da `master`, si ferma se Apps Script è stato modificato fuori dall'archivio, poi tag `deploy-AAAA-MM-GG` | `tools\oc-deploy.ps1` [`-Conferma DEPLOY`] |
+
+**Regole per Claude (vincolanti):**
+1. A inizio sessione verifico branch e distanza da `origin/master`; i nuovi branch partono SEMPRE da `master`, mai da altre linee.
+2. Se emergono altre copie/linee del codice (branch paralleli, cartelle, differenze con Apps Script) mi fermo e lo segnalo: non le uso e non creo nuove linee.
+3. A fine lavoro lascio traccia nel diario `docs/diario/` (cosa fatto, cosa resta).
+4. **Non eseguo e non propongo `clasp push` o deploy se Silvano non li chiede esplicitamente.** Il deploy è sempre un passo separato.
+5. Il lavoro in cloud passa da Pull Request, con le stesse regole del lavoro locale.
+
+---
+
 ## ✅ GESTIONE AUTOMATICA DEI MODELLI — ATTIVA
 
 **Stato: ATTIVA** (decisione di Silvano, opzione C). Vale per ogni sessione su questo progetto, senza che l'utente debba chiederlo.
@@ -147,6 +168,9 @@ I file con suffisso versione vanno rinominati nei prossimi sprint, sempre con ba
 ⚠️ **MAI cliccare cestino** sulla distribuzione attiva.
 
 ### Deploy via clasp (locale → GAS)
+
+> Dal 20/12/2026 il deploy si fa **solo** con `tools\oc-deploy.ps1` e solo su richiesta di Silvano (vedi «ARCHIVIO UNICO»). Il blocco sotto è la procedura storica, da non usare a mano.
+
 
 ```bash
 cd "C:\Users\sstra\Desktop\01_DUEMILAMUSEI_PROGETTI\Osservatorio Culturale - codice"
