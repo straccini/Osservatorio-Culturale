@@ -902,7 +902,7 @@
 
   function _showDraftToast_() {
     var el = document.createElement('div');
-    el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink,#101010);color:var(--paper,#FFFFFF);padding:12px 20px;border-radius:8px;font-size:13px;font-family:var(--font-ui,sans-serif);z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,.15);display:flex;align-items:center;gap:12px';
+    el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 20px;border-radius:8px;font-size:13px;font-family:var(--font-ui);z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,.15);display:flex;align-items:center;gap:12px';
     el.innerHTML = 'Bozza precedente ripristinata <button onclick="this.parentElement.remove()" style="background:rgba(255,255,255,.2);color:#fff;border:none;padding:4px 10px;border-radius:4px;font-size:11px;cursor:pointer;font-family:inherit">OK</button>';
     document.body.appendChild(el);
     setTimeout(function(){ if (el.parentElement) el.remove(); }, 5000);
@@ -945,7 +945,7 @@
     if (!mount) return;
     mount.innerHTML = '<div class="mx-app"><div class="mx-loading">Caricamento ' + (state.surveyMode ? 'sondaggio' : 'questionario') + ' in corso…</div></div>';
     if (!hasGAS()) {
-      mount.innerHTML = '<div class="mx-app"><div class="mx-error">Impossibile collegarsi al server. Apri questa pagina dalla webapp Osservatorio Culturale.</div></div>';
+      mount.innerHTML = '<div class="mx-app"><div class="mx-error">Impossibile collegarsi al server. Apri questa pagina dalla webapp Sinopia &middot; Osservatorio Culturale.</div></div>';
       return;
     }
 
@@ -1002,12 +1002,12 @@
         + '  <div class="mx-hero">'
         + '    <div class="mx-eyebrow">DUEMILAMUSEI · Sondaggio Mirato</div>'
         + '    <h1>' + esc(dimNames) + '</h1>'
-        + '    <p>Pre-valutazione rapida gratuita. Solo <b>' + s.metadata.totalQuestions + ' domande</b> focalizzate su questa area. Tempo stimato: <b>' + esc(s.metadata.estimatedCompletionTime) + '</b>. Compilazione anonima.</p>'
+        + '    <p>Pre-valutazione rapida gratuita. Solo <b>' + s.metadata.totalQuestions + ' domande</b> focalizzate su questa area. Tempo stimato: <b>' + esc(s.metadata.estimatedCompletionTime) + '</b>. Nessun dato personale obbligatorio.</p>'
         + '  </div>'
         + '  <div class="mx-section">'
         + '    <p style="font-size:14px;line-height:1.6;color:#444">Rispondi alle domande in modo sincero: non esiste una risposta giusta. Al termine riceverai una <b>diagnosi immediata</b> sulla dimensione analizzata e suggerimenti operativi personalizzati.</p>'
-        + '    <div style="background:var(--accent-soft,#FCEEE7);padding:14px 18px;border-radius:8px;font-size:13px;color:#555;margin-top:16px">'
-        + '      <b>Privacy.</b> Compilazione anonima (UUID). Nessun dato personale obbligatorio. Conforme GDPR.'
+        + '    <div style="background:var(--accent-soft);padding:14px 18px;border-radius:8px;font-size:13px;color:#555;margin-top:16px">'
+        + '      <b>Privacy.</b> Nessun dato personale obbligatorio: le risposte sono registrate con un identificativo casuale. Se al termine lasci la tua email, le risposte vengono collegate al tuo indirizzo per inviarti report e contenuti. Titolare: Sinopia Srl unipersonale.'
         + '    </div>'
         + '  </div>'
         + '  <div class="mx-nav">'
@@ -1029,27 +1029,27 @@
       + '  <div class="mx-hero">'
       + '    <div class="mx-eyebrow">DUEMILAMUSEI · MuseMu Matrix ' + esc(s.metadata.modelVersion) + '</div>'
       + '    <h1>Valuta il tuo museo</h1>'
-      + '    <p>Strumento gratuito di autovalutazione per musei e luoghi della cultura. Misura il vostro museo su 10 dimensioni complementari, calibrate sulla Definizione ICOM 2022 e sul framework Musei Sensibili. Tempo di compilazione: 5-10 minuti. Compilazione completamente <b>anonima</b>.</p>'
+      + '    <p>Strumento gratuito di autovalutazione per musei e luoghi della cultura. Misura il vostro museo su 10 dimensioni complementari, calibrate sulla Definizione ICOM 2022 e sul framework Musei Sensibili. Tempo di compilazione: 5-10 minuti. <b>Nessun dato personale obbligatorio</b>.</p>'
       + '  </div>'
       + '  <div class="mx-section">'
       + '    <h2>Come funziona</h2>'
       + '    <p class="mx-section-sub">Il questionario è adattivo: se siete all\'inizio del percorso su una dimensione, il sistema salta gli approfondimenti. Niente domande inutili.</p>'
       + '    <div style="display:grid;gap:14px;margin:18px 0">'
-      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--amb-6,#1D4ED8);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">1</div><div><b>Anagrafica</b> · 5 dati anonimi sull\'istituzione (~1 min)</div></div>'
-      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--amb-6,#1D4ED8);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">2</div><div><b>43 domande</b> sulle 10 dimensioni · adattive · linguaggio costruttivo, mai giudicante (~7-10 min)</div></div>'
-      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--amb-6,#1D4ED8);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">3</div><div><b>Le vostre priorità</b> · 6 domande di riflessione (~2 min)</div></div>'
-      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--success,#0F7B5A);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">✓</div><div><b>Report personalizzato</b> · profilo del vostro museo + 3 opportunità di sviluppo prioritarie + servizi pertinenti</div></div>'
+      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--amb-6);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">1</div><div><b>Anagrafica</b> · 5 dati anonimi sull\'istituzione (~1 min)</div></div>'
+      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--amb-6);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">2</div><div><b>43 domande</b> sulle 10 dimensioni · adattive · linguaggio costruttivo, mai giudicante (~7-10 min)</div></div>'
+      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--amb-6);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">3</div><div><b>Le vostre priorità</b> · 6 domande di riflessione (~2 min)</div></div>'
+      + '      <div style="display:flex;gap:14px;align-items:flex-start"><div style="background:var(--success);color:#fff;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0">✓</div><div><b>Report personalizzato</b> · profilo del vostro museo + 3 opportunità di sviluppo prioritarie + servizi pertinenti</div></div>'
       + '    </div>'
-      + '    <div style="background:var(--accent-soft,#FCEEE7);padding:14px 18px;border-radius:8px;font-size:13px;color:#555;margin-top:16px">'
-      + '      <b>Privacy.</b> La compilazione è completamente anonima (UUID generato automaticamente). Nessun dato personale obbligatorio. Solo se al termine vorrete ricevere informazioni di follow-up vi sarà chiesta un\'email, conservata in tabella separata. Trattamento dati conforme al Regolamento UE 2016/679 (GDPR).'
+      + '    <div style="background:var(--accent-soft);padding:14px 18px;border-radius:8px;font-size:13px;color:#555;margin-top:16px">'
+      + '      <b>Privacy.</b> Le risposte sono registrate con un identificativo casuale e nessun dato personale è obbligatorio. Solo se al termine vorrete ricevere il report o informazioni di follow-up vi sarà chiesta un\'email: in quel caso le risposte saranno collegate al vostro indirizzo (Reg. UE 2016/679; titolare Sinopia Srl unipersonale; informativa nella sezione Privacy).'
       + '    </div>'
 
       // v4.18.37 — Opt-in MiC SM-LUQV (default disattivato)
-      + '    <div style="margin-top:18px;padding:16px 20px;background:var(--surface,#F7F7F8);border:1px solid var(--rule,#E5E5E7);border-left:3px solid var(--accent,#E84B1C);border-radius:8px">'
+      + '    <div style="margin-top:18px;padding:16px 20px;background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--accent);border-radius:8px">'
       + '      <label style="display:flex;align-items:flex-start;gap:12px;cursor:pointer;font-family:inherit">'
-      + '        <input type="checkbox" id="mxOptInMiC" style="margin-top:3px;width:18px;height:18px;cursor:pointer;flex-shrink:0;accent-color:var(--accent,#E84B1C)" />'
-      + '        <span style="flex:1;font-size:13.5px;line-height:1.55;color:var(--ink-2,#3A3A3C)">'
-      + '          <b style="display:block;font-size:14px;margin-bottom:4px;color:var(--accent-hover,#C23A11);letter-spacing:.02em"> Aggiungi la valutazione ministeriale (opzionale)</b>'
+      + '        <input type="checkbox" id="mxOptInMiC" style="margin-top:3px;width:18px;height:18px;cursor:pointer;flex-shrink:0;accent-color:var(--accent)" />'
+      + '        <span style="flex:1;font-size:13.5px;line-height:1.55;color:var(--ink-2)">'
+      + '          <b style="display:block;font-size:14px;margin-bottom:4px;color:var(--accent-hover);letter-spacing:.02em"> Aggiungi la valutazione ministeriale (opzionale)</b>'
       + '          Vuoi anche il <b>secondo report sui requisiti minimi del MiC</b> (autovalutazione SM-LUQV — DM 113/2018, Allegato A4)? Il sistema riusa <b>22 risposte su 29</b> dal Matrix e ti chiede solo <b>7 informazioni aggiuntive</b> al termine. Tempo extra: ~3 minuti. Riceverai una sezione aggiuntiva nel PDF finale con la percentuale di compliance e i gap critici.'
       + '        </span>'
       + '      </label>'
@@ -1146,7 +1146,7 @@
     html += '<div class="mx-section">';
     html += '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:6px">';
     html += '<h2>' + esc(dim.code) + ' — ' + esc(dim.name) + '</h2>';
-    html += '<span style="color:var(--ink-3,#6E6E73);font-size:12px">Dimensione ' + (state.currentDimensionIndex + 1) + ' di ' + totalDim + '</span>';
+    html += '<span style="color:var(--ink-3);font-size:12px">Dimensione ' + (state.currentDimensionIndex + 1) + ' di ' + totalDim + '</span>';
     html += '</div>';
     html += '<p class="mx-section-sub">' + esc(dim.subDimensions.join(' · ')) + '</p>';
 
@@ -1245,7 +1245,7 @@
       });
       if (q.allowOther) {
         var otherVal = (state.responses[q.code + '_other'] || '');
-        html += '<div class="mx-ms-other"><span style="font-size:13px;color:var(--ink-3,#6E6E73)">Altro non compreso sopra:</span><input type="text" data-ms-other="' + esc(q.code) + '" placeholder="Specifica…" value="' + esc(otherVal) + '"/></div>';
+        html += '<div class="mx-ms-other"><span style="font-size:13px;color:var(--ink-3)">Altro non compreso sopra:</span><input type="text" data-ms-other="' + esc(q.code) + '" placeholder="Specifica…" value="' + esc(otherVal) + '"/></div>';
       }
       html += '</div>';
     } else if (q.type === 'factual_single') {
@@ -1508,14 +1508,14 @@
         scales: {
           r: {
             min: 0, max: 100,
-            ticks: { stepSize: 25, color: 'var(--ink-4,#A1A1A6)', font: { size: 10 }, backdropColor: 'transparent' },
+            ticks: { stepSize: 25, color: 'var(--ink-4)', font: { size: 10 }, backdropColor: 'transparent' },
             grid: { color: 'rgba(26,24,21,0.08)' },
             angleLines: { color: 'rgba(26,24,21,0.10)' },
-            pointLabels: { color: 'var(--ink,#101010)', font: { size: 13, weight: '600' } }
+            pointLabels: { color: 'var(--ink)', font: { size: 13, weight: '600' } }
           }
         },
         plugins: {
-          legend: { position: 'bottom', labels: { color: 'var(--ink-2,#3A3A3C)', font: { size: 12 }, padding: 14 } },
+          legend: { position: 'bottom', labels: { color: 'var(--ink-2)', font: { size: 12 }, padding: 14 } },
           tooltip: { callbacks: { label: function(ctx){ return ctx.dataset.label + ': ' + ctx.parsed.r; } } }
         }
       }
@@ -1543,24 +1543,24 @@
     html += '</div>';
 
     // Sprint 2 Step 4 — Barra azioni report (PDF download + email)
-    html += '<div class="mx-section" style="background:var(--accent-soft,#FCEEE7);border-left:3px solid var(--amb-8,#B45309);padding:18px 20px;margin-top:18px">';
+    html += '<div class="mx-section" style="background:var(--accent-soft);border-left:3px solid var(--amb-8);padding:18px 20px;margin-top:18px">';
     html += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;justify-content:space-between">';
     html += '<div>';
-    html += '<div style="font-size:13px;color:var(--ink-3,#6E6E73);font-weight:600;letter-spacing:.04em;text-transform:uppercase">Il vostro report PDF è pronto</div>';
-    html += '<div style="font-size:13px;color:var(--ink-3,#6E6E73);margin-top:2px">Scaricalo, condividilo internamente o ricevilo via email per archivio.</div>';
+    html += '<div style="font-size:13px;color:var(--ink-3);font-weight:600;letter-spacing:.04em;text-transform:uppercase">Il vostro report PDF è pronto</div>';
+    html += '<div style="font-size:13px;color:var(--ink-3);margin-top:2px">Scaricalo, condividilo internamente o ricevilo via email per archivio.</div>';
     html += '</div>';
     html += '<div style="display:flex;gap:10px;flex-wrap:wrap">';
     html += '<button class="mx-btn mx-btn-primary" id="mxBtnDownloadPDF">📄 Scarica PDF</button>';
-    html += '<button class="mx-btn" id="mxBtnEmailJump" style="background:#fff;border:1px solid var(--amb-8,#B45309);color:var(--ink-3,#6E6E73)">✉️ Inviamelo per email</button>';
+    html += '<button class="mx-btn" id="mxBtnEmailJump" style="background:#fff;border:1px solid var(--amb-8);color:var(--ink-3)">✉️ Inviamelo per email</button>';
     html += '</div>';
     html += '</div>';
-    html += '<div id="mxPdfStatus" style="margin-top:10px;font-size:13px;color:var(--ink-3,#6E6E73)"></div>';
+    html += '<div id="mxPdfStatus" style="margin-top:10px;font-size:13px;color:var(--ink-3)"></div>';
     html += '</div>';
 
     // Descrizione profilo
     html += '<div class="mx-section">';
     html += '<h2>Lettura del vostro profilo</h2>';
-    html += '<p style="font-size:14px;line-height:1.7;color:var(--ink-2,#3A3A3C);margin-top:8px">' + esc(r.profileDescription) + '</p>';
+    html += '<p style="font-size:14px;line-height:1.7;color:var(--ink-2);margin-top:8px">' + esc(r.profileDescription) + '</p>';
     html += '</div>';
 
     // Radar chart Chart.js (S3.2 2026-05-11) — confronto user vs benchmark dinamico
@@ -1609,15 +1609,15 @@
       html += '<div class="mx-section">';
       html += '<h2>Consigli per l\'azione</h2>';
       html += '<p class="mx-section-sub">Per ciascuna dimensione carente, finanziamenti attivi che potrebbero supportare il vostro sviluppo.</p>';
-      html += '<div id="mxBandiConsigli"><div style="padding:20px;color:var(--ink-3,var(--ink-3,#6E6E73));font-size:13px">Caricamento bandi correlati…</div></div>';
+      html += '<div id="mxBandiConsigli"><div style="padding:20px;color:var(--ink-3,var(--ink-3));font-size:13px">Caricamento bandi correlati…</div></div>';
       html += '</div>';
     }
 
     // Servizi raccomandati
     if (r.serviceRecommendations && r.serviceRecommendations.length) {
       html += '<div class="mx-section">';
-      html += '<h2>Servizi Duemilamusei pertinenti</h2>';
-      html += '<p class="mx-section-sub">Per ognuna delle 3 opportunità prioritarie, il servizio del catalogo Duemilamusei più adatto.</p>';
+      html += '<h2>Servizi Sinopia pertinenti</h2>';
+      html += '<p class="mx-section-sub">Per ognuna delle 3 opportunità prioritarie, il servizio del catalogo Sinopia più adatto.</p>';
       html += '<div class="mx-services">';
       r.serviceRecommendations.forEach(function(svc) {
         html += '<div class="mx-service-card">';
@@ -1671,23 +1671,23 @@
     // ====== v4.18.28 — ESTENSIONE MiC SM-LUQV (DM 113/2018) ======
     // v4.18.37 — Se l'utente ha scelto opt-in all'inizio, la card opzionale è sostituita da un
     //            banner di transizione e il wizard MiC parte automaticamente. Altrimenti card standard.
-    html += '<section id="mxMicAnchor" class="mx-section" style="background:var(--surface,#F7F7F8);border:1px solid var(--rule,#E5E5E7);border-left:4px solid var(--accent,#E84B1C);border-radius:14px;padding:28px 32px;margin-top:24px;position:relative;overflow:hidden">';
-    html += '<span aria-hidden="true" style="position:absolute;top:-30px;right:-10px;font-size:160px;color:var(--accent,#E84B1C);opacity:.06;line-height:1;pointer-events:none"></span>';
+    html += '<section id="mxMicAnchor" class="mx-section" style="background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:14px;padding:28px 32px;margin-top:24px;position:relative;overflow:hidden">';
+    html += '<span aria-hidden="true" style="position:absolute;top:-30px;right:-10px;font-size:160px;color:var(--accent);opacity:.06;line-height:1;pointer-events:none"></span>';
     html += '<div style="position:relative;z-index:1">';
     if (state.includeMiC) {
-      html += '<div style="font-family:var(--font-ui,sans-serif);font-size:10.5px;color:var(--accent-hover,#C23A11);letter-spacing:.16em;text-transform:uppercase;font-weight:700;margin-bottom:8px">Valutazione ministeriale in arrivo</div>';
-      html += '<h3 style="font-family:var(--font-display,Georgia,serif);font-size:1.4rem;line-height:1.2;margin:0 0 12px;color:var(--ink-2,#3A3A3C);font-weight:500">Stiamo preparando la sezione <em>Standard Minimi MiC</em></h3>';
-      html += '<p style="font-family:var(--font-display,Georgia,serif);font-size:14px;color:var(--ink-2,#3A3A3C);line-height:1.6;margin:0 0 8px">Hai scelto di integrare la valutazione ministeriale all\'inizio del questionario. Il sistema sta caricando le risposte pre-compilate dal Matrix e ti chiederà solo le 7 informazioni aggiuntive (statuto, orari, visitatori, segnaletica). La sezione di compliance sarà aggiunta sotto questo report e inclusa nel PDF finale.</p>';
-      html += '<div id="mxMicStatus" style="margin-top:10px;font-size:13px;color:var(--accent-hover,#C23A11);font-weight:600">⏳ Caricamento in corso…</div>';
+      html += '<div style="font-family:var(--font-ui);font-size:10.5px;color:var(--accent-hover);letter-spacing:.16em;text-transform:uppercase;font-weight:700;margin-bottom:8px">Valutazione ministeriale in arrivo</div>';
+      html += '<h3 style="font-family:var(--font-display);font-size:1.4rem;line-height:1.2;margin:0 0 12px;color:var(--ink-2);font-weight:500">Stiamo preparando la sezione <em>Standard Minimi MiC</em></h3>';
+      html += '<p style="font-family:var(--font-display);font-size:14px;color:var(--ink-2);line-height:1.6;margin:0 0 8px">Hai scelto di integrare la valutazione ministeriale all\'inizio del questionario. Il sistema sta caricando le risposte pre-compilate dal Matrix e ti chiederà solo le 7 informazioni aggiuntive (statuto, orari, visitatori, segnaletica). La sezione di compliance sarà aggiunta sotto questo report e inclusa nel PDF finale.</p>';
+      html += '<div id="mxMicStatus" style="margin-top:10px;font-size:13px;color:var(--accent-hover);font-weight:600">⏳ Caricamento in corso…</div>';
     } else {
-      html += '<div style="font-family:var(--font-ui,sans-serif);font-size:10.5px;color:var(--accent-hover,#C23A11);letter-spacing:.16em;text-transform:uppercase;font-weight:700;margin-bottom:8px">Estensione opzionale &middot; Standard ministeriali</div>';
-      html += '<h3 style="font-family:var(--font-display,Georgia,serif);font-size:1.4rem;line-height:1.2;margin:0 0 12px;color:var(--ink-2,#3A3A3C);font-weight:500">Vuoi anche valutarti sugli <em>Standard Minimi di Qualità MiC</em>?</h3>';
-      html += '<p style="font-family:var(--font-display,Georgia,serif);font-size:14px;color:var(--ink-2,#3A3A3C);line-height:1.6;margin:0 0 16px;max-width:680px">Il questionario di autovalutazione del Ministero della Cultura (Allegato A4 · DM 113/2018) verifica i 25 Standard Minimi necessari per il riconoscimento al Sistema Museale Nazionale e per l\'accesso a numerosi bandi MiC. <b>22 risposte su 29 le ricaviamo direttamente dal tuo Matrix</b>; servono solo 7 informazioni aggiuntive (statuto, orari, visitatori, segnaletica). Tempo: ~3 minuti.</p>';
+      html += '<div style="font-family:var(--font-ui);font-size:10.5px;color:var(--accent-hover);letter-spacing:.16em;text-transform:uppercase;font-weight:700;margin-bottom:8px">Estensione opzionale &middot; Standard ministeriali</div>';
+      html += '<h3 style="font-family:var(--font-display);font-size:1.4rem;line-height:1.2;margin:0 0 12px;color:var(--ink-2);font-weight:500">Vuoi anche valutarti sugli <em>Standard Minimi di Qualità MiC</em>?</h3>';
+      html += '<p style="font-family:var(--font-display);font-size:14px;color:var(--ink-2);line-height:1.6;margin:0 0 16px;max-width:680px">Il questionario di autovalutazione del Ministero della Cultura (Allegato A4 · DM 113/2018) verifica i 25 Standard Minimi necessari per il riconoscimento al Sistema Museale Nazionale e per l\'accesso a numerosi bandi MiC. <b>22 risposte su 29 le ricaviamo direttamente dal tuo Matrix</b>; servono solo 7 informazioni aggiuntive (statuto, orari, visitatori, segnaletica). Tempo: ~3 minuti.</p>';
       html += '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">';
-      html += '<button class="mx-btn mx-btn-primary" id="mxBtnStartMic" style="background:var(--accent,#E84B1C);color:#fff;border:none;padding:12px 26px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;letter-spacing:.02em">→ Sì, calcola la mia compliance MiC</button>';
-      html += '<button class="mx-btn" id="mxBtnSkipMic" style="background:transparent;color:var(--accent-hover,#C23A11);border:1px solid var(--rule,#E5E5E7);padding:12px 22px;border-radius:8px;font-size:13.5px;font-weight:500;cursor:pointer">No grazie, ho finito</button>';
+      html += '<button class="mx-btn mx-btn-primary" id="mxBtnStartMic" style="background:var(--accent);color:#fff;border:none;padding:12px 26px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;letter-spacing:.02em">→ Sì, calcola la mia compliance MiC</button>';
+      html += '<button class="mx-btn" id="mxBtnSkipMic" style="background:transparent;color:var(--accent-hover);border:1px solid var(--rule);padding:12px 22px;border-radius:8px;font-size:13.5px;font-weight:500;cursor:pointer">No grazie, ho finito</button>';
       html += '</div>';
-      html += '<div id="mxMicStatus" style="margin-top:10px;font-size:12.5px;color:var(--accent-hover,#C23A11)"></div>';
+      html += '<div id="mxMicStatus" style="margin-top:10px;font-size:12.5px;color:var(--accent-hover)"></div>';
     }
     html += '</div></section>';
 
@@ -1735,7 +1735,7 @@
     google.script.run
       .withSuccessHandler(function(bandi){
         if (!bandi || !bandi.length) {
-          box.innerHTML = '<div style="color:var(--ink-3,var(--ink-3,#6E6E73));font-size:13px">Nessun bando attivo al momento.</div>';
+          box.innerHTML = '<div style="color:var(--ink-3,var(--ink-3));font-size:13px">Nessun bando attivo al momento.</div>';
           return;
         }
         var html = '';
@@ -1750,7 +1750,7 @@
           var top2 = matching.slice(0, 2);
 
           html += '<div style="margin-bottom:20px">';
-          html += '<div style="font-size:13px;color:var(--ink-2,var(--ink-2,#3A3A3C));line-height:1.6;margin-bottom:10px">';
+          html += '<div style="font-size:13px;color:var(--ink-2,var(--ink-2));line-height:1.6;margin-bottom:10px">';
           html += 'Il tuo punteggio in <b>' + esc(opp.dimensionName) + '</b> e del <b>' + esc(String(opp.score)) + '%</b>.';
           if (top2.length > 0) {
             html += ' Ecco dei finanziamenti attivi che potrebbero interessarti:';
@@ -1761,12 +1761,12 @@
 
           if (top2.length > 0) {
             top2.forEach(function(b) {
-              html += '<div style="background:#fff;border:1px solid var(--rule,var(--rule,#E5E5E7));border-radius:8px;padding:12px 16px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">';
+              html += '<div style="background:#fff;border:1px solid var(--rule,var(--rule));border-radius:8px;padding:12px 16px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">';
               html += '<div style="flex:1;min-width:0">';
-              html += '<div style="font-size:14px;font-weight:600;color:var(--ink,var(--ink,#101010));line-height:1.3">' + esc(b.titolo || '') + '</div>';
-              if (b.ente) html += '<div style="font-size:12px;color:var(--ink-3,var(--ink-3,#6E6E73));margin-top:3px">' + esc(b.ente) + (b.scadenza ? ' · Scade ' + esc(b.scadenza) : '') + '</div>';
+              html += '<div style="font-size:14px;font-weight:600;color:var(--ink,var(--ink));line-height:1.3">' + esc(b.titolo || '') + '</div>';
+              if (b.ente) html += '<div style="font-size:12px;color:var(--ink-3,var(--ink-3));margin-top:3px">' + esc(b.ente) + (b.scadenza ? ' · Scade ' + esc(b.scadenza) : '') + '</div>';
               html += '</div>';
-              if (b.url || b.link) html += '<a href="' + esc(b.url || b.link) + '" target="_blank" rel="noopener" style="color:var(--amb-3,#2563EB);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap">Vai al bando ↗</a>';
+              if (b.url || b.link) html += '<a href="' + esc(b.url || b.link) + '" target="_blank" rel="noopener" style="color:var(--amb-3);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap">Vai al bando ↗</a>';
               html += '</div>';
             });
           }
@@ -1809,13 +1809,13 @@
     if (btn) { btn.disabled = true; btn.style.opacity = '.5'; }
 
     if (!hasGAS()) {
-      if (status) status.innerHTML = '<span style="color:var(--danger,#C2410C)">Backend non disponibile.</span>';
+      if (status) status.innerHTML = '<span style="color:var(--danger)">Backend non disponibile.</span>';
       return;
     }
     google.script.run
       .withSuccessHandler(function(r){
         if (!r || !r.ok) {
-          if (status) status.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore: ' + esc(r && r.error || 'sconosciuto') + '</span>';
+          if (status) status.innerHTML = '<span style="color:var(--danger)">Errore: ' + esc(r && r.error || 'sconosciuto') + '</span>';
           return;
         }
         stateMic.precompiled = r.precompiled || [];
@@ -1826,7 +1826,7 @@
         renderMicWizard();
       })
       .withFailureHandler(function(err){
-        if (status) status.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore: ' + esc(err && err.message || err) + '</span>';
+        if (status) status.innerHTML = '<span style="color:var(--danger)">Errore: ' + esc(err && err.message || err) + '</span>';
       })
       .getMicPrecompiled(state.responseId);
   }
@@ -1837,18 +1837,18 @@
     var mount = appendMode ? document.querySelector('#mxMicReportMount') : document.querySelector('#matrix-mount');
     if (!mount) mount = document.querySelector('#matrix-mount');
     var html = appendMode
-      ? '<section class="mx-app mic-wizard-appended" style="margin-top:32px;padding-top:24px;border-top:3px double var(--rule,#E5E5E7)">'
+      ? '<section class="mx-app mic-wizard-appended" style="margin-top:32px;padding-top:24px;border-top:3px double var(--rule)">'
       : '<div class="mx-app">';
 
     // Hero MiC
-    html += '<div class="mx-report-hero" style="background:linear-gradient(135deg,var(--accent,#E84B1C) 0%,var(--accent-hover,#C23A11) 100%)">';
+    html += '<div class="mx-report-hero" style="background:linear-gradient(135deg,var(--accent) 0%,var(--accent-hover) 100%)">';
     html += '<div style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.85">' + (appendMode ? 'Sezione aggiuntiva · ' : '') + 'Standard Minimi di Qualità · MiC</div>';
     html += '<div class="mx-profile-code" style="font-size:32px;margin-top:10px">Compliance MiC SM-LUQV</div>';
     html += '<div class="mx-profile-name" style="font-size:14px;opacity:.92;font-style:italic;margin-top:6px">DM 113/2018 · Allegato A4 · per musei non accreditati al Sistema Museale Nazionale</div>';
     html += '</div>';
 
     // Card statistiche
-    html += '<div class="mx-section" style="background:var(--surface,#F7F7F8);border-left:3px solid var(--accent,#E84B1C);padding:18px 22px;margin-top:18px">';
+    html += '<div class="mx-section" style="background:var(--surface);border-left:3px solid var(--accent);padding:18px 22px;margin-top:18px">';
     html += '<div style="display:flex;gap:24px;flex-wrap:wrap;justify-content:space-around;text-align:center">';
     var stats = [
       { num: stateMic.precompiled.length, lbl: 'Risposte pre-compilate dal Matrix' },
@@ -1856,10 +1856,10 @@
       { num: 25, lbl: 'Standard Minimi (SM) valutati' }
     ];
     stats.forEach(function(s){
-      html += '<div><div style="font-family:var(--font-display);font-size:32px;font-weight:600;color:var(--accent-hover,#C23A11);line-height:1">' + s.num + '</div><div style="font-size:11.5px;color:var(--ink-2,#3A3A3C);letter-spacing:.04em;margin-top:4px">' + s.lbl + '</div></div>';
+      html += '<div><div style="font-family:var(--font-display);font-size:32px;font-weight:600;color:var(--accent-hover);line-height:1">' + s.num + '</div><div style="font-size:11.5px;color:var(--ink-2);letter-spacing:.04em;margin-top:4px">' + s.lbl + '</div></div>';
     });
     html += '</div>';
-    html += '<p style="margin:14px 0 0;font-size:13px;color:var(--ink-2,#3A3A3C);line-height:1.55;text-align:center"><b>Come funziona:</b> rivedi le risposte pre-compilate (puoi correggerle), compila le 7 domande aggiuntive, ottieni la tua percentuale di compliance MiC.</p>';
+    html += '<p style="margin:14px 0 0;font-size:13px;color:var(--ink-2);line-height:1.55;text-align:center"><b>Come funziona:</b> rivedi le risposte pre-compilate (puoi correggerle), compila le 7 domande aggiuntive, ottieni la tua percentuale di compliance MiC.</p>';
     html += '</div>';
 
     // Sezione 1: domande pre-compilate (raggruppate per sezione)
@@ -1876,8 +1876,8 @@
 
     // Bottoni
     html += '<div class="mx-section" style="text-align:center;background:transparent;border:none;padding:24px 0">';
-    html += '<button class="mx-btn mx-btn-primary" id="mxBtnCalcMic" style="background:var(--accent,#E84B1C);color:#fff;border:none;padding:14px 34px;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;letter-spacing:.02em">Calcola la mia compliance MiC →</button>';
-    html += '<div id="mxMicSubmitStatus" style="margin-top:12px;font-size:13px;color:var(--accent-hover,#C23A11)"></div>';
+    html += '<button class="mx-btn mx-btn-primary" id="mxBtnCalcMic" style="background:var(--accent);color:#fff;border:none;padding:14px 34px;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;letter-spacing:.02em">Calcola la mia compliance MiC →</button>';
+    html += '<div id="mxMicSubmitStatus" style="margin-top:12px;font-size:13px;color:var(--accent-hover)"></div>';
     html += '</div>';
 
     html += appendMode ? '</section>' : '</div>';
@@ -1887,7 +1887,7 @@
       var anchorBanner = document.getElementById('mxMicAnchor');
       if (anchorBanner) {
         var statusEl = anchorBanner.querySelector('#mxMicStatus');
-        if (statusEl) statusEl.innerHTML = '<span style="color:var(--amb-2,#10916D)">✓ Pre-compilazione completata · compila le domande aggiuntive qui sotto</span>';
+        if (statusEl) statusEl.innerHTML = '<span style="color:var(--amb-2)">✓ Pre-compilazione completata · compila le domande aggiuntive qui sotto</span>';
       }
       var newSection = mount.querySelector('.mic-wizard-appended');
       if (newSection) newSection.scrollIntoView({behavior:'smooth', block:'start'});
@@ -1910,7 +1910,7 @@
     var html = '';
     Object.keys(groups).sort().forEach(function(sez){
       html += '<div style="margin-bottom:24px">';
-      html += '<h3 style="font-family:var(--font-display,Georgia,serif);font-size:1.05rem;color:var(--accent-hover,#C23A11);margin:0 0 12px;border-bottom:1px solid var(--rule,#E5E5E7);padding-bottom:6px">' + esc(sez + '. ' + (SEZIONI[sez] || 'Altro')) + '</h3>';
+      html += '<h3 style="font-family:var(--font-display);font-size:1.05rem;color:var(--accent-hover);margin:0 0 12px;border-bottom:1px solid var(--rule);padding-bottom:6px">' + esc(sez + '. ' + (SEZIONI[sez] || 'Altro')) + '</h3>';
       groups[sez].forEach(function(q){
         html += _renderMicQuestion_(q, isPrecompiled);
       });
@@ -1930,7 +1930,7 @@
       confidenceLabel = '<span style="background:' + bg + ';color:' + col + ';font-family:var(--font-ui);font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:4px;margin-left:8px">' + lbl + '</span>';
     }
 
-    var html = '<div class="mic-q" data-mic-qid="' + esc(qId) + '" style="background:#fff;border:1px solid var(--rule,var(--rule,#E5E5E7));border-radius:8px;padding:14px 18px;margin-bottom:10px">';
+    var html = '<div class="mic-q" data-mic-qid="' + esc(qId) + '" style="background:#fff;border:1px solid var(--rule,var(--rule));border-radius:8px;padding:14px 18px;margin-bottom:10px">';
     html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px">';
     html += '<div style="flex:1;min-width:0">';
     html += '<div style="font-family:var(--font-ui);font-size:10.5px;color:var(--ink-3);letter-spacing:.06em;text-transform:uppercase;margin-bottom:3px">' + esc(q.sottoSez || '') + ' &middot; <span style="font-family:monospace">' + esc(q.id) + '</span></div>';
@@ -2026,20 +2026,20 @@
     if (status) status.textContent = 'Calcolo della tua compliance MiC in corso…';
 
     if (!hasGAS()) {
-      if (status) status.innerHTML = '<span style="color:var(--danger,#C2410C)">Backend non disponibile.</span>';
+      if (status) status.innerHTML = '<span style="color:var(--danger)">Backend non disponibile.</span>';
       return;
     }
     google.script.run
       .withSuccessHandler(function(r){
         if (!r || !r.ok) {
-          if (status) status.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore: ' + esc(r && r.error || 'sconosciuto') + '</span>';
+          if (status) status.innerHTML = '<span style="color:var(--danger)">Errore: ' + esc(r && r.error || 'sconosciuto') + '</span>';
           if (btn) { btn.disabled = false; btn.textContent = 'Calcola la mia compliance MiC →'; }
           return;
         }
         renderMicReport(r);
       })
       .withFailureHandler(function(err){
-        if (status) status.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore di rete: ' + esc(err && err.message || err) + '</span>';
+        if (status) status.innerHTML = '<span style="color:var(--danger)">Errore di rete: ' + esc(err && err.message || err) + '</span>';
         if (btn) { btn.disabled = false; btn.textContent = 'Calcola la mia compliance MiC →'; }
       })
       .saveMicResponse({
@@ -2056,7 +2056,7 @@
 
     var pct = result.complianceScore;
     var gradePct = pct >= 90 ? 'eccellente' : pct >= 75 ? 'buona' : pct >= 50 ? 'parziale' : 'critica';
-    var gradeCol = pct >= 90 ? 'var(--success,#0F7B5A)' : pct >= 75 ? 'var(--amb-2,#10916D)' : pct >= 50 ? 'var(--accent,#E84B1C)' : 'var(--danger,#C2410C)';
+    var gradeCol = pct >= 90 ? 'var(--success)' : pct >= 75 ? 'var(--amb-2)' : pct >= 50 ? 'var(--accent)' : 'var(--danger)';
 
     // v4.18.37 — Modalità APPEND vs REPLACE.
     // Se l'utente aveva fatto opt-in all'inizio, il MiC è parte naturale del flusso:
@@ -2067,10 +2067,10 @@
     var mountAnchor = appendMode ? document.querySelector('#mxMicReportMount') : document.querySelector('#matrix-mount');
     if (!mountAnchor) mountAnchor = document.querySelector('#matrix-mount');
 
-    var html = appendMode ? '<section class="mx-app mic-appended" style="margin-top:32px;padding-top:24px;border-top:3px double var(--rule,#E5E5E7)">' : '<div class="mx-app">';
+    var html = appendMode ? '<section class="mx-app mic-appended" style="margin-top:32px;padding-top:24px;border-top:3px double var(--rule)">' : '<div class="mx-app">';
 
     // Hero
-    html += '<div class="mx-report-hero" style="background:linear-gradient(135deg,' + gradeCol + ' 0%,var(--ink-2,#3A3A3C) 100%)">';
+    html += '<div class="mx-report-hero" style="background:linear-gradient(135deg,' + gradeCol + ' 0%,var(--ink-2) 100%)">';
     html += '<div style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;opacity:.85">' + (appendMode ? 'Sezione aggiuntiva · ' : '') + 'Compliance MiC SM-LUQV · Esito</div>';
     html += '<div class="mx-profile-code" style="font-size:54px;margin-top:14px">' + pct + '<span style="font-size:28px;opacity:.7">%</span></div>';
     html += '<div class="mx-profile-name" style="font-size:18px;margin-top:6px">Compliance ' + gradePct + ' &middot; ' + result.smRispettati + ' / ' + result.smTotali + ' Standard Minimi rispettati</div>';
@@ -2084,7 +2084,7 @@
     else if (pct >= 75) lettura = 'Il vostro museo soddisfa la maggior parte degli Standard Minimi. Restano alcune lacune da colmare, principalmente formali (atti di nomina, documenti programmatici): un percorso di consulenza mirata di 2-3 mesi può portarvi alla soglia di accreditamento.';
     else if (pct >= 50) lettura = 'Il livello attuale è parziale: alcune funzioni di base sono presenti ma manca la formalizzazione. Per l\'accreditamento SMN o partecipare a bandi MiC strutturali, raccomandiamo un percorso di consulenza accreditamento (3-6 mesi).';
     else lettura = 'Il vostro museo presenta lacune significative sugli Standard Minimi. È necessario un percorso di rafforzamento istituzionale (5-12 mesi) prima di candidarsi all\'SMN. Possiamo aiutarvi a costruire la roadmap di adeguamento.';
-    html += '<p style="font-size:14px;line-height:1.7;color:var(--ink-2,#3A3A3C);margin-top:8px">' + esc(lettura) + '</p>';
+    html += '<p style="font-size:14px;line-height:1.7;color:var(--ink-2);margin-top:8px">' + esc(lettura) + '</p>';
     html += '</div>';
 
     // Gap critici
@@ -2103,10 +2103,10 @@
       html += '<div style="margin-top:16px">';
       Object.keys(groups).sort().forEach(function(sez){
         html += '<div style="margin-bottom:18px">';
-        html += '<h3 style="font-family:var(--font-display);font-size:1.0rem;color:var(--danger,#C2410C);margin:0 0 10px;border-bottom:1px solid #FBD0D0;padding-bottom:5px">' + esc(sez + '. ' + (SEZIONI[sez] || 'Altro')) + ' &middot; ' + groups[sez].length + ' SM da colmare</h3>';
+        html += '<h3 style="font-family:var(--font-display);font-size:1.0rem;color:var(--danger);margin:0 0 10px;border-bottom:1px solid #FBD0D0;padding-bottom:5px">' + esc(sez + '. ' + (SEZIONI[sez] || 'Altro')) + ' &middot; ' + groups[sez].length + ' SM da colmare</h3>';
         groups[sez].forEach(function(g){
           html += '<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:#FEF6F6;border:1px solid #FBD0D0;border-radius:6px;margin-bottom:6px">';
-          html += '<span style="background:var(--danger,#C2410C);color:#fff;font-family:monospace;font-size:10.5px;padding:2px 6px;border-radius:3px;flex-shrink:0;margin-top:2px">' + esc(g.id) + '</span>';
+          html += '<span style="background:var(--danger);color:#fff;font-family:monospace;font-size:10.5px;padding:2px 6px;border-radius:3px;flex-shrink:0;margin-top:2px">' + esc(g.id) + '</span>';
           html += '<div style="font-size:13px;line-height:1.5;color:#5C2020"><b>' + esc(g.sottoSez) + '</b> &mdash; ' + esc(g.testo) + '</div>';
           html += '</div>';
         });
@@ -2117,12 +2117,12 @@
     }
 
     // CTA consulenza accreditamento
-    html += '<div class="mx-cta" style="background:var(--surface,#F7F7F8);border:1px solid var(--rule,#E5E5E7)">';
-    html += '<h3 style="color:var(--ink-2,#3A3A3C)">Trasformiamo le lacune in roadmap</h3>';
-    html += '<p style="color:var(--ink-2,#3A3A3C)">Una call gratuita di 30-45 minuti per definire insieme il percorso più efficace verso l\'accreditamento SMN o l\'accesso al prossimo bando MiC strutturale.</p>';
+    html += '<div class="mx-cta" style="background:var(--surface);border:1px solid var(--rule)">';
+    html += '<h3 style="color:var(--ink-2)">Trasformiamo le lacune in roadmap</h3>';
+    html += '<p style="color:var(--ink-2)">Una call gratuita di 30-45 minuti per definire insieme il percorso più efficace verso l\'accreditamento SMN o l\'accesso al prossimo bando MiC strutturale.</p>';
     var ctaSubject = encodeURIComponent('[MuseMu Matrix + MiC] Consulenza accreditamento — ' + (state.museumName || 'struttura'));
     var ctaBody = encodeURIComponent('Buongiorno,\n\nho completato il MuseMu Matrix e l\'autovalutazione MiC SM-LUQV (compliance: ' + pct + '%, ' + result.smRispettati + '/' + result.smTotali + ' SM rispettati). Vorrei una consulenza sulla roadmap di adeguamento.\n\nRif. Matrix: ' + state.responseId + '\nRif. MiC: ' + result.micId + '\n\nGrazie,\n');
-    html += '<a class="mx-btn mx-btn-primary" href="mailto:s.straccini@gmail.com?subject=' + ctaSubject + '&body=' + ctaBody + '" style="text-decoration:none;display:inline-block;background:var(--accent,#E84B1C)">Prenota consulenza accreditamento</a>';
+    html += '<a class="mx-btn mx-btn-primary" href="mailto:s.straccini@gmail.com?subject=' + ctaSubject + '&body=' + ctaBody + '" style="text-decoration:none;display:inline-block;background:var(--accent)">Prenota consulenza accreditamento</a>';
     html += '</div>';
 
     html += appendMode ? '</section>' : '</div>';
@@ -2133,7 +2133,7 @@
       // Nascondi il banner di transizione (ora il report è sotto)
       var anchorBanner = document.getElementById('mxMicAnchor');
       if (anchorBanner) {
-        anchorBanner.innerHTML = '<div style="text-align:center;padding:8px 0;color:var(--ink-2,#3A3A3C);font-family:var(--font-ui,sans-serif);font-size:12px;letter-spacing:.14em;text-transform:uppercase">✓ Sezione MiC SM-LUQV completata &mdash; vedi report sotto</div>';
+        anchorBanner.innerHTML = '<div style="text-align:center;padding:8px 0;color:var(--ink-2);font-family:var(--font-ui);font-size:12px;letter-spacing:.14em;text-transform:uppercase">✓ Sezione MiC SM-LUQV completata &mdash; vedi report sotto</div>';
         anchorBanner.style.padding = '14px 20px';
       }
       // Scrolla alla sezione appena renderizzata
@@ -2159,15 +2159,15 @@
         .withSuccessHandler(function(res) {
           btnDownload.disabled = false;
           if (res && res.ok) {
-            statusDiv.innerHTML = '<span style="color:var(--success,#0F7B5A)">✓ PDF pronto.</span> <a href="' + res.fileUrl + '" target="_blank" style="color:#0E7490;font-weight:600">Apri PDF →</a>';
+            statusDiv.innerHTML = '<span style="color:var(--success)">✓ PDF pronto.</span> <a href="' + res.fileUrl + '" target="_blank" style="color:#0E7490;font-weight:600">Apri PDF →</a>';
             window.open(res.fileUrl, '_blank');
           } else {
-            statusDiv.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore: ' + esc(res && res.error || 'sconosciuto') + '</span>';
+            statusDiv.innerHTML = '<span style="color:var(--danger)">Errore: ' + esc(res && res.error || 'sconosciuto') + '</span>';
           }
         })
         .withFailureHandler(function(err) {
           btnDownload.disabled = false;
-          statusDiv.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore di rete: ' + esc(err && err.message || err) + '</span>';
+          statusDiv.innerHTML = '<span style="color:var(--danger)">Errore di rete: ' + esc(err && err.message || err) + '</span>';
         })
         .getMatrixReportPDFUrl(state.responseId);
     });
@@ -2224,7 +2224,12 @@
 
     html += '<label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#555;margin-top:10px;cursor:pointer">';
     html += '<input type="checkbox" id="mxConsent"' + (state.section12.consent ? ' checked' : '') + ' style="margin-top:3px"/>';
-    html += '<span>Acconsento al trattamento dei miei dati di contatto per le finalità sopra selezionate, ai sensi del Regolamento UE 2016/679 (GDPR). So di poter revocare il consenso in qualunque momento. Il presente consenso non è condizione per consultare il report di autovalutazione.</span>';
+    html += '<span>Acconsento a che Sinopia Srl unipersonale tratti la mia email per inviarmi il report e i contenuti sulle preferenze sopra selezionate, scelti anche in base alle risposte al questionario (contenuti personalizzati). Posso revocare il consenso in ogni momento dal link presente in ogni email. Il consenso non è necessario per consultare il report a schermo. <a href="#" onclick="try{if(window.OC&amp;&amp;OC.go)OC.go(\'privacy\')}catch(_){};return false" style="color:inherit;text-decoration:underline">Informativa privacy</a>.</span>';
+    html += '</label>';
+    // v4.55.0 PRIVACY — consenso commerciale separato e facoltativo (mai preselezionato)
+    html += '<label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;color:#555;margin-top:8px;cursor:pointer">';
+    html += '<input type="checkbox" id="mxConsentComm"' + (state.section12.consentComm ? ' checked' : '') + ' style="margin-top:3px"/>';
+    html += '<span>(Facoltativo) Desidero ricevere proposte di servizi, webinar e colloqui di Sinopia.</span>';
     html += '</label>';
     html += '<div class="mx-anag-row" style="margin-top:10px">';
     html += '<label>Nome del referente (opzionale, per personalizzare l\'email)</label>';
@@ -2250,6 +2255,8 @@
     if (nomeInput) nomeInput.addEventListener('input', function(){ state.section12.nome = this.value.trim(); });
     var consent = $('#mxConsent');
     if (consent) consent.addEventListener('change', function(){ state.section12.consent = this.checked; });
+    var consentC = $('#mxConsentComm');
+    if (consentC) consentC.addEventListener('change', function(){ state.section12.consentComm = this.checked; });
     var btn = $('#mxSubmitContact');
     if (btn) btn.addEventListener('click', submitContact);
   }
@@ -2260,15 +2267,15 @@
     var prefsKeys = Object.keys(state.section12.preferences).filter(function(k){ return state.section12.preferences[k]; });
     var resultDiv = $('#mxContactResult');
     if (prefsKeys.length === 0) {
-      resultDiv.innerHTML = '<span style="color:var(--danger,#C2410C)">Seleziona almeno una preferenza prima di procedere.</span>';
+      resultDiv.innerHTML = '<span style="color:var(--danger)">Seleziona almeno una preferenza prima di procedere.</span>';
       return;
     }
     if (!state.section12.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(state.section12.email)) {
-      resultDiv.innerHTML = '<span style="color:var(--danger,#C2410C)">Email non valida.</span>';
+      resultDiv.innerHTML = '<span style="color:var(--danger)">Email non valida.</span>';
       return;
     }
     if (!state.section12.consent) {
-      resultDiv.innerHTML = '<span style="color:var(--danger,#C2410C)">Devi acconsentire al trattamento dati per procedere.</span>';
+      resultDiv.innerHTML = '<span style="color:var(--danger)">Devi acconsentire al trattamento dati per procedere.</span>';
       return;
     }
     var btn = $('#mxSubmitContact');
@@ -2278,24 +2285,26 @@
       .withSuccessHandler(function(result) {
         if (btn) btn.disabled = false;
         if (result && result.ok) {
-          var msg = '<span style="color:var(--success,#0F7B5A)">✓ Iscrizione registrata e report PDF inviato a <b>' + esc(state.section12.email) + '</b>. Controlla la posta in arrivo (anche cartella Spam).</span>';
+          var msg = '<span style="color:var(--success)">✓ Iscrizione registrata e report PDF inviato a <b>' + esc(state.section12.email) + '</b>. Controlla la posta in arrivo (anche cartella Spam).</span>';
           if (result.fileUrl) {
             msg += '<br><a href="' + result.fileUrl + '" target="_blank" style="color:#0E7490;font-weight:600">Apri il PDF online →</a>';
           }
           resultDiv.innerHTML = msg;
         } else {
-          resultDiv.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore: ' + esc(result && result.error || 'sconosciuto') + '</span>';
+          resultDiv.innerHTML = '<span style="color:var(--danger)">Errore: ' + esc(result && result.error || 'sconosciuto') + '</span>';
         }
       })
       .withFailureHandler(function(err) {
         if (btn) btn.disabled = false;
-        resultDiv.innerHTML = '<span style="color:var(--danger,#C2410C)">Errore di rete: ' + esc(err && err.message || err) + '</span>';
+        resultDiv.innerHTML = '<span style="color:var(--danger)">Errore di rete: ' + esc(err && err.message || err) + '</span>';
       })
       .sendMatrixReportEmail({
         responseId: state.responseId,
         email: state.section12.email,
         nome: state.section12.nome || null,
-        preferences: state.section12.preferences
+        preferences: state.section12.preferences,
+        consensoPrivacy: !!state.section12.consent,           // v4.55.0
+        consensoCommerciale: !!state.section12.consentComm
       });
   }
 

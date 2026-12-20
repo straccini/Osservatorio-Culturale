@@ -68,8 +68,7 @@ var AGR_KEYWORDS = /bando|bandi|finanziament|contribut|agevolazion|fondo.perduto
  * Lun=1, Mar=2, Mer=3, Gio=4, Ven=5. Sab/Dom=skip.
  */
 function agrRunOggi() {
-  // Auto-archivia bandi scaduti (cross-sheet, se GalMonitor disponibile)
-  try { if (typeof autoArchiviaBandiScaduti === 'function') autoArchiviaBandiScaduti(); } catch(_) {}
+  // v4.20 — autoArchiviaBandiScaduti rimosso: centralizzato in sasRun (AgentSupervisore)
 
   var giorno = new Date().getDay(); // 0=dom, 1=lun, ..., 6=sab
   if (giorno === 0 || giorno === 6) {
@@ -145,9 +144,23 @@ function agrRunOggi() {
 
   // Telegram
   if (report.totaleNuovi > 0 && typeof _tgSend_ === 'function') {
-    try { _tgSend_('*AGR Gruppo ' + gruppo + '*\n' + report.regioni.map(function(r) { return r.regione + ': ' + r.nuovi + ' nuovi'; }).join('\n')); } catch(_){}
+    // QA 24/08/2026 — solo le regioni con risultati: l'elenco quotidiano di
+    // "0 nuovi" per ogni regione era rumore. Se tutto il gruppo e' a zero non
+    // parte nessun messaggio; gli errori si' (sono un'anomalia, non routine).
+    try {
+      var _conNuovi = report.regioni.filter(function(r) { return (r.nuovi || 0) > 0; });
+      if (_conNuovi.length) {
+        // v4.62.0 — riepilogo di routine: confluisce nel messaggio serale (Cruscotto_v1.js)
+        (typeof _ocMsgRoutine_ === 'function' ? _ocMsgRoutine_ : _tgSend_)('*AGR Gruppo ' + gruppo + '*\n' +
+          _conNuovi.map(function(r) { return r.regione + ': ' + r.nuovi + ' nuovi'; }).join('\n') +
+          (report.errori ? '\n\u26a0\ufe0f errori: ' + report.errori : ''));
+      } else if (report.errori > 0) {
+        (typeof _ocMsgRoutine_ === 'function' ? _ocMsgRoutine_ : _tgSend_)('\u26a0\ufe0f *AGR Gruppo ' + gruppo + '*: nessun nuovo bando e ' + report.errori + ' errori di scansione.');
+      }
+    } catch(_){}
   }
 
+  if (typeof ingestChiudi === 'function') ingestChiudi('AGR', { ok: true, nuovi: Number(report.nuovi) || 0, errori: Number(report.errori) || 0 }); // v4.31.0
   return report;
 }
 
@@ -164,8 +177,9 @@ function _agrScanSingleOpenData_(reg, existingUrls, failLog) {
     Logger.log('[AGR] OpenData ' + reg.regione + ': ' + url.substring(0, 80));
 
     var resp = UrlFetchApp.fetch(url, {
-      muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: false,
-      headers: { 'Accept': 'application/json', 'User-Agent': 'SinopiaBot/1.0' }
+      muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true,
+      headers: { 'Accept': 'application/json', 'User-Agent': 'SinopiaBot/1.0' },
+      deadline: 10
     });
 
     if (resp.getResponseCode() !== 200) {
@@ -214,8 +228,9 @@ function _agrScanSingleBur_(reg, existingUrls, failLog) {
   try {
     Logger.log('[AGR] BUR ' + reg.regione + ': ' + reg.bur);
     var resp = UrlFetchApp.fetch(reg.bur, {
-      muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: false,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SinopiaBot/1.0)', 'Accept': 'text/html, application/rss+xml, */*' }
+      muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SinopiaBot/1.0)', 'Accept': 'text/html, application/rss+xml, */*' },
+      deadline: 10
     });
 
     if (resp.getResponseCode() !== 200) {
@@ -275,8 +290,9 @@ function _agrAutoHeal_(reg, tipo, failLog) {
     try {
       var testEndpoint = tipo === 'opendata' ? testUrl + '/status_show' : testUrl;
       var resp = UrlFetchApp.fetch(testEndpoint, {
-        muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: false,
-        headers: { 'User-Agent': 'SinopiaBot/1.0' }
+        muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true,
+        headers: { 'User-Agent': 'SinopiaBot/1.0' },
+        deadline: 10
       });
       if (resp.getResponseCode() === 200) {
         Logger.log('[AGR] HEALED ' + reg.regione + ' ' + tipo + ': ' + testUrl);
@@ -409,8 +425,9 @@ function _agrScanWpJson_(reg, existingUrls, failLog) {
   try {
     Logger.log('[AGR] WP_JSON ' + reg.regione + ': ' + reg.bur.substring(0, 80));
     var resp = UrlFetchApp.fetch(reg.bur, {
-      muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: false,
-      headers: { 'Accept': 'application/json', 'User-Agent': 'SinopiaBot/1.0' }
+      muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true,
+      headers: { 'Accept': 'application/json', 'User-Agent': 'SinopiaBot/1.0' },
+      deadline: 10
     });
 
     if (resp.getResponseCode() !== 200) {
@@ -451,8 +468,15 @@ function _agrSaveBando_(b) {
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName('Bandi_v5'); if (!sh) return;
-    var id = 'BR' + Date.now() + Math.random().toString(36).substring(2, 4);
-    sh.appendRow([id, '', new Date(), String(b.titolo || '').substring(0, 300), String(b.ente || ''), String(b.livello || ''), String(b.regione || ''), String(b.settore || ''), '', '', '', '', 'AGR', String(b.fonteNome || ''), String(b.urlBando || ''), '', '', '', String(b.sommario || '').substring(0, 500), b.ambito || '', '', 'nuovo_da_triage', 'attivo', false, false, '']);
+    // v4.28.73 — riga per nome di colonna (prima: 26 valori posizionali su 27 colonne → slittamento)
+    var _rigaA = _bandoRigaV5_({
+      id: 'BR' + Date.now() + Math.random().toString(36).substring(2, 4),
+      titolo: String(b.titolo || '').substring(0, 300), ente: b.ente, livello: b.livello, regione: b.regione,
+      settore: b.settore, scadenza: b.scadenza || '', fonteId: 'AGR', fonteNome: b.fonteNome, urlBando: b.urlBando,
+      sommario: String(b.sommario || '').substring(0, 500), ambito: b.ambito || ''
+    }, sh);
+    if (typeof ingestAppendRiga === 'function') ingestAppendRiga(sh, _rigaA, { canale: 'AGR', fonteId: 'AGR', fonteNome: b.fonteNome }); // v4.31.0 ingresso unico
+    else sh.appendRow(_rigaA);
   } catch(e) { Logger.log('[AGR] save: ' + e.message); }
 }
 
@@ -514,7 +538,7 @@ function agrVerificaUrl() {
     if (reg.tipo === 'CKAN' || reg.tipo === 'CKAN_UNRELIABLE') {
       try {
         var odUrl = reg.opendata + '/status_show';
-        var resp = UrlFetchApp.fetch(odUrl, { muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: false, headers: { 'User-Agent': 'SinopiaBot/1.0' } });
+        var resp = UrlFetchApp.fetch(odUrl, { muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true, headers: { 'User-Agent': 'SinopiaBot/1.0' }, deadline: 10 });
         entry.opendata_code = resp.getResponseCode();
         entry.opendata_ok = (resp.getResponseCode() === 200);
         if (entry.opendata_ok) funzionanti++; else falliti++;
@@ -536,7 +560,7 @@ function agrVerificaUrl() {
     // Test BUR
     if (reg.burTipo !== 'JS' && reg.burTipo !== 'NONE' && reg.bur) {
       try {
-        var fetchOpts = { muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: false, headers: { 'User-Agent': 'SinopiaBot/1.0' } };
+        var fetchOpts = { muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true, headers: { 'User-Agent': 'SinopiaBot/1.0' }, deadline: 10 };
         if (reg.burTipo === 'WP_JSON') fetchOpts.headers['Accept'] = 'application/json';
         var resp2 = UrlFetchApp.fetch(reg.bur, fetchOpts);
         entry.bur_code = resp2.getResponseCode();

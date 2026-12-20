@@ -3,7 +3,7 @@
  *  Auth.gs — Autenticazione Google + Gestione Utenti unificata
  * ============================================================================
  *  Sprint 1.4 (2026-05-01)
- *  Autore: Silvano Straccini / Duemilamusei
+ *  Autore: Silvano Straccini / Sinopia
  *
  *  SCOPO
  *  -----
@@ -54,10 +54,13 @@ var OC_UTENTI_HEADERS = [
   'DataIscrizione','DataApprovazione','AggiuntoDa','Note'
 ];
 var OC_UTENTI_RUOLI = ['admin','editor','lettore','ospite'];
-var OC_UTENTI_STATI = ['pending','attivo','sospeso','rifiutato'];
+var OC_UTENTI_STATI = ['pending','attivo','sospeso','rifiutato','scollegato']; // v4.58.0 scollegato = privacy non confermata dopo 2 solleciti
 
 // Email admin "fondatori" sempre attivi (fallback se Utenti vuoto)
 var OC_ADMIN_EMAILS = ['s.straccini@gmail.com'];
+
+// v4.21 — Super admin: unico utente che puo modificare/eliminare altri admin
+var OC_SUPER_ADMIN_EMAIL = 's.straccini@gmail.com';
 
 // ============================================================================
 // FOGLIO Utenti — creazione e accesso
@@ -184,14 +187,14 @@ function getUtenteByEmail_(emailIn) {
 }
 
 
-function getCurrentUserAuth() {
+function getCurrentUserAuth(token) {
   // v4.18.5 (2026-05-11) — Riunificato con CurrentUser_v44.
   // Identita' presa da una sola fonte (Session + fallback token admin URL).
   // Stato/optIn arricchito dal foglio Utenti se l'utente e' identificato.
   // Nessuna modalita' "apri tutto a Silvano" indipendente dalla sessione.
 
   var base = (typeof getCurrentUser_v44 === 'function')
-    ? getCurrentUser_v44()
+    ? getCurrentUser_v44(token)
     : { email:'', nome:'Ospite', ruolo:'guest', isAdmin:false, isEditor:false, authMethod:'fallback' };
 
   // 1) Admin (via Session admin email o via token URL): bypass lookup foglio
@@ -270,14 +273,25 @@ function requireAuth(rolesAllowed) {
 // ============================================================================
 
 /**
- * Registra automaticamente un utente come lettore attivo.
- * Se l'utente esiste gia nel foglio Utenti, non fa nulla.
+ * v5.1.10 — Registra un nuovo utente come lettore attivo.
+ * Gestisce tutti i casi:
+ *   - email già registrata e attiva → errore 'gia_registrato'
+ *   - email sospesa/rifiutata → riattiva come lettore
+ *   - email non presente → crea come lettore/attivo
+ *
  * @param {string} email
  * @param {string} [nome]
- * @param {string} [source] - 'newsletter'|'matrix'|'prenotazione'
- * @returns {{ ok:boolean, created?:boolean, existing?:boolean }}
+ * @param {string} [source] - 'registrazione'|'newsletter'|'matrix'|'prenotazione'
+ * @returns {{ ok, action:'created'|'reactivated', error?, stato? }}
  */
-function _autoRegisterUser_(email, nome, source) {
+/** Wrapper pubblico per il frontend (google.script.run non vede funzioni con _) */
+function registraUtente(email, nome, source) {
+  // v4.55.0 PRIVACY — la registrazione NON iscrive più in automatico a newsletter/bandi:
+  // la newsletter richiede la casella dedicata (saveMailing + doppio opt-in).
+  return _autoRegisterUser_(email, nome, source, { newsletter: false });
+}
+
+function _autoRegisterUser_(email, nome, source, consensi) {
   email = String(email || '').toLowerCase().trim();
   if (!email || email.indexOf('@') < 0) return { ok: false, error: 'email non valida' };
 
@@ -286,24 +300,59 @@ function _autoRegisterUser_(email, nome, source) {
     var rows = sh.getDataRange().getValues();
     var headers = rows[0];
     var iEmail = headers.indexOf('Email');
+    var iNome  = headers.indexOf('Nome');
+    var iRuolo = headers.indexOf('Ruolo');
+    var iStato = headers.indexOf('Stato');
 
-    // Se gia esiste, non fare nulla
     for (var i = 1; i < rows.length; i++) {
       if (String(rows[i][iEmail] || '').toLowerCase().trim() === email) {
-        return { ok: true, existing: true };
+        var stato = String(rows[i][iStato] || '').toLowerCase();
+        var ruolo = String(rows[i][iRuolo] || '');
+
+        // Gia attivo: segnala che deve usare Accedi
+        if (stato === 'attivo') {
+          return { ok: false, error: 'gia_registrato', ruolo: ruolo };
+        }
+        // v4.22 SEC — Rifiutati e sospesi NON possono auto-riregistrarsi
+        if (stato === 'rifiutato') {
+          return { ok: false, error: 'accesso_rifiutato' };
+        }
+        if (stato === 'sospeso') {
+          return { ok: false, error: 'account_sospeso' };
+        }
+
+        // Solo pending: riattiva come lettore
+        sh.getRange(i + 1, iStato + 1).setValue('attivo');
+        if (ruolo === 'ospite' || !ruolo) sh.getRange(i + 1, iRuolo + 1).setValue('lettore');
+        if (nome && !rows[i][iNome]) sh.getRange(i + 1, iNome + 1).setValue(nome);
+        Logger.log('[AUTH] Riattivato: ' + email + ' (era ' + stato + ')');
+        try { if (typeof _logConsenso_ === 'function') _logConsenso_(email, (source || 'registrazione') + '-reactivate'); } catch(_){} // v4.23 consenso
+        return { ok: true, action: 'reactivated' };
       }
     }
 
     // Nuovo utente: lettore attivo
     var id = 'U' + Date.now() + Math.floor(Math.random() * 1000);
     var nowIso = new Date().toISOString();
+    // v4.55.0 PRIVACY — opt-in NON più impostati a vero di default (consenso implicito non valido).
+    // OptInDigest/OptInBandi diventano veri solo con consenso esplicito (doppio opt-in o pagina preferenze).
+    // Gli utenti già registrati non vengono toccati.
+    var _optNl = !!(consensi && consensi.newsletter === true);
     sh.appendRow([
       id, email, nome || '', 'lettore', 'attivo',
-      true, true, false,
-      nowIso, nowIso, source || 'auto', 'Registrazione automatica via ' + (source || 'auto')
+      _optNl, _optNl, false,
+      nowIso, nowIso, source || 'auto', 'Registrazione via ' + (source || 'auto')
     ]);
-    Logger.log('[AUTH] Auto-registrato: ' + email + ' via ' + (source || 'auto'));
-    return { ok: true, created: true };
+    Logger.log('[AUTH] Registrato: ' + email + ' via ' + (source || 'auto'));
+    try { if (typeof _logConsenso_ === 'function') _logConsenso_(email, source || 'registrazione'); } catch(_){} // v4.23 consenso
+    // v4.20 — Welcome email post-registrazione
+    // v4.55.0 — benvenuto solo per registrazioni vere: chi si iscrive alla sola newsletter riceve
+    // già l'email di conferma (doppio opt-in) e non deve ricevere altro prima di confermare.
+    // v4.57.4 — noWelcome: dall'ingresso unico parte già il link di accesso (una email sola, risparmia quota)
+    if (source !== 'newsletter' && !(consensi && consensi.noWelcome)) {
+      try { if (typeof _sendWelcomeRegistrazione_ === 'function') _sendWelcomeRegistrazione_(email, nome || '', !!(consensi && consensi.newsletter === true)); } catch(_){}
+    }
+    return { ok: true, action: 'created' };
   } catch(e) {
     Logger.log('[AUTH] _autoRegisterUser_ err: ' + e.message);
     return { ok: false, error: e.message };
@@ -331,50 +380,19 @@ function requestAccess(body) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error:'email non valida' };
 
   var nome = String(body.nome || '').trim();
-  var motivo = String(body.motivo || '').trim();
 
   try {
-    var sh = _getOrCreateUtentiSheet_();
-    var rows = sh.getDataRange().getValues();
-    var headers = rows[0];
-    var iEmail = headers.indexOf('Email');
-    var iStato = headers.indexOf('Stato');
-
-    // Se gia esiste, aggiorna stato se rifiutato/sospeso, altrimenti messaggio
-    for (var i = 1; i < rows.length; i++) {
-      if (String(rows[i][iEmail] || '').toLowerCase().trim() === email) {
-        var stato = String(rows[i][iStato] || '');
-        if (stato === 'attivo')   return { ok:true, alreadyActive:true, email:email, message:'Sei gia attivo. Clicca ENTRA per accedere.' };
-        if (stato === 'pending')  return { ok:true, message:'Richiesta gia ricevuta, in attesa di approvazione.' };
-        if (stato === 'rifiutato') return { error:'Richiesta precedente rifiutata. Contatta l amministratore.' };
-        if (stato === 'sospeso')  return { error:'Account sospeso. Contatta l amministratore.' };
-      }
-    }
-
-    // Se admin auto-aggiunto
-    if ((typeof OC_ADMIN_EMAILS !== 'undefined') && OC_ADMIN_EMAILS.indexOf(email) >= 0) {
-      var idA = 'U' + Date.now() + Math.floor(Math.random()*1000);
-      var nowIsoA = new Date().toISOString();
-      sh.appendRow([
-        idA, email, nome || 'Admin', 'admin', 'attivo',
-        true, true, true,
-        nowIsoA, nowIsoA, 'admin_seed', 'admin auto-attivato'
-      ]);
-      return { ok:true, alreadyActive:true, email:email, message:'Admin riconosciuto. Clicca ENTRA.' };
-    }
-
-    var id = 'U' + Date.now() + Math.floor(Math.random()*1000);
-    var nowIso = new Date().toISOString();
-    sh.appendRow([
-      id, email, nome, 'ospite', 'pending',
-      false, false, false,
-      nowIso, '', 'self_request', motivo
-    ]);
-
-    // Notifica admin
-    _notifyAdminNewAccessRequest_(email, nome, motivo);
-
-    return { ok:true, message:'Richiesta inviata. Riceverai una mail quando verra approvata.' };
+    // LIGHT (v656): nessuna approvazione per i lettori. "Richiedi accesso" AUTO-REGISTRA come
+    // lettore ATTIVO (come newsletter/profilo) e invia subito un magic-link. Solo sospesi e
+    // rifiutati restano bloccati. L'eventuale ruolo elevato resta gestito dalle liste admin/editor.
+    var reg = (typeof _autoRegisterUser_ === 'function') ? _autoRegisterUser_(email, nome, 'self_request') : { ok:false, error:'no_autoreg' };
+    if (reg.error === 'gia_registrato')    return { ok:true, alreadyActive:true, email:email, message:'Sei gia attivo. Clicca ENTRA per accedere.' };
+    if (reg.error === 'accesso_rifiutato') return { error:'Richiesta precedente rifiutata. Contatta l amministratore.' };
+    if (reg.error === 'account_sospeso')   return { error:'Account sospeso. Contatta l amministratore.' };
+    if (!reg.ok) return { error: reg.error || 'registrazione fallita' };
+    // accesso immediato: sessione + magic-link via email
+    try { if (typeof _createSessione_ === 'function') _createSessione_(email, 'registrazione'); } catch(eS) { Logger.log('requestAccess _createSessione_: ' + eS.message); }
+    return { ok:true, registered:true, email:email, message:'Registrato! Ti abbiamo inviato un link di accesso via email.' };
   } catch(e) {
     Logger.log('requestAccess errore: ' + e.message);
     return { error: e.message };
@@ -386,9 +404,10 @@ function _notifyAdminNewAccessRequest_(email, nome, motivo) {
   try {
     if (typeof sendTelegram === 'function') {
       var msg = '*Nuova richiesta accesso OC*\n\n' +
-                'Email: `' + email + '`\n' +
-                'Nome: ' + (nome || '_(non fornito)_') + '\n' +
-                'Motivo: ' + (motivo || '_(non fornito)_') + '\n\n' +
+                // v4.55.0 PRIVACY — minimizzazione verso Telegram (fornitore extra-UE): dati completi solo nel pannello admin
+                'Email: `' + _ocMaschera_(email) + '`\n' +
+                'Nome: ' + (nome ? String(nome).split(' ')[0] : '_(non fornito)_') + '\n' +
+                'Motivo: ' + (motivo ? '_(vedi pannello admin)_' : '_(non fornito)_') + '\n\n' +
                 'Apri admin > Impostazioni > Utenti per approvare.';
       sendTelegram(msg);
     }
@@ -415,9 +434,10 @@ function _notifyAdminNewAccessRequest_(email, nome, motivo) {
 // ============================================================================
 
 function getAllUtenti(opts) {
+  opts = opts || {};
   var _dbg = { ssId:'?', fogli:'?', utentiRows:-1, readErr:'' };
   try {
-    var auth = getCurrentUserAuth();
+    var auth = getCurrentUserAuth(opts.token || null);
     if (!auth || !auth.isAdmin) {
       return { ok:false, error:'Accesso negato. Email: ' + (auth ? auth.email || 'vuota' : 'errore'), items:[] };
     }
@@ -478,6 +498,40 @@ function getAllUtenti(opts) {
 
     if (opts.statoFilter) items = items.filter(function(o){ return String(o.Stato||'') === opts.statoFilter; });
     if (opts.ruoloFilter) items = items.filter(function(o){ return String(o.Ruolo||'') === opts.ruoloFilter; });
+    // v4.25.15 — _hasProfilo: SOLO ProfiliPro (profilo professionale)
+    // OptInMatrix viene dal foglio Utenti (colonna OptInMatrix) — SOLO ContactsMatrix
+    try {
+      var _profMap = {};
+      var _ss = (typeof getMainSS === 'function') ? getMainSS() : null;
+      if (_ss) {
+        var _shPP = _ss.getSheetByName('ProfiliPro');
+        if (_shPP && _shPP.getLastRow() > 1) {
+          var _ppV = _shPP.getDataRange().getValues(), _ppH = _ppV[0];
+          var _iPPE = _ppH.indexOf('email');
+          if (_iPPE >= 0) {
+            for (var _rp = 1; _rp < _ppV.length; _rp++) {
+              var _ep = String(_ppV[_rp][_iPPE]||'').trim().toLowerCase();
+              if (_ep) _profMap[_ep] = true;
+            }
+          }
+        }
+      }
+      items.forEach(function(u){ u._hasProfilo = !!_profMap[String(u.Email||'').toLowerCase().trim()]; });
+    } catch(_eProf){ Logger.log('_hasProfilo err: ' + (_eProf && _eProf.message)); }
+    // v4.60.3 — FIX elenco utenti vuoto: google.script.run NON consegna al
+    // browser risposte che contengono oggetti Date (il pannello riceve null e
+    // mostra «Nessun utente»). Dal 26/11 (v4.58.0-v4.58.2) il foglio Utenti ha
+    // le colonne PrivacyData e PrivacyUltimoSollecito scritte come date vere,
+    // mentre il resto di Auth.js scrive le date come testo ISO. Qui, al confine
+    // con il browser, ogni data diventa testo; _privacyOk riassume la colonna
+    // PrivacyOK per la colonna Privacy del pannello.
+    items = items.map(function (u) {
+      var o = {};
+      Object.keys(u).forEach(function (k) { o[k] = _utValorePerBrowser_(u[k]); });
+      var pv = u.PrivacyOK;
+      o._privacyOk = (pv === true || String(pv).toUpperCase() === 'TRUE' || pv === 1);
+      return o;
+    });
     var result = { ok:true, items:items, _dbg:_dbg };
     if (infoMsg) result.info = infoMsg;
     return result;
@@ -485,6 +539,18 @@ function getAllUtenti(opts) {
     Logger.log('getAllUtenti errore: ' + e.message);
     return { ok:false, error: e.message + ' | DBG: ' + JSON.stringify(_dbg), items:[] };
   }
+}
+
+/**
+ * v4.60.3 — Valore di una cella pronto per google.script.run: le date
+ * diventano testo 'yyyy-MM-dd HH:mm' (una data non valida diventa ''), il
+ * resto passa invariato. Il controllo usa toString e non instanceof, così vale
+ * anche per date create in un altro contesto.
+ */
+function _utValorePerBrowser_(v) {
+  if (Object.prototype.toString.call(v) !== '[object Date]') return v;
+  if (isNaN(v.getTime())) return '';
+  return Utilities.formatDate(v, Session.getScriptTimeZone() || 'Europe/Rome', 'yyyy-MM-dd HH:mm');
 }
 
 function _readUtentiSheet_() {
@@ -678,17 +744,41 @@ function approveUser(email, ruolo) {
 }
 
 /**
- * Sprint 1.4 (2026-05-01) — Invito diretto da admin: crea utente attivo subito.
+ * v4.21.2 — Invito utente: crea come PENDING + invia magic link di invito.
+ * L'utente diventa attivo solo quando clicca il link nell'email.
+ * Supporta invito singolo o batch (body.batch = [{email, nome, ruolo}, ...]).
  */
 function invitaNuovoUtente(body) {
-  requireAuth(['admin']);
   body = body || {};
-  var email = String(body.email||'').toLowerCase().trim();
-  if (!email) return { error:'email obbligatoria' };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error:'email non valida' };
-  var nome = String(body.nome||'').trim();
-  var ruolo = body.ruolo;
+  var auth = getCurrentUserAuth(body.token || null);
+  if (!auth || !auth.isAdmin) return { error: 'Accesso negato (non admin). Email: ' + (auth ? auth.email || 'vuota' : 'errore') };
+
+  // Batch mode: invita più utenti
+  if (body.batch && Array.isArray(body.batch)) {
+    var results = [];
+    body.batch.forEach(function(item) {
+      var r = _invitaSingoloUtente_(item.email, item.nome, item.ruolo, auth);
+      results.push(r);
+    });
+    var okCount = results.filter(function(r){ return r.ok; }).length;
+    var errCount = results.filter(function(r){ return !r.ok; }).length;
+    return { ok: true, batch: true, results: results, invited: okCount, errors: errCount };
+  }
+
+  // Singolo invito
+  return _invitaSingoloUtente_(body.email, body.nome, body.ruolo, auth);
+}
+
+function _invitaSingoloUtente_(emailIn, nome, ruolo, auth) {
+  var email = String(emailIn||'').toLowerCase().trim();
+  if (!email) return { ok:false, error:'email obbligatoria', email: emailIn };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok:false, error:'email non valida', email: email };
+  nome = String(nome||'').trim();
   if (OC_UTENTI_RUOLI.indexOf(ruolo) < 0) ruolo = 'lettore';
+  // v4.22 SEC — Solo il super_admin puo invitare con ruolo admin
+  if (ruolo === 'admin' && String(auth.email || '').toLowerCase().trim() !== OC_SUPER_ADMIN_EMAIL.toLowerCase().trim()) {
+    return { ok:false, error:'Solo il super-admin puo invitare un nuovo amministratore.', email: email };
+  }
 
   var sh = _getOrCreateUtentiSheet_();
   var rows = sh.getDataRange().getValues();
@@ -696,21 +786,199 @@ function invitaNuovoUtente(body) {
   var iEmail = headers.indexOf('Email');
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][iEmail]||'').toLowerCase().trim() === email) {
-      return { error:'utente gia presente' };
+      return { ok:false, error:'utente gia presente', email: email };
     }
   }
+
+  // Crea utente PENDING (si attiva al click del magic link)
   var id = 'U' + Date.now() + Math.floor(Math.random()*1000);
   var nowIso = new Date().toISOString();
-  var auth = getCurrentUserAuth();
   sh.appendRow([
-    id, email, nome, ruolo, 'attivo',
-    true, false, false,
-    nowIso, nowIso,
+    id, email, nome, ruolo, 'pending',
+    true, true, false,
+    nowIso, '',
     'invito_admin:' + (auth.email||'system'),
-    'Invitato da admin il ' + nowIso.substring(0,10)
+    'Invitato il ' + nowIso.substring(0,10) + ' — in attesa conferma'
   ]);
-  _sendWelcomeEmail_(email, ruolo);
-  return { ok:true, email: email, ruolo: ruolo };
+
+  // Crea sessione con magic link e invia email di invito brandizzata
+  try {
+    var sessResult = (typeof _createSessione_ === 'function') ? _createSessione_(email, 'invito') : null;
+    if (sessResult && sessResult.ok) {
+      // Invia email di invito personalizzata (non la generica magic link)
+      _sendInviteEmail_(email, nome, ruolo, sessResult.magicLink || _buildMagicLink_(sessResult.token));
+    }
+  } catch(e) {
+    Logger.log('[invitaNuovoUtente] Errore invio email: ' + e.message);
+  }
+
+  return { ok:true, email: email, ruolo: ruolo, stato: 'pending' };
+}
+
+/**
+ * v4.21.2 — Email di invito brandizzata Sinopia.
+ * Firma: "Il team di assistenza di Sinopia"
+ */
+function _sendInviteEmail_(email, nome, ruolo, magicUrl) {
+  try {
+    var ruoloLabel = {
+      'admin':   'Amministratore — accesso completo a tutti i contenuti e al pannello di gestione',
+      'editor':  'Redattore — puoi creare e modificare contenuti, gestire news e bandi',
+      'lettore': 'Lettore — accesso completo a news, bandi, podcast, video, libri e report',
+      'ospite':  'Ospite — esplora i contenuti pubblici e scopri le funzionalita'
+    };
+    var greeting = nome ? ('Ciao ' + nome.split(' ')[0] + ',') : 'Ciao,';
+    var ruoloDesc = ruoloLabel[ruolo] || ruoloLabel['lettore'];
+
+    var body = ''
+      + '<!doctype html><html><head><meta charset="utf-8"><title>Sinopia</title></head>'
+      + '<body style="margin:0;padding:0;background:#F1E6D6;font-family:Georgia,serif;color:#3A2818">'
+      + '<table width="100%" cellpadding="0" cellspacing="0" style="background:#F1E6D6;padding:32px 0">'
+      + '<tr><td align="center">'
+      + '<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid #D4BFA0;border-radius:12px;overflow:hidden">'
+      // Hero
+      + '<tr><td style="background:#F1E6D6;border-bottom:1px solid #D4BFA0;padding:28px 32px">'
+      + '<div style="font-family:Georgia,serif;font-style:italic;font-size:32px;font-weight:500;color:#8B3A1F;letter-spacing:.01em">Sinopia</div>'
+      + '<div style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#5C4332;margin-top:4px">Osservatorio Culturale</div>'
+      + '</td></tr>'
+      // Body
+      + '<tr><td style="padding:32px">'
+      + '<h1 style="font-family:Georgia,serif;font-weight:500;font-size:22px;line-height:1.3;color:#3A2818;margin:0 0 18px">Sei stato invitato a entrare in Sinopia</h1>'
+      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">' + greeting + '</p>'
+      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">'
+      + 'Ti invitiamo a scoprire <b>Sinopia</b>, l\'Osservatorio Culturale dedicato ai professionisti dei musei e dei luoghi della cultura in Italia.</p>'
+      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">'
+      + 'Sinopia ti offre <b>gratuitamente</b> e <b>senza vincoli temporali</b>:</p>'
+      + '<ul style="font-size:14px;color:#5C4332;line-height:1.7;margin:0 0 14px;padding-left:20px">'
+      + '<li>Monitoraggio continuo di <b>bandi e finanziamenti</b> per la cultura (PNRR, fondi europei, regionali)</li>'
+      + '<li><b>News, podcast, video e pubblicazioni</b> selezionate dal mondo museale e culturale</li>'
+      + '<li><b>Digest settimanale personalizzato</b> sui temi di tuo interesse</li>'
+      + '<li><b>MuseMu Matrix</b> — autovalutazione gratuita della maturita della tua struttura culturale</li>'
+      + '<li><b>Report e benchmark</b> per confrontarti con il settore</li>'
+      + '</ul>'
+      + '<p style="font-size:14px;line-height:1.6;color:#5C4332;margin:0 0 6px">'
+      + 'Il tuo profilo di accesso: <b style="color:#8B3A1F">' + ruoloDesc + '</b></p>'
+      + '<p style="font-size:14px;line-height:1.6;color:#5C4332;margin:0 0 24px">'
+      + 'Clicca il pulsante qui sotto per confermare la tua iscrizione, accedere a Sinopia e completare il tuo profilo professionale.</p>'
+      // CTA
+      + '<table cellpadding="0" cellspacing="0" style="margin:0 auto 26px"><tr><td style="background:#8B3A1F;border-radius:8px">'
+      + '<a href="' + magicUrl + '" style="display:inline-block;padding:14px 32px;color:#fff;text-decoration:none;font-family:Arial,sans-serif;font-size:15px;font-weight:600;letter-spacing:.02em">Conferma e accedi a Sinopia &rarr;</a>'
+      + '</td></tr></table>'
+      // Privacy
+      + '<div style="border-top:1px solid #E5E1D8;padding-top:14px;margin-top:8px">'
+      + '<p style="font-size:12px;color:#8B5E2B;line-height:1.5;margin:0">'
+      + 'L\'iscrizione e <b>completamente gratuita</b>, senza vincoli temporali. '
+      + 'I tuoi dati sono trattati ai sensi del GDPR (Reg. UE 2016/679) esclusivamente per finalita informative. '
+      + 'Puoi richiedere la cancellazione del tuo account e dei tuoi dati in qualsiasi momento scrivendo a sinopiaconsulting@gmail.com.</p>'
+      + '</div>'
+      // Link fallback
+      + '<p style="font-size:11px;color:#8B5E2B;line-height:1.5;margin:20px 0 0;font-style:italic">Se il bottone non funziona, copia e incolla questo link nel browser:<br><span style="color:#5C4332;font-family:monospace;font-size:10px;word-break:break-all">' + magicUrl + '</span></p>'
+      + '</td></tr>'
+      // Footer
+      + '<tr><td style="background:#F1E6D6;padding:18px 32px;border-top:1px solid #D4BFA0;text-align:center">'
+      + '<div style="font-family:Arial,sans-serif;font-size:12px;color:#5C4332;line-height:1.5;font-weight:600">Il team di assistenza di Sinopia</div>'
+      + '<div style="font-family:Arial,sans-serif;font-size:11px;color:#8B5E2B;line-height:1.5;margin-top:4px">Sinopia &middot; Osservatorio Culturale<br>Il disegno preparatorio della cultura italiana<br>Un progetto Sinopia</div>'
+      + '</td></tr>'
+      + '</table>'
+      + '</td></tr></table>'
+      + '</body></html>';
+
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Sei stato invitato a Sinopia — Osservatorio Culturale',
+      htmlBody: body,
+      name: 'Sinopia — Osservatorio Culturale'
+    });
+    Logger.log('[invitaNuovoUtente] Email invito inviata a ' + email);
+  } catch(e) {
+    Logger.log('[invitaNuovoUtente] Errore invio email: ' + e.message);
+  }
+}
+
+/**
+ * _sendEditorPromotionEmail_ — Notifica promozione a Redattore (v5.2)
+ * Invia email branded Sinopia all'utente promosso a editor.
+ */
+function _sendEditorPromotionEmail_(email, nome) {
+  try {
+    // Controllo quota giornaliera
+    var quota = MailApp.getRemainingDailyQuota();
+    if (quota < 3) {
+      Logger.log('[_sendEditorPromotionEmail_] Quota email insufficiente (' + quota + '), skip invio a ' + email);
+      return;
+    }
+
+    // Magic link
+    var magicUrl;
+    try {
+      // v4.28.64 — prima assegnava l'OGGETTO risultato (link "[object Object]" nell'email)
+      var _sInv = _createSessione_(email, 'invito');
+      magicUrl = (_sInv && _sInv.magicLink) || ScriptApp.getService().getUrl();
+    } catch(eMl) {
+      magicUrl = ScriptApp.getService().getUrl();
+    }
+
+    var greeting = nome ? ('Ciao ' + nome.split(' ')[0] + ',') : 'Ciao,';
+
+    var body = ''
+      + '<!doctype html><html><head><meta charset="utf-8"><title>Sinopia</title></head>'
+      + '<body style="margin:0;padding:0;background:#F1E6D6;font-family:Georgia,serif;color:#3A2818">'
+      + '<table width="100%" cellpadding="0" cellspacing="0" style="background:#F1E6D6;padding:32px 0">'
+      + '<tr><td align="center">'
+      + '<table width="560" cellpadding="0" cellspacing="0" style="background:#fff;border:1px solid #D4BFA0;border-radius:12px;overflow:hidden">'
+      // Hero
+      + '<tr><td style="background:#F1E6D6;border-bottom:1px solid #D4BFA0;padding:28px 32px">'
+      + '<div style="font-family:Georgia,serif;font-style:italic;font-size:32px;font-weight:500;color:#8B3A1F;letter-spacing:.01em">Sinopia</div>'
+      + '<div style="font-family:Arial,sans-serif;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#5C4332;margin-top:4px">Osservatorio Culturale</div>'
+      + '</td></tr>'
+      // Body
+      + '<tr><td style="padding:32px">'
+      + '<h1 style="font-family:Georgia,serif;font-weight:500;font-size:22px;line-height:1.3;color:#3A2818;margin:0 0 18px">Sei diventato Redattore di Sinopia</h1>'
+      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">' + greeting + '</p>'
+      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">'
+      + 'Il tuo profilo su <b>Sinopia</b> e stato aggiornato: da oggi hai il ruolo di <b style="color:#8B3A1F">Redattore</b> dell\'Osservatorio Culturale.</p>'
+      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">'
+      + 'Come Redattore puoi contribuire attivamente ai contenuti della piattaforma. Ecco cosa puoi fare:</p>'
+      + '<ul style="font-size:14px;color:#5C4332;line-height:1.7;margin:0 0 14px;padding-left:20px">'
+      + '<li><b>Segnalare eventi, bandi e iniziative</b> rilevanti per il settore culturale</li>'
+      + '<li><b>Proporre link a progetti</b> e buone pratiche da condividere con la community</li>'
+      + '<li><b>Aggiungere libri, podcast e video</b> alla biblioteca dell\'Osservatorio</li>'
+      + '<li><b>Modificare e aggiornare contenuti</b> esistenti per mantenerli attuali</li>'
+      + '</ul>'
+      + '<p style="font-size:14px;line-height:1.6;color:#5C4332;margin:0 0 24px">'
+      + 'Clicca il pulsante qui sotto per accedere a Sinopia con il tuo nuovo ruolo.</p>'
+      // CTA
+      + '<table cellpadding="0" cellspacing="0" style="margin:0 auto 26px"><tr><td style="background:#8B3A1F;border-radius:8px">'
+      + '<a href="' + magicUrl + '" style="display:inline-block;padding:14px 32px;color:#fff;text-decoration:none;font-family:Arial,sans-serif;font-size:15px;font-weight:600;letter-spacing:.02em">Accedi come Redattore &rarr;</a>'
+      + '</td></tr></table>'
+      // Privacy / GDPR
+      + '<div style="border-top:1px solid #E5E1D8;padding-top:14px;margin-top:8px">'
+      + '<p style="font-size:12px;color:#8B5E2B;line-height:1.5;margin:0">'
+      + 'I tuoi dati sono trattati ai sensi del GDPR (Reg. UE 2016/679) esclusivamente per finalita informative. '
+      + 'Puoi richiedere la cancellazione del tuo account e dei tuoi dati in qualsiasi momento scrivendo a sinopiaconsulting@gmail.com.</p>'
+      + '</div>'
+      // Link fallback
+      + '<p style="font-size:11px;color:#8B5E2B;line-height:1.5;margin:20px 0 0;font-style:italic">Se il bottone non funziona, copia e incolla questo link nel browser:<br><span style="color:#5C4332;font-family:monospace;font-size:10px;word-break:break-all">' + magicUrl + '</span></p>'
+      + '</td></tr>'
+      // Footer
+      + '<tr><td style="background:#F1E6D6;padding:18px 32px;border-top:1px solid #D4BFA0;text-align:center">'
+      + '<div style="font-family:Arial,sans-serif;font-size:12px;color:#5C4332;line-height:1.5;font-weight:600">Il team di assistenza di Sinopia</div>'
+      + '<div style="font-family:Arial,sans-serif;font-size:11px;color:#8B5E2B;line-height:1.5;margin-top:4px">Sinopia &middot; Osservatorio Culturale<br>Il disegno preparatorio della cultura italiana<br>Un progetto Sinopia</div>'
+      + '</td></tr>'
+      + '</table>'
+      + '</td></tr></table>'
+      + '</body></html>';
+
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Sei diventato Redattore di Sinopia — Osservatorio Culturale',
+      htmlBody: body,
+      name: 'Sinopia — Osservatorio Culturale'
+    });
+    Logger.log('[_sendEditorPromotionEmail_] Email promozione editor inviata a ' + email);
+  } catch(e) {
+    Logger.log('[_sendEditorPromotionEmail_] Errore invio email: ' + e.message);
+  }
 }
 
 function rejectUser(email, motivo) {
@@ -723,15 +991,30 @@ function suspendUser(email) {
   return _setUserStato_(email, 'sospeso');
 }
 
-function deleteUser(email) {
-  requireAuth(['admin']);
+function deleteUser(email, token) {
+  // Auth via token di sessione (vedi nota in saveUserStatoRuolo).
+  var auth = getCurrentUserAuth(token || null);
+  if (!auth || !auth.isAdmin) return { error: 'Accesso negato (non admin)' };
   if (!email) return { error:'email mancante' };
+  email = String(email).toLowerCase().trim();
+
+  // v4.21 — Protezione admin: solo il super_admin puo cancellare un altro admin
+  var isSuperAdmin = (String(auth.email || '').toLowerCase().trim() === OC_SUPER_ADMIN_EMAIL);
   var sh = _getOrCreateUtentiSheet_();
   var rows = sh.getDataRange().getValues();
   var headers = rows[0];
   var iEmail = headers.indexOf('Email');
+  var iRuolo = headers.indexOf('Ruolo');
   for (var i = rows.length-1; i >= 1; i--) {
-    if (String(rows[i][iEmail] || '').toLowerCase().trim() === email.toLowerCase().trim()) {
+    if (String(rows[i][iEmail] || '').toLowerCase().trim() === email) {
+      var targetRuolo = String(rows[i][iRuolo] || '').toLowerCase();
+      if (targetRuolo === 'admin' && !isSuperAdmin) {
+        return { error: 'Solo il super-admin (' + OC_SUPER_ADMIN_EMAIL + ') puo eliminare un amministratore.' };
+      }
+      // Il super admin non puo eliminare se stesso
+      if (email === OC_SUPER_ADMIN_EMAIL) {
+        return { error: 'L\'account super-admin non puo essere eliminato.' };
+      }
       sh.deleteRow(i+1);
       return { ok:true };
     }
@@ -743,6 +1026,63 @@ function updateUserRuolo(email, ruolo) {
   requireAuth(['admin']);
   if (OC_UTENTI_RUOLI.indexOf(ruolo) < 0) return { error:'ruolo invalido' };
   return _updateUserField_(email, 'Ruolo', ruolo);
+}
+
+/**
+ * v4.20 — Salvataggio combinato Stato + Ruolo dal pannello admin (un click).
+ * Scelta confermata: NESSUNA email e nessun cambio opt-in (salvataggio silenzioso/prevedibile).
+ * Registra DataApprovazione solo alla prima attivazione (audit, nessun effetto collaterale).
+ */
+function saveUserStatoRuolo(email, stato, ruolo, oldStato, token) {
+  // Auth via token di sessione (la web app e' ad accesso "Chiunque": la sessione
+  // Google e' vuota, quindi NON usare requireAuth che fallirebbe). Stesso schema di getAllUtenti.
+  var auth = getCurrentUserAuth(token || null);
+  if (!auth || !auth.isAdmin) {
+    return { error: 'Accesso negato (non admin). Email rilevata: ' + (auth ? (auth.email || 'vuota') : 'errore') };
+  }
+  email = String(email || '').toLowerCase().trim();
+  if (!email) return { error:'email mancante' };
+  var STATI = ['pending','attivo','sospeso','rifiutato'];
+  if (STATI.indexOf(stato) < 0) return { error:'stato invalido: ' + stato };
+  if (OC_UTENTI_RUOLI.indexOf(ruolo) < 0) return { error:'ruolo invalido: ' + ruolo };
+  var sh = _getOrCreateUtentiSheet_();
+  var headers = sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0];
+  var iEmail = headers.indexOf('Email');
+  var iStato = headers.indexOf('Stato');
+  var iRuolo = headers.indexOf('Ruolo');
+  var iAppr  = headers.indexOf('DataApprovazione');
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][iEmail] || '').toLowerCase().trim() === email) {
+      // v4.22 SEC — Protezione admin: solo il super_admin puo modificare admin O assegnare ruolo admin
+      var currentTargetRuolo = String(rows[i][iRuolo] || '').toLowerCase();
+      var isSuperAdmin = (String(auth.email || '').toLowerCase().trim() === OC_SUPER_ADMIN_EMAIL.toLowerCase().trim());
+      if ((currentTargetRuolo === 'admin' || ruolo === 'admin') && !isSuperAdmin) {
+        return { error: 'Solo il super-admin puo assegnare o modificare un ruolo amministratore.' };
+      }
+      if (iStato >= 0) sh.getRange(i+1, iStato+1).setValue(stato);
+      if (iRuolo >= 0) sh.getRange(i+1, iRuolo+1).setValue(ruolo);
+      var primaAttivazione = (stato === 'attivo' && String(oldStato || rows[i][iStato] || '').toLowerCase() !== 'attivo');
+      if (primaAttivazione && iAppr >= 0 && !rows[i][iAppr]) {
+        sh.getRange(i+1, iAppr+1).setValue(new Date().toISOString());
+      }
+      // v5.2 — Notifica promozione a editor
+      var wasEditor = (String(currentTargetRuolo || '').toLowerCase() === 'editor');
+      var promotedToEditor = (!wasEditor && ruolo === 'editor' && stato === 'attivo');
+      if (promotedToEditor) {
+        try {
+          var iNome = headers.indexOf('Nome');
+          var nomeUtente = iNome >= 0 ? String(rows[i][iNome] || '').trim() : '';
+          _sendEditorPromotionEmail_(email, nomeUtente);
+          Logger.log('[saveUserStatoRuolo] Email promozione editor inviata a ' + email);
+        } catch(eEd) {
+          Logger.log('[saveUserStatoRuolo] Errore email editor: ' + eEd.message);
+        }
+      }
+      return { ok:true, email: email, stato: stato, ruolo: ruolo };
+    }
+  }
+  return { error:'utente non trovato' };
 }
 
 function updateUserOptIn(email, key, value) {
@@ -812,7 +1152,7 @@ function _sendWelcomeEmail_(email, ruolo) {
           '<p>Ruolo assegnato: <b>' + ruolo + '</b></p>' +
           (webUrl ? '<p style="text-align:center;margin:24px 0"><a href="' + webUrl + '" style="background:#0E7490;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600">Apri Osservatorio Culturale</a></p>' : '') +
           '<p>Da adesso puoi accedere al sistema con il tuo account Google.</p>' +
-          '<p>Cordialmente,<br>Silvano Straccini · Duemilamusei</p>' +
+          '<p>Cordialmente,<br>Silvano Straccini · Sinopia</p>' +
         '</div>' +
         '</div>',
       name: 'Osservatorio Culturale'
@@ -829,7 +1169,7 @@ function _sendWelcomeEmail_(email, ruolo) {
  * @param {string} optInKey 'digest' | 'bandi' | 'matrix'
  * @return {Array<{email,nome,ruolo}>}
  */
-function getUtentiPerOptIn(optInKey) {
+function _getUtentiPerOptIn_(optInKey) {
   try {
     var sh = _getOrCreateUtentiSheet_();
     if (sh.getLastRow() < 2) return [];
@@ -846,6 +1186,11 @@ function getUtentiPerOptIn(optInKey) {
       if (String(r[iStato]) !== 'attivo') return;
       var optVal = r[iOpt];
       if (!(optVal === true || optVal === 'TRUE' || optVal === 1)) return;
+      // v4.28.65 GDPR — escludi sempre chi ha chiesto la disiscrizione
+      if (typeof _ocEDisiscritto_ === 'function' && _ocEDisiscritto_(r[iEmail])) return;
+      // v4.55.0 PRIVACY — scelte espresse nella pagina preferenze
+      if (optInKey === 'digest' && typeof _ocNegaNewsletter_ === 'function' && _ocNegaNewsletter_(r[iEmail])) return;
+      if (optInKey === 'matrix' && typeof _ocPrefLeggi_ === 'function') { var _pfM = _ocPrefLeggi_(r[iEmail]); if (_pfM && _pfM.profilazione === false) return; }
       out.push({
         email: String(r[iEmail] || '').toLowerCase().trim(),
         nome: String(r[iNome] || ''),
@@ -854,7 +1199,7 @@ function getUtentiPerOptIn(optInKey) {
     });
     return out;
   } catch(e) {
-    Logger.log('getUtentiPerOptIn errore: ' + e.message);
+    Logger.log('_getUtentiPerOptIn_ errore: ' + e.message);
     return [];
   }
 }
@@ -871,7 +1216,9 @@ function getUtentiPerOptIn(optInKey) {
  * Esegui UNA VOLTA dall'editor GAS dopo il sync.
  * @return { ok, importati: {dalMailingList,daContactsMatrix,daAdminSeed}, totale, errori }
  */
-function migraUtentiDaTutto() {
+function migraUtentiDaTutto(token) {
+  // v4.34 SEC — migrazione utenti: solo admin (client passa il token di sessione).
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden: richiede admin' };
   Logger.log('=== MIGRAZIONE UTENTI: MailingList + ContactsMatrix + AdminSeed -> Utenti ===');
   var report = { dalMailingList: 0, daContactsMatrix: 0, daAdminSeed: 0, gia_presenti: 0, errori: [] };
   try {
@@ -980,7 +1327,8 @@ function testAuthSystem() {
   return auth;
 }
 
-function inspectUtenti() {
+function inspectUtenti(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('inspectUtenti'); // v4.55.0 PRIVACY — prima restituiva tutto il foglio Utenti a chiunque
   Logger.log('=== INSPECT UTENTI ===');
   var res = { fogliEsiste: false, count: 0, items: [] };
   try {
@@ -996,7 +1344,7 @@ function inspectUtenti() {
         var emObj = {};
         headers.forEach(function(h, j){ emObj[h] = r[j]; });
         res.items.push(emObj);
-        Logger.log('  ' + (i+1) + '. ' + emObj.Email + ' · ' + emObj.Ruolo + ' · ' + emObj.Stato);
+        Logger.log('  ' + (i+1) + '. ' + _ocMaschera_(emObj.Email) + ' · ' + emObj.Ruolo + ' · ' + emObj.Stato);
       });
     }
   } catch(e) {
@@ -1012,7 +1360,8 @@ function inspectUtenti() {
 // auditUtentiSchema() / fixUtentiSchema() / dedupUtentiByEmail() / runFixUtentiCompleto()
 // ============================================================================
 
-function auditUtentiSchema() {
+function auditUtentiSchema(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('auditUtentiSchema'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('================================================================');
   Logger.log('AUDIT SCHEMA UTENTI');
   Logger.log('================================================================');
@@ -1086,7 +1435,8 @@ function auditUtentiSchema() {
   return report;
 }
 
-function fixUtentiSchema() {
+function fixUtentiSchema(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('fixUtentiSchema'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('================================================================');
   Logger.log('FIX SCHEMA UTENTI - riallineamento automatico');
   Logger.log('================================================================');
@@ -1192,7 +1542,8 @@ function fixUtentiSchema() {
   return report;
 }
 
-function dedupUtentiByEmail() {
+function dedupUtentiByEmail(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('dedupUtentiByEmail'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('================================================================');
   Logger.log('DEDUP UTENTI per email');
   Logger.log('================================================================');
@@ -1255,7 +1606,8 @@ function dedupUtentiByEmail() {
   return report;
 }
 
-function runFixUtentiCompleto() {
+function runFixUtentiCompleto(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('runFixUtentiCompleto'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('################################################################');
   Logger.log('RUNNER FIX UTENTI - audit + fix schema + dedup');
   Logger.log('################################################################');
@@ -1282,13 +1634,15 @@ function runFixUtentiCompleto() {
 
 /**
  * v4.15 (2026-05-09) — Alias frontend-compatibility.
- * Wrapper di getUtentiPerOptIn('matrix') che restituisce la lista utenti
+ * Wrapper di _getUtentiPerOptIn_('matrix') che restituisce la lista utenti
  * opt-in al follow-up consulenziale. Usato da admin tab Utenti.
  */
-function getUtentiList() {
+function getUtentiList(token) {
+  // v4.28.65 SEC — elenco email degli iscritti: solo admin (prima pubblico)
+  if (!_ocSoloInterno_(token)) return _ocVietato_('getUtentiList');
   try {
-    if (typeof getUtentiPerOptIn !== 'function') return { ok: false, error: 'getUtentiPerOptIn non disponibile' };
-    var list = getUtentiPerOptIn('matrix') || [];
+    if (typeof _getUtentiPerOptIn_ !== 'function') return { ok: false, error: '_getUtentiPerOptIn_ non disponibile' };
+    var list = _getUtentiPerOptIn_('matrix') || [];
     return { ok: true, utenti: list, totale: list.length };
   } catch(e) {
     Logger.log('getUtentiList errore: ' + e.message);

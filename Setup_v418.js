@@ -3,7 +3,7 @@
  *  Setup_v418.gs — Wrapper one-click per setup post-deploy v4.18
  * ============================================================================
  *  Sprint 2-5 finalize (2026-05-11)
- *  Autore: Claude (Cowork) per Silvano Straccini / Duemilamusei
+ *  Autore: Claude (Cowork) per Silvano Straccini / Sinopia
  *
  *  Scopo: eseguire in cascata tutte le funzioni setup necessarie dopo il
  *  deploy v4.18.0 con un singolo punto di chiamata, sia da editor GAS che
@@ -26,7 +26,9 @@
  * ============================================================================
  */
 
-function runAllSetupV418() {
+function runAllSetupV418(token) {
+  // v4.34 SEC — setup completo: solo admin (client passa il token di sessione).
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden: richiede admin' };
   var t0 = new Date().getTime();
   var report = {
     ok: true,
@@ -195,18 +197,18 @@ function runSinopiaFix() {
 /**
  * Verifica stato setup senza eseguire (controllo idempotenza).
  */
-function runAllSetupV418Status() {
+function runAllSetupV418Status(token) {
+  // v4.34 SEC — stato setup: solo admin (client passa il token di sessione).
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden: richiede admin' };
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var checks = {};
 
-    // Trigger cron Lun/Mer/Ven 01:00
+    // v4.20 — Trigger: conta quanti sono attivi (gestiti da setupMasterTriggers)
     try {
       var triggers = ScriptApp.getProjectTriggers();
-      var ok = 0;
-      triggers.forEach(function(t){ if (t.getHandlerFunction() === 'scanFontiTutte') ok++; });
-      checks.cron_scanFontiTutte = { ok: ok === 3, count: ok };
-    } catch(e) { checks.cron_scanFontiTutte = { ok:false, error:e.message }; }
+      checks.triggers = { ok: triggers.length >= 10, count: triggers.length };
+    } catch(e) { checks.triggers = { ok:false, error:e.message }; }
 
     // Fogli
     ['FontiBandi_v5','FontiNews','FontiVideo','FontiPodcast','Pubblicazioni','Norme','MuseiDB_v1','CRM_Leads','ROC_TriageLog'].forEach(function(name){
@@ -234,9 +236,17 @@ function runAllSetupV418Status() {
 // Sicuro: idempotente, sovrascrive solo il foglio specificato.
 // ============================================================================
 
-function importTsvToSheet(sheetName, tsvData) {
+// v4.28.64 SEC — solo admin e solo i fogli previsti dall'interfaccia
+// (Impostazioni → import MuseiDB): prima chiunque poteva svuotare qualsiasi foglio.
+var IMPORT_TSV_AMMESSI_ = ['MuseiDB_v1', 'MuseiSensibili_Assets'];
+
+function importTsvToSheet(sheetName, tsvData, token) {
   try {
+    if (!_isCurrentUserAdmin_(token)) return { ok: false, error: 'forbidden' };
     if (!sheetName) return { ok: false, error: 'sheetName mancante' };
+    if (IMPORT_TSV_AMMESSI_.indexOf(String(sheetName)) < 0) {
+      return { ok: false, error: 'Import non previsto per il foglio "' + sheetName + '"' };
+    }
     if (!tsvData)   return { ok: false, error: 'tsvData vuoto' };
 
     var lines = String(tsvData).split(/\r?\n/).filter(function(l){ return l.length > 0; });
@@ -291,7 +301,8 @@ function importTsvToSheet(sheetName, tsvData) {
  * Diagnostic: spiega ESATTAMENTE perche' l'utente corrente e' o non e' admin.
  * Chiamato dalla webapp via google.script.run.debugAuth()
  */
-function debugAuth() {
+function debugAuth(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('debugAuth'); // v4.55.0 PRIVACY — esponeva righe di Utenti ed email admin
   var out = {
     ok: true,
     generatedAt: new Date().toISOString(),

@@ -3,7 +3,7 @@
  *  Matrix_v1.gs — Backend MuseMu Matrix per Osservatorio Culturale
  * ============================================================================
  *  Sprint 2 (2026-04-30)
- *  Autore: Silvano Straccini / Duemilamusei
+ *  Autore: Silvano Straccini / Sinopia
  *
  *  SCOPO
  *  -----
@@ -154,7 +154,7 @@ function getMatrixSurveySchema(dimCode) {
     questions: filteredQuestions,
     anagrafica: surveyAnagrafica,
     section11: [],
-    section12: schema.section12 || []
+    section12: (schema.section12 && schema.section12.items) ? schema.section12.items : []
   };
 }
 
@@ -219,13 +219,13 @@ function saveMatrixResponse(data) {
 
     // v4.18.55 — Hook CRM: registra completamento Matrix per lead scoring
     try {
-      if (typeof crm_onMatrixComplete === 'function') {
-        crm_onMatrixComplete(responseId, {
+      if (typeof crm_onMatrixComplete_ === 'function') {
+        crm_onMatrixComplete_(responseId, {
           profileAssigned: scoringResult.profile,
           syntheticScore: scoringResult.syntheticScore
         });
       }
-    } catch(eCrm) { Logger.log('crm_onMatrixComplete fallito (non bloccante): ' + eCrm.message); }
+    } catch(eCrm) { Logger.log('crm_onMatrixComplete_ fallito (non bloccante): ' + eCrm.message); }
 
     // v4.18.60 — Invalida cache benchmark per includere questa risposta
     try { PropertiesService.getScriptProperties().deleteProperty('matrix_benchmark_cache_v1'); } catch(_){}
@@ -346,33 +346,66 @@ function saveMatrixContact(data) {
       email: emailLower,
       preferences_json: JSON.stringify(data.preferences || {}),
       consent_timestamp: nowIso,
-      consent_text_version: 'v1.0.2-2026-04-30'
+      consent_text_version: (typeof OC_PRIVACY_VERSION !== 'undefined' ? OC_PRIVACY_VERSION : 'v1.0.2-2026-04-30')   // v4.55.0 versione unica
     };
-    _matrixAppendRow_(sheet, row);
+
+    // Dedup: cerca riga esistente per response_id o email
+    var existingData = sheet.getDataRange().getValues();
+    var existingHeaders = existingData[0] || [];
+    var iRespId = existingHeaders.indexOf('response_id');
+    var iEmail  = existingHeaders.indexOf('email');
+    var dupRow = -1;
+    if (iRespId >= 0 && iEmail >= 0) {
+      for (var di = 1; di < existingData.length; di++) {
+        if (String(existingData[di][iRespId]) === String(data.responseId) ||
+            String(existingData[di][iEmail]).toLowerCase().trim() === emailLower) {
+          dupRow = di + 1; // 1-based sheet row
+          break;
+        }
+      }
+    }
+    if (dupRow > 0) {
+      // Update existing row
+      var colValues = existingHeaders.map(function(h) { return row[h] !== undefined ? row[h] : ''; });
+      sheet.getRange(dupRow, 1, 1, colValues.length).setValues([colValues]);
+    } else {
+      _matrixAppendRow_(sheet, row);
+    }
 
     // v4.18.46 (2026-05-15) — Upgrade sessione a PERMANENTE: chi completa Matrix
     // sblocca per sempre l'accesso a Sinopia + workspace personale.
     var sessionResult = null;
     try {
-      if (typeof upgradeAPermanente === 'function') {
-        sessionResult = upgradeAPermanente(emailLower);
+      if (typeof _upgradeAPermanente_ === 'function') {
+        sessionResult = _upgradeAPermanente_(emailLower);
       }
     } catch(eSess) { Logger.log('upgradeAPermanente fallito (non bloccante): ' + eSess.message); }
 
     // v4.18.55 — Hook CRM: registra opt-in per lead scoring (contatto + preferenze)
     try {
-      if (typeof crm_onMatrixOptIn === 'function') {
-        crm_onMatrixOptIn(data.responseId, emailLower, data.nome || '', data.preferences || {});
+      // v4.55.0 PRIVACY — punteggio commerciale solo con consenso alle proposte di servizi
+      if (data.consensoCommerciale === true && typeof crm_onMatrixOptIn_ === 'function') {
+        crm_onMatrixOptIn_(data.responseId, emailLower, data.nome || '', data.preferences || {});
       }
-    } catch(eCrm) { Logger.log('crm_onMatrixOptIn fallito (non bloccante): ' + eCrm.message); }
+    } catch(eCrm) { Logger.log('crm_onMatrixOptIn_ fallito (non bloccante): ' + eCrm.message); }
 
-    // Auto-register as lettore
-    try { if (typeof _autoRegisterUser_ === 'function') _autoRegisterUser_(emailLower, data.nome || data.museo || '', 'matrix'); } catch(e) {}
+    // v4.55.0 PRIVACY — consensi espliciti inviati dal modulo (mai preselezionati):
+    // consensoPrivacy = invio del report e dei contenuti personalizzati sulle preferenze scelte;
+    // consensoCommerciale = proposte di servizi Sinopia (casella separata e facoltativa).
+    try {
+      if (data.consensoPrivacy === true && typeof _ocPrefSalva_ === 'function') {
+        _ocPrefSalva_(emailLower, { profilazione: true, commerciale: data.consensoCommerciale === true }, 'matrix');
+      }
+    } catch(ePref) { Logger.log('pref matrix: ' + ePref.message); }
+
+    // Auto-register as lettore (senza iscrizione automatica alla newsletter)
+    try { if (typeof _autoRegisterUser_ === 'function') _autoRegisterUser_(emailLower, data.nome || data.museo || '', 'matrix', { newsletter: false }); } catch(e) {}
 
     return {
       ok: true,
       sessionUpgraded: sessionResult && sessionResult.ok,
-      magicLink: sessionResult && sessionResult.magicLink
+      // v4.28.64 SEC — solo per sessione appena creata (vedi Sondaggi_v1.js)
+      magicLink: (sessionResult && sessionResult.newSession && sessionResult.magicLink) || null
     };
   } catch(e) {
     return { ok:false, error: e.message };
@@ -537,6 +570,7 @@ function _matrixScoreToReading_(s) {
  * Mai esposti al compilatore.
  */
 function _matrixComputeConsistencyFlags_(responses, section11, scoring) {
+  if (typeof OC_MATRIX_SCHEMA === 'undefined' || !OC_MATRIX_SCHEMA) return {};
   var flags = {};
   // Flag 1: triangolazione D1.4 vs D1.2 (leadership comunicativa vs coerenza)
   if (responses['D1.4'] && responses['D1.2']) {
@@ -635,7 +669,7 @@ function _matrixGetServiceRecommendations_(responses, scoring) {
     'D2': { code:'S15', name:'Catalogazione AI-assistita',                     desc:'Riconoscimento immagini, completamento schede ICCD',   ocAmbito:3, ocPage:null},
     'D3': { code:'S22', name:'Consulenza strategica spazi e allestimenti',     desc:'Audit spazi + roadmap intervento reversibile',         ocAmbito:3, ocPage:null},
     'D4': { code:'S13', name:'Generazione contenuti educativi AI',             desc:'Materiali didattici, percorsi tematici',               ocAmbito:3, ocPage:null},
-    'D5': { code:'S10', name:'CRM museale Duemilamusei',                       desc:'Gestione visitatori, soci, programmi membership',      ocAmbito:3, ocPage:null},
+    'D5': { code:'S10', name:'CRM museale Sinopia',                             desc:'Gestione visitatori, soci, programmi membership',      ocAmbito:3, ocPage:null},
     'D6': { code:'S01', name:'Chatbot visitatori AI multilingue',              desc:'Assistente conversazionale integrato sul sito',        ocAmbito:5, ocPage:null},
     'D7': { code:'S07', name:'Generazione testi Easy-to-Read (E2R)',           desc:'Riformulazione automatica testi espositivi',           ocAmbito:2, ocPage:null},
     'D8': { code:'S17', name:'Edutainment AI per scuole',                      desc:'Escape room culturali, ARG, percorsi adattivi',        ocAmbito:4, ocPage:null},
@@ -654,7 +688,7 @@ function _matrixGetServiceRecommendations_(responses, scoring) {
     var s = dimToService[opp.dimensionCode];
     if (s) {
       var ocLabel = s.ocAmbito ? ('Approfondisci nell\'Osservatorio: ' + ambitoLabels[s.ocAmbito])
-                  : (s.ocPage === 'bandi' ? 'Vedi bandi attivi nel Radar Bandi'
+                  : (s.ocPage === 'bandi' ? 'Vedi bandi attivi'
                   : null);
       recs.push({
         opportunityRank: opp.rank,
@@ -737,7 +771,10 @@ function _matrixGetOrCreateContactsSheet_() {
 
 function _matrixAppendRow_(sheet, rowObj) {
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  var rowArr = headers.map(function(h){ return rowObj[h] !== undefined ? rowObj[h] : ''; });
+  var rowArr = headers.map(function(h){
+    var v = rowObj[h] !== undefined ? rowObj[h] : '';
+    return (typeof v === 'string') ? _sanitizeForCell_(v) : v;
+  });
   sheet.appendRow(rowArr);
 }
 
@@ -884,8 +921,8 @@ function testMatrixPDFEmail() {
 // ============================================================================
 
 var OC_MATRIX_PDF_FOLDER_NAME = 'MuseMu Matrix - Report';
-var OC_MATRIX_DUEMILAMUSEI_BRAND = 'Duemilamusei · MuseMu Matrix';
-var OC_MATRIX_DUEMILAMUSEI_FOOTER = 'Duemilamusei | Fano (PU) | duemilamusei.it';
+var OC_MATRIX_DUEMILAMUSEI_BRAND = 'Sinopia · MuseMu Matrix';
+var OC_MATRIX_DUEMILAMUSEI_FOOTER = 'Sinopia | Fano (PU) | sinopia.consulting';
 
 /**
  * Recupera o crea la cartella Drive che ospita i PDF generati.
@@ -926,8 +963,9 @@ function generateMatrixReportPDF(responseId) {
     var pdfBlob = docFile.getAs('application/pdf').setName(docName + '.pdf');
     var pdfFile = folder.createFile(pdfBlob);
 
-    // Permessi: chiunque con link può visualizzare (necessario per download da webapp)
-    pdfFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    // Permessi: PDF resta privato (accessibile solo a deployer/admin).
+    // La webapp invia il PDF come allegato email, non serve sharing pubblico.
+    // pdfFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
     // Pulisce il Google Doc temporaneo (manteniamo solo il PDF)
     DriveApp.getFileById(doc.getId()).setTrashed(true);
@@ -967,12 +1005,15 @@ function getMatrixReportPDFUrl(responseId) {
  */
 function sendMatrixReportEmail(data) {
   try {
+    if (MailApp.getRemainingDailyQuota() < 5) return { ok:false, error:'Quota email insufficiente' };
     if (!data || !data.responseId || !data.email) {
       return { ok:false, error:'responseId ed email obbligatori' };
     }
     if (!_matrixIsValidEmail_(data.email)) {
       return { ok:false, error:'email non valida' };
     }
+    // v4.55.0 PRIVACY — limite anti-abuso: la funzione invia un'email all'indirizzo inserito
+    if (_rateLimited_('mxreport_' + String(data.email).toLowerCase().trim().substring(0, 120), 3, 3600)) return { ok:false, error:'Troppe richieste per questo indirizzo, riprova tra un\'ora' };
 
     // 1) Genera PDF
     var pdfResult = generateMatrixReportPDF(data.responseId);
@@ -987,7 +1028,9 @@ function sendMatrixReportEmail(data) {
       saveMatrixContact({
         responseId:  data.responseId,
         email:       data.email,
-        preferences: data.preferences
+        preferences: data.preferences,
+        consensoPrivacy: data.consensoPrivacy === true,          // v4.55.0
+        consensoCommerciale: data.consensoCommerciale === true
       });
     }
 
@@ -1006,8 +1049,8 @@ function sendMatrixReportEmail(data) {
       subject: subject,
       htmlBody: htmlBody,
       attachments: [pdfBlob],
-      name: 'MuseMu Matrix · Duemilamusei',
-      replyTo: 's.straccini@gmail.com'
+      name: 'MuseMu Matrix · Sinopia',
+      replyTo: 'sinopiaconsulting@gmail.com'
     });
 
     return {
@@ -1099,7 +1142,7 @@ function _matrixBuildReportDoc_(doc, report) {
 
   // === SEZIONE 4: SERVIZI RACCOMANDATI ===
   body.appendParagraph('').setAttributes(styleBody);
-  body.appendParagraph('4. Servizi Duemilamusei raccomandati').setAttributes(styleH2);
+  body.appendParagraph('4. Servizi Sinopia raccomandati').setAttributes(styleH2);
   body.appendParagraph('Interventi a base AI per chiudere i gap identificati.').setAttributes(styleBody);
   (report.serviceRecommendations || []).forEach(function(rec) {
     var pSvc = body.appendParagraph('▸ ' + rec.serviceName + '  [' + rec.serviceCode + ']');
@@ -1254,7 +1297,7 @@ function _matrixBuildEmailBody_(nome, report, fileUrl) {
   return ''
     + '<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#333;max-width:600px;line-height:1.5">'
     + '<div style="background:linear-gradient(135deg,#0E7490,#2E5266);color:#fff;padding:24px;border-radius:8px 8px 0 0">'
-    +   '<div style="font-size:12px;letter-spacing:1px;opacity:.85">DUEMILAMUSEI · MUSEMU MATRIX</div>'
+    +   '<div style="font-size:12px;letter-spacing:1px;opacity:.85">SINOPIA · MUSEMU MATRIX</div>'
     +   '<h1 style="margin:6px 0 0;font-size:22px;font-weight:600">Report di autovalutazione</h1>'
     +   '<div style="margin-top:6px;opacity:.9">' + museumName + '</div>'
     + '</div>'
@@ -1267,15 +1310,15 @@ function _matrixBuildEmailBody_(nome, report, fileUrl) {
     +   '</p>'
     +   '<h3 style="color:#2E5266;font-size:14px;margin-top:24px">Le tre opportunità prioritarie emerse</h3>'
     +   '<ul>' + top3Html + '</ul>'
-    +   '<p>Il report contiene la mappatura completa per dimensione, le raccomandazioni di servizio Duemilamusei coerenti con i gap rilevati e una roadmap suggerita su tre orizzonti temporali (0-6 / 6-18 / 18-36 mesi).</p>'
+    +   '<p>Il report contiene la mappatura completa per dimensione, le raccomandazioni di servizio Sinopia coerenti con i gap rilevati e una roadmap suggerita su tre orizzonti temporali (0-6 / 6-18 / 18-36 mesi).</p>'
     +   '<p style="text-align:center;margin:28px 0">'
     +     '<a href="' + fileUrl + '" style="display:inline-block;background:#0E7490;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600">Apri il report online</a>'
     +   '</p>'
     +   '<p>Sono a disposizione per un confronto sui prossimi passi: una sessione gratuita di 30 minuti per discutere insieme priorità, fattibilità e tempi di intervento.</p>'
-    +   '<p style="margin-top:28px">Cordialmente,<br><b>Silvano Straccini</b><br>Duemilamusei · Fano (PU)</p>'
+    +   '<p style="margin-top:28px">Cordialmente,<br><b>Silvano Straccini</b><br>Sinopia · Fano (PU)</p>'
     +   '<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0">'
     +   '<p style="font-size:11px;color:#888;line-height:1.4">'
-    +     'Riceve questa email perché ha completato il questionario MuseMu Matrix sull\'Osservatorio Culturale Duemilamusei e ha espresso consenso al follow-up. '
+    +     'Riceve questa email perché ha completato il questionario MuseMu Matrix sull\'Osservatorio Culturale Sinopia e ha espresso consenso al follow-up. '
     +     'Modello v' + OC_MATRIX_VERSION + ' · Riferimento risposta: ' + report.responseId + '. '
     +     'Per non ricevere ulteriori comunicazioni risponda con oggetto "RIMUOVI".'
     +   '</p>'

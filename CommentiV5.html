@@ -1,0 +1,284 @@
+<!-- v4.60.0 — Commenti dei lettori (editoriale + news), con moderazione preventiva. Incluso da Index.html. -->
+<style>
+.oc-cbtn{display:none;align-items:center;gap:6px;border:1px solid var(--rule);background:var(--paper);border-radius:999px;padding:4px 11px 4px 9px;cursor:pointer;font:600 13px var(--font-ui);color:var(--ink-2);line-height:1}
+body.com-on .oc-cbtn{display:inline-flex}
+.oc-cbtn:hover{border-color:var(--ink-3);color:var(--ink)}
+.oc-cbtn svg{width:17px;height:17px;display:block}
+.oc-cbtn .oc-cn{font-variant-numeric:tabular-nums;color:var(--ink-3)}
+.com-sec{font-family:var(--font-ui);margin-top:30px;border-top:2px solid var(--ink);padding-top:16px}
+.com-h{font:700 19px/1.2 var(--font-serif);color:var(--ink);margin:0 0 4px}
+.com-h small{font:600 12px var(--font-ui);color:var(--ink-3);margin-left:6px}
+.com-nota{font:12.5px/1.5 var(--font-ui);color:var(--ink-3);margin:0 0 14px}
+.com-list{list-style:none;margin:0;padding:0}
+.com-item{padding:14px 0;border-bottom:1px solid var(--rule)}
+.com-item:last-child{border-bottom:0}
+.com-chi{font:700 13.5px var(--font-ui);color:var(--ink)}
+.com-quando{font:12px var(--font-ui);color:var(--ink-3);margin-left:8px}
+.com-txt{font:15px/1.6 var(--font-serif);color:var(--ink-2);margin:6px 0 0;white-space:pre-line}
+.com-risp{margin:10px 0 0 14px;padding:8px 12px;border-left:3px solid var(--accent);background:var(--paper-2,rgba(0,0,0,.03))}
+.com-risp b{font:700 12px var(--font-ui);color:var(--accent);display:block;margin-bottom:3px}
+.com-risp p{font:14px/1.55 var(--font-serif);color:var(--ink-2);margin:0;white-space:pre-line}
+.com-attesa{font:12.5px/1.5 var(--font-ui);color:var(--ink-3);background:var(--paper-2,rgba(0,0,0,.03));border:1px dashed var(--rule);padding:8px 10px;margin:8px 0}
+.com-attesa button{margin-left:8px;border:0;background:none;color:var(--accent);cursor:pointer;font:600 12px var(--font-ui);padding:0}
+.com-vuoto{font:14px/1.6 var(--font-ui);color:var(--ink-3);padding:6px 0 12px}
+.com-form{margin-top:16px;display:grid;gap:8px}
+.com-form label{font:600 12px var(--font-ui);color:var(--ink-2)}
+.com-form input[type=text],.com-form textarea{width:100%;box-sizing:border-box;border:1px solid var(--rule);background:var(--paper);color:var(--ink);font:15px/1.5 var(--font-ui);padding:9px 11px;border-radius:0}
+.com-form textarea{min-height:110px;resize:vertical;font-family:var(--font-serif)}
+.com-cont{font:12px var(--font-ui);color:var(--ink-3);text-align:right;margin-top:-4px}
+.com-ok{display:flex;gap:8px;align-items:flex-start;font:12.5px/1.5 var(--font-ui);color:var(--ink-2)}
+.com-ok input{margin-top:3px}
+.com-ok a{color:var(--accent)}
+.com-invia{justify-self:start;border:0;background:var(--ink);color:var(--paper);font:700 13px var(--font-ui);padding:10px 18px;cursor:pointer}
+.com-invia[disabled]{opacity:.5;cursor:default}
+.com-esito{font:13px/1.5 var(--font-ui)}
+.com-esito.ok{color:var(--pos,#2e7d55)}.com-esito.err{color:var(--danger,#b3261e)}
+.com-login{font:14px/1.6 var(--font-ui);color:var(--ink-2);margin-top:12px}
+.com-login a{color:var(--accent);font-weight:600}
+/* finestre: commenti di una news, coda di moderazione */
+.com-ov{position:fixed;inset:0;background:rgba(26,24,21,.6);z-index:10001;display:none;align-items:flex-start;justify-content:center;padding:40px 20px;overflow-y:auto}
+.com-ov.aperto{display:flex}
+.com-win{background:var(--paper);border:1px solid var(--rule);max-width:720px;width:100%;padding:36px 40px 30px;position:relative;box-shadow:0 30px 70px rgba(0,0,0,.3)}
+.com-x{position:absolute;top:14px;right:14px;width:34px;height:34px;border:1px solid var(--rule);border-radius:50%;background:var(--paper);color:var(--ink-3);cursor:pointer;font-size:20px;line-height:1}
+.com-k{font:700 10.5px var(--font-ui);letter-spacing:.18em;text-transform:uppercase;color:var(--accent);margin-bottom:8px}
+.com-tit{font:500 24px/1.25 var(--font-serif);color:var(--ink);margin:0 0 6px}
+/* moderazione */
+.com-badge{position:fixed;right:18px;bottom:18px;z-index:9000;display:none;border:0;background:var(--accent);color:var(--paper);font:700 13px var(--font-ui);padding:11px 16px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.com-badge.vis{display:block}
+.com-badge.zero{background:var(--paper);color:var(--ink-2);border:1px solid var(--rule);box-shadow:0 4px 14px rgba(0,0,0,.12);font-weight:600}
+.com-mod{border:1px solid var(--rule);padding:12px 14px;margin:0 0 12px}
+.com-mod .com-chi small{font-weight:400;color:var(--ink-3)}
+.com-mod textarea{width:100%;box-sizing:border-box;min-height:54px;border:1px solid var(--rule);font:14px/1.5 var(--font-ui);padding:6px 8px;margin-top:8px;background:var(--paper);color:var(--ink)}
+.com-azioni{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.com-azioni button{border:1px solid var(--rule);background:var(--paper);font:600 12.5px var(--font-ui);padding:6px 12px;cursor:pointer;color:var(--ink)}
+.com-azioni .si{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.com-azioni .no{color:var(--danger,#b3261e)}
+.com-stato{font:600 11px var(--font-ui);text-transform:uppercase;letter-spacing:.08em;color:var(--ink-3)}
+@media (max-width:620px){.com-win{padding:30px 18px 22px}}
+</style>
+
+<div class="com-ov" id="comNewsOv" onclick="if(event.target===this)OC_COM.chiudi('comNewsOv')">
+  <div class="com-win" role="dialog" aria-modal="true" aria-labelledby="comNewsTit">
+    <button class="com-x" type="button" aria-label="Chiudi" onclick="OC_COM.chiudi('comNewsOv')">&times;</button>
+    <div class="com-k">Commenti dei lettori</div>
+    <h2 class="com-tit" id="comNewsTit"></h2>
+    <div id="comNewsMount"></div>
+  </div>
+</div>
+<div class="com-ov" id="comModOv" onclick="if(event.target===this)OC_COM.chiudi('comModOv')">
+  <div class="com-win" role="dialog" aria-modal="true" aria-labelledby="comModTit">
+    <button class="com-x" type="button" aria-label="Chiudi" onclick="OC_COM.chiudi('comModOv')">&times;</button>
+    <div class="com-k">Moderazione</div>
+    <h2 class="com-tit" id="comModTit">Commenti da moderare</h2>
+    <div id="comModMount"></div>
+  </div>
+</div>
+<button class="com-badge" id="comBadge" type="button" onclick="OC_COM.apriModerazione()"></button>
+
+<script>
+(function () {
+  var ICO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>';
+  var st = { attiva: false, puo: false, mod: false, max: 1500, min: 10, busy: false };
+  function h(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  function tok() { return (window.OC_SESSION && window.OC_SESSION.token) || null; }
+  function gas() { return typeof google !== 'undefined' && google.script && google.script.run; }
+  function el(id) { return document.getElementById(id); }
+  function toast(m, t) { if (typeof showToast === 'function') showToast(m, t || 'info'); }
+  function dataIt(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }); }
+  function nomeSessione() {
+    var s = window.OC_SESSION || {}; if (s.nome) return String(s.nome);
+    var e = String(s.email || ''); if (!e) return '';
+    return e.split('@')[0].split(/[._-]+/).filter(Boolean).map(function (x) { return x.charAt(0).toUpperCase() + x.slice(1); }).join(' ');
+  }
+
+  /** Sezione commenti (elenco + modulo) dentro mount, per tipo/rif. */
+  function disegna(mount, tipo, rif, titolo) {
+    if (!mount) return;
+    mount.innerHTML = '<p class="com-nota">Caricamento dei commenti…</p>';
+    google.script.run.withSuccessHandler(function (r) {
+      if (!r || !r.ok || !r.attiva || r.assente) { mount.innerHTML = ''; return; }
+      var c = r.commenti || [], miei = r.mieiInAttesa || [];
+      var html = '<section class="com-sec"><h3 class="com-h">Commenti<small>' + c.length + '</small></h3>'
+        + '<p class="com-nota">I commenti sono pubblicati dopo la lettura della redazione. L\'indirizzo email non è mai visibile.</p>';
+      html += c.length ? '<ul class="com-list">' + c.map(function (x) {
+        return '<li class="com-item"><span class="com-chi">' + h(x.nome) + '</span><span class="com-quando">' + h(dataIt(x.data)) + '</span>'
+          + '<p class="com-txt">' + h(x.testo) + '</p>'
+          + (x.risposta ? '<div class="com-risp"><b>Risponde la redazione</b><p>' + h(x.risposta) + '</p></div>' : '') + '</li>';
+      }).join('') + '</ul>' : '<p class="com-vuoto">Nessun commento pubblicato. Puoi essere il primo.</p>';
+      miei.forEach(function (m) {
+        html += '<div class="com-attesa">Il tuo commento del ' + h(dataIt(m.data)) + ' è in attesa di moderazione.'
+          + '<button type="button" onclick="OC_COM.ritira(\'' + h(m.id) + '\',this)">Ritira</button></div>';
+      });
+      if (r.puoCommentare) {
+        var fid = 'cf' + Math.random().toString(36).slice(2, 8);
+        html += '<form class="com-form" id="' + fid + '" onsubmit="OC_COM.invia(this);return false" data-tipo="' + h(tipo) + '" data-rif="' + h(r.chiave || rif || '') + '" data-tit="' + h(titolo || '') + '">'
+          + '<label for="' + fid + 'n">Nome visibile</label><input type="text" id="' + fid + 'n" name="nome" maxlength="60" value="' + h(nomeSessione()) + '" required>'
+          + '<label for="' + fid + 't">Il tuo commento</label><textarea id="' + fid + 't" name="testo" maxlength="' + st.max + '" required oninput="OC_COM.conta(this)"></textarea>'
+          + '<div class="com-cont">0 / ' + st.max + '</div>'
+          + '<label class="com-ok"><input type="checkbox" name="ok" required><span>Accetto le regole: commenti pertinenti e rispettosi, niente pubblicità né dati personali di terzi. Il nome e il testo saranno pubblici dopo la moderazione, come indicato nell\'<a href="#" onclick="OC_COM.chiudiTutto();OC.go(\'privacy\');return false">informativa privacy</a>.</span></label>'
+          + '<button class="com-invia" type="submit">Invia il commento</button><div class="com-esito" aria-live="polite"></div></form>';
+      } else {
+        html += '<p class="com-login">Per commentare <a href="#" onclick="OC_COM.chiudiTutto();if(window._gateOspite)window._gateOspite();return false">accedi all\'Osservatorio</a>.</p>';
+      }
+      mount.innerHTML = html + '</section>';
+    }).withFailureHandler(function () { mount.innerHTML = ''; }).commentiElenco(tipo, rif || '', tok(), titolo || '');
+  }
+
+  function aggiornaBadge() {
+    var b = el('comBadge'); if (!b) return;
+    if (!st.mod || !gas()) { b.classList.remove('vis'); return; }
+    google.script.run.withSuccessHandler(function (r) {
+      var n = (r && r.n) || 0;
+      b.textContent = n ? (n + (n === 1 ? ' commento da moderare' : ' commenti da moderare')) : 'Moderazione commenti';
+      b.classList.toggle('zero', !n);
+      b.classList.add('vis');   // v4.60.2: sempre visibile al moderatore
+    }).commentiInAttesa(tok());
+  }
+
+  // L'editoriale si apre in #oc-edito-overlay (HomeViewV5): all'apertura aggiungo i commenti in fondo.
+  function agganciaEditoriale() {
+    var ov = el('oc-edito-overlay'); if (!ov || ov.__comObs || !window.MutationObserver) return;
+    ov.__comObs = new MutationObserver(function () {
+      if (ov.hidden || ov.style.display === 'none' || !st.attiva) return;
+      var body = el('ocEditoBody'); if (!body) return;
+      var m = el('comEditoMount');
+      if (!m) { m = document.createElement('div'); m.id = 'comEditoMount'; body.parentNode.appendChild(m); }
+      var tit = (el('ocEditoTit') || {}).textContent || '';
+      if (m.__aperto === tit && m.innerHTML) return;
+      m.__aperto = tit;
+      disegna(m, 'editoriale', '', tit);
+    });
+    ov.__comObs.observe(ov, { attributes: true, attributeFilter: ['hidden', 'style'] });
+  }
+
+  window.OC_COM = {
+    /** Legge lo stato (interruttore OC_COMMENTI_ATTIVA) e accende body.com-on. */
+    init: function () {
+      if (!gas()) return;
+      google.script.run.withSuccessHandler(function (r) {
+        st.attiva = !!(r && r.attiva); st.puo = !!(r && r.puoCommentare); st.mod = !!(r && r.moderatore);
+        if (r && r.maxCar) st.max = r.maxCar; if (r && r.minCar) st.min = r.minCar;
+        window._comOn = st.attiva;
+        document.body.classList.toggle('com-on', st.attiva);
+        var m = el('comEditoMount'); if (m) { m.innerHTML = ''; m.__aperto = null; }
+        if (st.attiva) { agganciaEditoriale(); OC_COM.segnaNews(document); }
+        aggiornaBadge();
+      }).withFailureHandler(function () { st.attiva = false; window._comOn = false; document.body.classList.remove('com-on'); }).commentiConfig(tok());
+    },
+
+    /** Numero di commenti sulle card news visibili dentro container. */
+    segnaNews: function (container) {
+      if (!gas() || !window._comOn) return;
+      var root = container || document;
+      var btn = root.querySelectorAll ? root.querySelectorAll('.oc-cbtn[data-com-rif]') : [];
+      if (!btn.length) return;
+      var visti = {}, rifs = [];
+      for (var i = 0; i < btn.length && rifs.length < 500; i++) {
+        var rif = btn[i].getAttribute('data-com-rif'); if (!rif || visti[rif]) continue;
+        visti[rif] = true; rifs.push({ rif: rif, titolo: btn[i].getAttribute('data-com-tit') || '' });
+      }
+      var seq = root.__comSeq = (root.__comSeq || 0) + 1;
+      google.script.run.withSuccessHandler(function (r) {
+        if (root.__comSeq !== seq || !r || !r.ok || !r.stato) return;
+        Array.prototype.forEach.call(btn, function (b) {
+          var n = r.stato['item:' + b.getAttribute('data-com-rif')]; var s = b.querySelector('.oc-cn');
+          if (s && n != null) s.textContent = n;
+        });
+      }).commentiConteggi(rifs, tok());
+    },
+
+    /** Apre i commenti di una news (dal pulsante sulla card). */
+    apriNews: function (b) {
+      if (!gas() || !window._comOn || !b) return;
+      var rif = b.getAttribute('data-com-rif'), tit = b.getAttribute('data-com-tit') || '';
+      el('comNewsTit').textContent = tit || 'Notizia';
+      el('comNewsOv').classList.add('aperto');
+      disegna(el('comNewsMount'), 'news', rif, tit);
+    },
+
+    conta: function (ta) {
+      var f = ta.closest('form'), c = f && f.querySelector('.com-cont');
+      if (c) c.textContent = ta.value.length + ' / ' + st.max;
+    },
+
+    invia: function (f) {
+      if (!gas() || st.busy) return;
+      var es = f.querySelector('.com-esito'), btn = f.querySelector('.com-invia');
+      var testo = f.testo.value.trim(), nome = f.nome.value.trim();
+      if (testo.length < st.min) { es.className = 'com-esito err'; es.textContent = 'Il commento è troppo breve.'; return; }
+      if (!f.ok.checked) { es.className = 'com-esito err'; es.textContent = 'Per inviare occorre accettare le regole.'; return; }
+      st.busy = true; btn.disabled = true; es.className = 'com-esito'; es.textContent = 'Invio in corso…';
+      google.script.run.withSuccessHandler(function (r) {
+        st.busy = false; btn.disabled = false;
+        if (r && r.ok) {
+          f.testo.value = ''; f.ok.checked = false; OC_COM.conta(f.testo);
+          es.className = 'com-esito ok'; es.textContent = 'Grazie. Il commento sarà visibile dopo la moderazione.';
+          aggiornaBadge();
+        } else { es.className = 'com-esito err'; es.textContent = (r && r.error) || 'Invio non riuscito.'; }
+      }).withFailureHandler(function () {
+        st.busy = false; btn.disabled = false; es.className = 'com-esito err'; es.textContent = 'Invio non riuscito. Riprova tra poco.';
+      }).commentoInvia(f.getAttribute('data-tipo'), f.getAttribute('data-rif'), testo, nome, true, tok(), f.getAttribute('data-tit'));
+    },
+
+    ritira: function (id, b) {
+      if (!gas()) return; if (b) b.disabled = true;
+      google.script.run.withSuccessHandler(function (r) {
+        if (r && r.ok && r.ritirato) { var box = b && b.closest('.com-attesa'); if (box) box.remove(); toast('Commento ritirato', 'ok'); aggiornaBadge(); }
+        else { if (b) b.disabled = false; toast('Non riuscito', 'err'); }
+      }).withFailureHandler(function () { if (b) b.disabled = false; toast('Non riuscito', 'err'); }).commentoRitira(id, tok());
+    },
+
+    // ---------------------------------------------------------- moderazione ---
+    apriModerazione: function () {
+      if (!gas() || !st.mod) return;
+      el('comModOv').classList.add('aperto');
+      var mount = el('comModMount'); mount.innerHTML = '<p class="com-nota">Caricamento…</p>';
+      google.script.run.withSuccessHandler(function (r) {
+        if (!r || !r.ok) { mount.innerHTML = '<p class="com-esito err">Non disponibile.</p>'; return; }
+        var scheda = function (x, inAttesa) {
+          return '<div class="com-mod" data-id="' + h(x.id) + '">'
+            + '<div class="com-stato">' + h(x.tipo === 'editoriale' ? 'Editoriale' : 'News') + ' · ' + h(x.stato) + '</div>'
+            + '<div class="com-chi">' + h(x.nome) + ' <small>' + h(x.autore) + ' · ' + h(dataIt(x.dataInvio)) + '</small></div>'
+            + '<div class="com-nota" style="margin:2px 0 0">su «' + h(x.titolo) + '»</div>'
+            + '<p class="com-txt">' + h(x.testo) + '</p>'
+            + (x.risposta ? '<div class="com-risp"><b>Risposta</b><p>' + h(x.risposta) + '</p></div>' : '')
+            + (inAttesa
+              ? '<textarea placeholder="Risposta pubblica (facoltativa) oppure motivo del rifiuto (interno)"></textarea>'
+                + '<div class="com-azioni"><button class="si" type="button" onclick="OC_COM.modera(this,\'pubblica\')">Pubblica</button>'
+                + '<button class="no" type="button" onclick="OC_COM.modera(this,\'rifiuta\')">Rifiuta</button></div>'
+              : (x.stato === 'pubblicato'
+                ? '<textarea placeholder="Risposta pubblica (lascia vuoto per toglierla)">' + h(x.risposta) + '</textarea>'
+                  + '<div class="com-azioni"><button type="button" onclick="OC_COM.modera(this,\'rispondi\')">Salva risposta</button>'
+                  + '<button class="no" type="button" onclick="OC_COM.modera(this,\'rimuovi\')">Rimuovi</button></div>'
+                : (x.motivo ? '<div class="com-nota">Motivo: ' + h(x.motivo) + '</div>' : '')))
+            + '</div>';
+        };
+        mount.innerHTML = (r.attesa.length ? r.attesa.map(function (x) { return scheda(x, true); }).join('') : '<p class="com-vuoto">Nessun commento in attesa.</p>')
+          + (r.moderati.length ? '<h3 class="com-h" style="margin-top:22px">Ultimi moderati</h3>' + r.moderati.map(function (x) { return scheda(x, false); }).join('') : '');
+      }).withFailureHandler(function () { mount.innerHTML = '<p class="com-esito err">Non disponibile.</p>'; }).commentiCoda(tok());
+    },
+
+    modera: function (b, azione) {
+      var box = b.closest('.com-mod'), id = box.getAttribute('data-id'), ta = box.querySelector('textarea'), v = ta ? ta.value.trim() : '';
+      var motivo = (azione === 'rifiuta' || azione === 'rimuovi') ? v : '';
+      var risposta = (azione === 'pubblica' || azione === 'rispondi') ? v : null;
+      Array.prototype.forEach.call(box.querySelectorAll('button'), function (x) { x.disabled = true; });
+      google.script.run.withSuccessHandler(function (r) {
+        if (r && r.ok) { toast('Fatto: ' + r.stato, 'ok'); OC_COM.apriModerazione(); aggiornaBadge(); var m = el('comEditoMount'); if (m) m.__aperto = null; }
+        else { toast((r && r.error) || 'Non riuscito', 'err'); Array.prototype.forEach.call(box.querySelectorAll('button'), function (x) { x.disabled = false; }); }
+      }).withFailureHandler(function () { toast('Non riuscito', 'err'); Array.prototype.forEach.call(box.querySelectorAll('button'), function (x) { x.disabled = false; }); })
+        .commentoModera(id, azione, motivo, risposta, tok());
+    },
+
+    chiudi: function (id) { var o = el(id); if (o) o.classList.remove('aperto'); },
+    chiudiTutto: function () {
+      OC_COM.chiudi('comNewsOv'); OC_COM.chiudi('comModOv');
+      if (window.OC && OC.chiudiEditoriale) OC.chiudiEditoriale();
+    },
+    icona: ICO
+  };
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { OC_COM.chiudi('comNewsOv'); OC_COM.chiudi('comModOv'); } });
+  // Anche chi non ha sessione legge i commenti pubblicati: primo avvio dopo il caricamento (dopo il login lo richiama Index.html).
+  window.addEventListener('load', function () { setTimeout(function () { if (!window._comOn) OC_COM.init(); }, 1500); });
+})();
+</script>

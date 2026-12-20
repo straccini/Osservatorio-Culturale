@@ -1,0 +1,147 @@
+<!-- v4.49.0 — Reazioni dei lettori sulle news (livello A). Montato in #page-workspace da Index.html. -->
+<style>
+/* riga unica di azioni sulle card news: reazioni + Letto/Raccolta (+ admin) */
+.oc-actrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+/* barra reazioni (markup generato da _reaBarHtml_ in Index.html) */
+.oc-rea{display:none;align-items:center;gap:8px}
+body.rea-on .oc-rea{display:flex}
+.oc-rb{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rule);background:var(--paper);border-radius:999px;padding:4px 11px 4px 9px;cursor:pointer;font:600 13px var(--font-ui);color:var(--ink-2);line-height:1}
+.oc-rb:hover{border-color:var(--ink-3);color:var(--ink)}
+.oc-rb svg{width:18px;height:18px;display:block;flex-shrink:0}
+.oc-rb .oc-rn{font-variant-numeric:tabular-nums;color:var(--ink-3)}
+.oc-rb.on{border-color:var(--pos,#2e7d55);color:var(--pos,#2e7d55)}
+.oc-rb.on .oc-rn{color:inherit}
+.oc-rb.oc-rb-neg.on{border-color:var(--accent);color:var(--accent)}
+.oc-rb[disabled]{opacity:.5;cursor:default}
+/* sezione "Le mie reazioni" in area personale */
+.rea-sec{font-family:var(--font-ui);color:var(--ink);margin-top:16px}
+.rea-head{display:flex;align-items:baseline;gap:12px;padding:14px 16px;border-bottom:2px solid var(--ink)}
+.rea-h{font:700 20px/1.2 var(--font-serif);margin:0}
+.rea-h small{font:600 12px var(--font-ui);color:var(--ink-3);margin-left:6px}
+.rea-list{list-style:none;margin:0;padding:4px 16px 10px}
+.rea-item{display:grid;grid-template-columns:26px 1fr 32px;gap:10px;align-items:start;padding:11px 0;border-bottom:1px solid var(--rule)}
+.rea-item:last-child{border-bottom:0}
+.rea-ico{width:22px;height:22px;color:var(--ink-3);margin-top:2px}
+.rea-ico.pos{color:var(--pos,#2e7d55)}.rea-ico.neg{color:var(--accent)}
+.rea-ico svg{width:22px;height:22px;display:block}
+.rea-tit{font:700 15px/1.3 var(--font-serif);color:var(--ink);text-decoration:none;display:block}
+.rea-tit:hover{color:var(--accent)}
+.rea-meta{font:12px/1.5 var(--font-ui);color:var(--ink-3);margin-top:3px}
+.rea-del{width:32px;height:32px;border:1px solid var(--rule);background:var(--paper);color:var(--ink-3);cursor:pointer;border-radius:0;font-size:14px;line-height:1}
+.rea-del:hover{color:var(--accent);border-color:var(--accent)}
+.rea-empty{padding:22px 16px;font:14px/1.6 var(--font-ui);color:var(--ink-2)}
+.rea-box{background:var(--paper);border:1px solid var(--rule)}
+@media (max-width:620px){.rea-item{grid-template-columns:26px 1fr}.rea-del{grid-column:2;justify-self:end;width:44px;height:44px}}
+</style>
+<script>
+(function () {
+  // icone pollici (coerenti con la barra sulle card)
+  var ICO = {
+    pos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M7 10v10H4V10z"/><path d="M7 10l4.2-6.6a1.8 1.8 0 0 1 3.3 1v3.8h4.3a1.8 1.8 0 0 1 1.8 2.1l-1.1 5.9A1.9 1.9 0 0 1 17.6 20H7"/></svg>',
+    neg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g transform="rotate(180 12 12)"><path d="M7 10v10H4V10z"/><path d="M7 10l4.2-6.6a1.8 1.8 0 0 1 3.3 1v3.8h4.3a1.8 1.8 0 0 1 1.8 2.1l-1.1 5.9A1.9 1.9 0 0 1 17.6 20H7"/></g></svg>'
+  };
+  var TESTO = { pos: 'Approvo', neg: 'Dissento' };
+  var st = { attiva: false, busy: false };
+  function h(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  function safeUrl(u) { u = String(u || '').trim(); return /^https?:\/\//i.test(u) ? u : ''; }
+  function tok() { return (window.OC_SESSION && window.OC_SESSION.token) || null; }
+  function gas() { return typeof google !== 'undefined' && google.script && google.script.run; }
+  function el(id) { return document.getElementById(id); }
+  function dataIt(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+
+  /** Aggiorna una barra .oc-rea con {pos,neg,mia}. */
+  function applicaBarra(bar, s) {
+    if (!bar || !s) return;
+    var bp = bar.querySelector('.oc-rb[data-rea-val="pos"]'), bn = bar.querySelector('.oc-rb[data-rea-val="neg"]');
+    if (bp) { var np = bp.querySelector('.oc-rn'); if (np) np.textContent = s.pos || 0; bp.classList.toggle('on', s.mia === 'pos'); bp.setAttribute('aria-pressed', s.mia === 'pos' ? 'true' : 'false'); }
+    if (bn) { var nn = bn.querySelector('.oc-rn'); if (nn) nn.textContent = s.neg || 0; bn.classList.toggle('on', s.mia === 'neg'); bn.setAttribute('aria-pressed', s.mia === 'neg' ? 'true' : 'false'); }
+  }
+
+  window.OC_REA = {
+    /** Legge se le reazioni sono attive per l'utente e accende la classe body.rea-on. */
+    init: function (cb) {
+      if (!gas() || !tok()) { st.attiva = false; window._reaOn = false; document.body.classList.remove('rea-on'); if (cb) cb(false); return; }
+      google.script.run.withSuccessHandler(function (r) {
+        st.attiva = !!(r && r.attiva); window._reaOn = st.attiva;
+        document.body.classList.toggle('rea-on', st.attiva);
+        if (st.attiva) OC_REA.segnaNews(document);   // conteggi sulle card già disegnate
+        if (cb) cb(st.attiva);
+      }).withFailureHandler(function () { st.attiva = false; window._reaOn = false; document.body.classList.remove('rea-on'); if (cb) cb(false); }).reazioniConfig(tok());
+    },
+
+    /** Conteggi per le card news visibili dentro container (default: tutta la pagina). */
+    segnaNews: function (container) {
+      if (!gas() || !window._reaOn) return;
+      var root = container || document;
+      var barre = root.querySelectorAll ? root.querySelectorAll('.oc-rea[data-rea-rif]') : [];
+      if (!barre.length) return;
+      var inviati = {}, rifs = [];
+      for (var i = 0; i < barre.length && rifs.length < 500; i++) {
+        var rif = barre[i].getAttribute('data-rea-rif');
+        if (!rif || inviati[rif]) continue;
+        inviati[rif] = true; rifs.push({ rif: rif, titolo: barre[i].getAttribute('data-rea-tit') || '' });
+      }
+      if (!rifs.length) return;
+      var seq = root.__reaSeq = (root.__reaSeq || 0) + 1;
+      google.script.run.withSuccessHandler(function (r) {
+        if (root.__reaSeq !== seq || !r || !r.ok || !r.stato) return;
+        Array.prototype.forEach.call(barre, function (bar) {
+          var rif = bar.getAttribute('data-rea-rif'); var s = r.stato['item:' + rif];
+          if (s) applicaBarra(bar, s);
+        });
+      }).reazioniConteggi(rifs, tok());
+    },
+
+    /** Clic su una reazione: mette / cambia / toglie. */
+    imposta: function (btn, val) {
+      if (!gas() || !window._reaOn || !tok() || st.busy) return;
+      var bar = btn && btn.closest ? btn.closest('.oc-rea') : null; if (!bar) return;
+      var rif = bar.getAttribute('data-rea-rif'), tit = bar.getAttribute('data-rea-tit') || '';
+      if (!rif) return;
+      st.busy = true;
+      var bottoni = bar.querySelectorAll('.oc-rb'); Array.prototype.forEach.call(bottoni, function (b) { b.disabled = true; });
+      google.script.run.withSuccessHandler(function (r) {
+        st.busy = false; Array.prototype.forEach.call(bottoni, function (b) { b.disabled = false; });
+        if (r && r.ok) applicaBarra(bar, { pos: r.pos, neg: r.neg, mia: r.mia });
+        else if (typeof showToast === 'function') showToast('Reazione non riuscita' + (r && r.error ? ': ' + r.error : ''), 'err');
+      }).withFailureHandler(function () {
+        st.busy = false; Array.prototype.forEach.call(bottoni, function (b) { b.disabled = false; });
+        if (typeof showToast === 'function') showToast('Reazione non riuscita', 'err');
+      }).reazioneImposta(rif, val, tok(), tit);
+    },
+
+    /** Sezione "Le mie reazioni" in area personale (#reaMount). */
+    carica: function () {
+      var mount = el('reaMount'); if (!mount) return;
+      if (!gas() || !tok()) { mount.innerHTML = ''; return; }
+      google.script.run.withSuccessHandler(function (r) {
+        if (!r || !r.attiva) { mount.innerHTML = ''; return; }
+        var voci = r.voci || [];
+        var head = '<div class="rea-head"><h2 class="rea-h">Le mie reazioni<small>' + voci.length + '</small></h2></div>';
+        if (!voci.length) { mount.innerHTML = '<section class="rea-sec rea-box">' + head + '<p class="rea-empty">Non hai ancora reagito a nessuna notizia. Usa 👍 o 👎 sulle schede delle news.</p></section>'; return; }
+        var righe = voci.map(function (v) {
+          var u = safeUrl(v.url), tipo = v.reazione === 'neg' ? 'neg' : 'pos';
+          var tit = u ? '<a class="rea-tit" href="' + u + '" target="_blank" rel="noopener">' + h(v.titolo || '(senza titolo)') + '</a>' : '<span class="rea-tit">' + h(v.titolo || '(senza titolo)') + '</span>';
+          var meta = [h(v.fonte || ''), dataIt(v.data)].filter(Boolean).join(' · ');
+          return '<li class="rea-item">'
+            + '<span class="rea-ico ' + tipo + '" title="' + TESTO[tipo] + '" aria-label="' + TESTO[tipo] + '">' + ICO[tipo] + '</span>'
+            + '<div>' + tit + (meta ? '<div class="rea-meta">' + meta + '</div>' : '') + '</div>'
+            + '<button class="rea-del" type="button" title="Togli la reazione" aria-label="Togli la reazione" onclick="OC_REA.rimuovi(\'' + h(v.id) + '\',this)">&#10005;</button>'
+            + '</li>';
+        }).join('');
+        mount.innerHTML = '<section class="rea-sec rea-box">' + head + '<ul class="rea-list">' + righe + '</ul></section>';
+      }).withFailureHandler(function () { mount.innerHTML = ''; }).reazioniElenco(tok());
+    },
+
+    /** Toglie una reazione dall'area personale. */
+    rimuovi: function (id, btn) {
+      if (!gas() || !tok()) return;
+      if (btn) btn.disabled = true;
+      google.script.run.withSuccessHandler(function (r) {
+        if (r && r.ok) { OC_REA.carica(); OC_REA.segnaNews(document); }
+        else { if (btn) btn.disabled = false; if (typeof showToast === 'function') showToast('Non riuscito', 'err'); }
+      }).withFailureHandler(function () { if (btn) btn.disabled = false; if (typeof showToast === 'function') showToast('Non riuscito', 'err'); }).reazioneRimuovi(id, tok());
+    }
+  };
+})();
+</script>

@@ -1,6 +1,6 @@
 // ==================================================================
 // ScannerBandi.gs - Scanner automatico bandi e contenuti culturali
-// Osservatorio Culturale - Duemilamusei / Silvano Straccini
+// Osservatorio Culturale - Sinopia / Silvano Straccini
 // v4.0 - Riscrittura pulita - Aprile 2026
 // ==================================================================
 
@@ -98,12 +98,12 @@ const FONTI_RIVISTE = [
 // Sprint G (2026-05-03): fonti associazioni e reti istituzionali musei/cultura
 const FONTI_ASSOCIAZIONI = [
   { nome:'ICOM Italia - Opportunità',       url:'https://www.icom-italia.org/categoria/avvisi-e-bandi/',      livello:'Associazione', ente_default:'ICOM Italia',         url_ente:'https://www.icom-italia.org', priorita:1 },
-  { nome:'Federculture - Bandi',            url:'https://www.federculture.it/categoria/bandi/',               livello:'Associazione', ente_default:'Federculture',        url_ente:'https://www.federculture.it', priorita:1 },
-  { nome:'Fondazione Symbola - Bandi',      url:'https://symbola.net/approfondimento/bandi-e-opportunita/',   livello:'Fondazione',   ente_default:'Fondazione Symbola',  url_ente:'https://symbola.net', priorita:1 },
-  { nome:'Fondazione Symbola - Notizie',    url:'https://symbola.net/approfondimento/notizie/',               livello:'Fondazione',   ente_default:'Fondazione Symbola',  url_ente:'https://symbola.net', priorita:2 },
+  // v4.61.4 — tolte Federculture «categoria/bandi», Symbola «bandi-e-opportunita» e «notizie»:
+  // pagine inesistenti (404, verificato 08/12/2026). Federculture pubblica il Bollettino Bandi solo
+  // agli associati; Symbola non pubblica bandi. Le loro news arrivano dai feed in FontiFeed.
   { nome:'MAB Italia - Bandi',              url:'https://www.mab-italia.org/attivita/bandi-e-concorsi/',      livello:'Associazione', ente_default:'MAB Italia',          url_ente:'https://www.mab-italia.org', priorita:2 },
   { nome:'AMACI - Opportunità',             url:'https://www.amaci.org/bandi/',                               livello:'Associazione', ente_default:'AMACI',               url_ente:'https://www.amaci.org', priorita:2 },
-  { nome:'Fondazione Fitzcarraldo',         url:'https://www.fitzcarraldo.it/ricerca/bandi/',                 livello:'Fondazione',   ente_default:'Fondazione Fitzcarraldo', url_ente:'https://www.fitzcarraldo.it', priorita:2 },
+  // v4.61.4 — tolta Fondazione Fitzcarraldo «ricerca/bandi/» (404): la Fondazione non ha una pagina bandi.
   { nome:'Fondazione Compagnia di San Paolo',url:'https://www.compagniadisanpaolo.it/it/bandi-e-concorsi/',  livello:'Fondazione',   ente_default:'Compagnia di San Paolo', url_ente:'https://www.compagniadisanpaolo.it', priorita:2 },
   { nome:'NEMO - European Museum Network',  url:'https://www.ne-mo.org/agenda/calls-for-proposals.html',     livello:'EU',           ente_default:'NEMO',                url_ente:'https://www.ne-mo.org', priorita:3 },
   { nome:'MuseumNext - Opportunities',      url:'https://www.museumnext.com/opportunities/',                  livello:'Internazionale', ente_default:'MuseumNext',        url_ente:'https://www.museumnext.com', priorita:3 },
@@ -130,6 +130,18 @@ const FONTI_ARTICOLI_ARTE = [
   { nome:'My Modern Met',        url:'https://mymodernmet.com/feed/',             ambito:'Arte & Design',      priorita:2 },
   { nome:'ArtNews',              url:'https://www.artnews.com/feed/',             ambito:'Arte & Mercato',     priorita:2 },
   { nome:'Artforum',             url:'https://www.artforum.com/feed/',            ambito:'Arte Contemporanea', priorita:3 },
+  // v4.27.57 — Testate europee arte contemporanea
+  { nome:'Contemporary Lynx',   url:'https://contemporarylynx.co.uk/feed',       ambito:'Arte Contemporanea', priorita:2 },
+  { nome:'Spike Art Magazine',   url:'https://www.spikeartmagazine.com/feed',     ambito:'Arte Contemporanea', priorita:2 },
+  // v4.27.58 — Testate internazionali arte e cultura (batch 2)
+  { nome:'Hyperallergic',        url:'https://hyperallergic.com/feed/',           ambito:'Arte & Cultura',     priorita:1 },
+  { nome:'ArtReview',            url:'https://artreview.com/feed/',               ambito:'Arte Contemporanea', priorita:1 },
+  { nome:'e-flux',               url:'https://www.e-flux.com/feed/',              ambito:'Arte Contemporanea', priorita:1 },
+  { nome:'Juliet Art Magazine',  url:'https://www.juliet-artmagazine.com/en/feed/', ambito:'Arte Contemporanea', priorita:1 },
+  { nome:'Aesthetica Magazine',  url:'https://aestheticamagazine.com/feed/',      ambito:'Arte & Cultura',     priorita:2 },
+  { nome:'Studio International', url:'https://www.studiointernational.com/feed/', ambito:'Arte Contemporanea', priorita:2 },
+  { nome:'Sleek Magazine',       url:'https://www.sleek-mag.com/feed/',           ambito:'Arte & Cultura',     priorita:2 },
+  { nome:'Aperture',             url:'https://aperture.org/feed/',                ambito:'Fotografia & Cultura', priorita:2 },
 ];
 
 // ==================================================================
@@ -169,6 +181,9 @@ const FONTI_NEWS_ISTITUZIONALI = [
   { nome:'Apollo Magazine',         url:'https://www.apollo-magazine.com/feed/',                     ambito:'Arte & Mostre',         priorita:2 },
   { nome:'AIB Associazione Bibl.',  url:'https://www.aib.it/feed/',                                  ambito:'Gestione Culturale',    priorita:2 },
   { nome:'Touring Club Italiano',   url:'https://www.touringclub.it/feed/',                          ambito:'Musei & Patrimonio',    priorita:2 },
+  // v4.19.1 — Testate generaliste cultura (gate semantico passaFiltroCulturaMusei_ in scanSources)
+  { nome:'Il Sole 24 Ore — Cultura', url:'https://www.ilsole24ore.com/rss/cultura.xml',              ambito:'Cultura & Societa',     priorita:2 },
+  { nome:'Repubblica — Cultura',     url:'https://www.repubblica.it/rss/cultura/rss2.0.xml',         ambito:'Cultura & Societa',     priorita:2 },
 ];
 
 // ==================================================================
@@ -190,6 +205,12 @@ const FONTI_PODCAST = [
   { nome:'Fondazione Golinelli',          url:'https://podcasts-audio.fondazionegolinelli.it/podcast/fondazionegolinelli.xml', tematica:'Innovazione', priorita:2 },
 ];
 
+// v4.28.39 — Accessor globali per rfMigra (le const sopra sono file-scoped in V8)
+function _rfGetFontiNewsIstituzionali_() { return FONTI_NEWS_ISTITUZIONALI; }
+function _rfGetFontiArticoliArte_()      { return FONTI_ARTICOLI_ARTE; }
+function _rfGetFontiAICultura_()         { return FONTI_AI_CULTURA; }
+function _rfGetFontiPodcast_()           { return FONTI_PODCAST; }
+
 // ==================================================================
 // PROMPT AI v4.0 - estrae url_bando E url_ente
 // ==================================================================
@@ -202,6 +223,7 @@ function buildPromptBandi(testo, nomeFonte, urlFonte) {
 // SCANNER PRINCIPALE BANDI
 // ==================================================================
 
+/** @deprecated v4.31.0 — RAMO MORTO: nessun trigger né chiamante attivo. L'ingresso dei bandi è Ingest.js (ingestAppendRiga). Da spostare in legacy/ alla prima pulizia. */
 function scanBandiAutomatico() {
   var apiKey = PropertiesService.getScriptProperties().getProperty(ANTHROPIC_KEY_PROP);
   if (!apiKey) {
@@ -281,11 +303,20 @@ function scanBandiAutomatico() {
 
 function estraiConClaudeBandi(prompt, apiKey) {
   try {
-    var risposta = UrlFetchApp.fetch(ANTHROPIC_API_URL, {
-      method:'post', muteHttpExceptions:true,
+    var url = ANTHROPIC_API_URL;
+    var opts = {
+      method:'post', muteHttpExceptions:true, deadline:30,
       headers:{'x-api-key':apiKey,'anthropic-version':'2023-06-01','content-type':'application/json'},
       payload:JSON.stringify({ model:'claude-haiku-4-5-20251001', max_tokens:2500, messages:[{role:'user',content:prompt}] }),
-    });
+    };
+    var risposta = UrlFetchApp.fetch(url, opts);
+    var code = risposta.getResponseCode();
+    // Retry once on 429 (rate limit) or 5xx (server error)
+    if (code === 429 || code >= 500) {
+      Utilities.sleep(3000);
+      risposta = UrlFetchApp.fetch(url, opts);
+      code = risposta.getResponseCode();
+    }
     var dati = JSON.parse(risposta.getContentText());
     if (dati.error) { Logger.log('  ! Claude: ' + dati.error.message); return []; }
     if (!dati.content || !dati.content[0]) return [];
@@ -331,7 +362,15 @@ function salvaNewBandi(sheet, bandi, fonte, titoliEsistenti) {
     var urlEnte  = b.url_ente  || fonte.url_ente || '';
     // v5.1: scrivi in formato Bandi_v5 (26 colonne)
     var id = 'SB' + Date.now() + Math.random().toString(36).substring(2, 4);
-    var riga = [
+    // v4.28.73 — riga per nome di colonna (il vecchio array sotto, 26 valori, slittava di una colonna)
+    var riga = _bandoRigaV5_({
+      id: id, titolo: b.titolo, ente: b.ente || fonte.ente_default, livello: b.livello || fonte.livello || 'Nazionale',
+      regione: b.regione || 'Tutte', settore: b.settore || 'Valorizzazione', soggetti: b.soggetti || '',
+      importo: b.importo || '', cofin: b.cofin || '', scadenza: b.scadenza ? new Date(b.scadenza) : '',
+      fonteId: 'ScannerBandi', fonteNome: fonte.nome, urlBando: urlBando, urlEnte: urlEnte, sommario: b.note || '',
+      priorita: b.priorita_regionale ? 'si' : '', status: 'Nuovo', note: '[auto:' + fonte.nome + ']'
+    }, sheet);
+    var _rigaLegacy_NON_USATA = [
       id,                          // 1: ID
       '',                          // 2: Fingerprint
       new Date(),                  // 3: DataRilevamento
@@ -390,44 +429,78 @@ function salvaNewBandi(sheet, bandi, fonte, titoliEsistenti) {
 // ==================================================================
 
 function sendWeeklyAlert() {
-  var bandi = getBandiRadar().filter(function(b) { return b.statoRecord !== 'archiviato'; });
+  // v4.28.56 — RESTYLING: formato chiaro, sezioni ben separate, KPI in testa,
+  // bandi raggruppati per livello (EU/Nazionale/Regionale), link cliccabili.
+  var bandi = (typeof getBandiV5 === 'function') ? getBandiV5(1000) : [];
   var oggi = new Date();
+  var tz = Session.getScriptTimeZone() || 'Europe/Rome';
+  var dataIT = Utilities.formatDate(oggi, tz, 'dd/MM/yyyy');
   var unaSett = new Date(oggi.getTime() - 7*24*60*60*1000);
-  var nuovi = bandi.filter(function(b) { return b.data && new Date(b.data) >= unaSett && b.status === 'Nuovo'; });
+
+  var nuovi = bandi.filter(function(b) { return b.dataRil && new Date(b.dataRil) >= unaSett; });
   var inScadenza = bandi.filter(function(b) {
-    if (!b.scadenza) return false;
-    var dl = Math.ceil((new Date(b.scadenza) - oggi) / 86400000);
-    return dl >= 0 && dl <= GIORNI_ALERT;
-  }).sort(function(a,b) { return new Date(a.scadenza) - new Date(b.scadenza); });
-  var totValore = bandi.reduce(function(s,b) { return s + (b.importo||0); }, 0);
+    return b.giorni !== null && b.giorni >= 0 && b.giorni <= GIORNI_ALERT;
+  }).sort(function(a,b) { return (a.giorni || 999) - (b.giorni || 999); });
+  var conScadenza = bandi.filter(function(b) { return b.giorni !== null && b.giorni >= 0; });
 
-  var msg = ' *RADAR BANDI - Lunedi ' + formatDateIT(oggi) + '*\n_Osservatorio Culturale . Duemilamusei_\n\n';
-  msg += ' *Statistiche*\n Bandi attivi: *' + bandi.length + '*\n Valore totale: *' + (totValore > 0 ? 'EUR' + Math.round(totValore/1000) + 'k' : 'n.d.') + '*\n\n';
+  // ── HEADER ──
+  var msg = '*OSSERVATORIO CULTURALE*\n';
+  msg += 'Report settimanale ' + dataIT + '\n';
+  msg += '━━━━━━━━━━━━━━━━━━━━━━\n\n';
 
+  // ── KPI ──
+  msg += '*QUADRO GENERALE*\n';
+  msg += 'Bandi attivi: *' + bandi.length + '*\n';
+  msg += 'Con scadenza: *' + conScadenza.length + '*\n';
+  msg += 'Nuovi 7gg: *' + nuovi.length + '*\n';
+  msg += 'In scadenza ' + GIORNI_ALERT + 'gg: *' + inScadenza.length + '*\n\n';
+
+  // ── URGENZE ──
   if (inScadenza.length > 0) {
-    msg += ' *IN SCADENZA entro ' + GIORNI_ALERT + ' giorni*\n';
-    inScadenza.forEach(function(b) {
-      var dl = Math.ceil((new Date(b.scadenza) - oggi) / 86400000);
-      msg += '*' + b.titolo.slice(0,55) + '*\n    ' + formatDateIT(new Date(b.scadenza)) + ' - ' + dl + 'gg\n    ' + b.ente + '\n';
-      if (b.importo) msg += '    ' + formatEur(b.importo) + '\n';
+    msg += '*IN SCADENZA*\n';
+    inScadenza.slice(0, 8).forEach(function(b) {
+      var livello = String(b.livello || '').toUpperCase();
+      var flag = livello === 'EU' ? 'EU' : (livello === 'REGIONALE' ? 'REG' : 'NAZ');
+      msg += '*' + b.giorni + 'gg* [' + flag + '] ' + String(b.titolo || '').slice(0, 50) + '\n';
+      msg += '    ' + (b.ente || '—') + '\n';
+      if (b.scadenza) msg += '    Scade: ' + b.scadenza + '\n';
       if (b.link) msg += '    ' + b.link + '\n';
       msg += '\n';
     });
+    if (inScadenza.length > 8) msg += '_...altri ' + (inScadenza.length - 8) + ' in scadenza_\n\n';
   } else {
-    msg += 'OK *Nessuna scadenza nei prossimi ' + GIORNI_ALERT + ' giorni*\n\n';
+    msg += '*Nessuna scadenza nei prossimi ' + GIORNI_ALERT + ' giorni*\n\n';
   }
 
+  // ── NUOVI DELLA SETTIMANA raggruppati per livello ──
   if (nuovi.length > 0) {
-    msg += ' *NUOVI questa settimana (' + nuovi.length + ')*\n';
-    nuovi.slice(0,5).forEach(function(b) {
-      msg += '*' + b.titolo.slice(0,55) + '*\n    ' + b.ente + ' . ' + b.regione + '\n';
-      if (b.importo) msg += '    ' + formatEur(b.importo) + '\n';
-      if (b.scadenza) msg += '    Scad: ' + formatDateIT(new Date(b.scadenza)) + '\n';
-      msg += '\n';
+    msg += '*NUOVI BANDI (' + nuovi.length + ')*\n';
+    var perLiv = { EU: [], NAZ: [], REG: [], ALTRO: [] };
+    nuovi.forEach(function(b) {
+      var liv = String(b.livello || '').toLowerCase();
+      if (liv === 'eu' || /europ|ted|creative europe|horizon/i.test(String(b.ente || '') + ' ' + String(b.settore || ''))) perLiv.EU.push(b);
+      else if (liv === 'regionale' || liv === 'regione') perLiv.REG.push(b);
+      else if (liv === 'nazionale' || liv === 'fondazione' || !liv) perLiv.NAZ.push(b);
+      else perLiv.ALTRO.push(b);
     });
-    if (nuovi.length > 5) msg += '   _...e altri ' + (nuovi.length-5) + ' bandi_\n\n';
+    var labels = { EU: 'Europei', NAZ: 'Nazionali', REG: 'Regionali', ALTRO: 'Altri' };
+    ['EU', 'NAZ', 'REG', 'ALTRO'].forEach(function(k) {
+      if (perLiv[k].length === 0) return;
+      msg += '\n_' + labels[k] + ' (' + perLiv[k].length + ')_\n';
+      perLiv[k].slice(0, 4).forEach(function(b) {
+        msg += '• ' + String(b.titolo || '').slice(0, 50) + '\n';
+        msg += '   ' + (b.ente || '—');
+        if (b.scadenza) msg += ' | Scad: ' + b.scadenza;
+        msg += '\n';
+      });
+      if (perLiv[k].length > 4) msg += '   _...altri ' + (perLiv[k].length - 4) + '_\n';
+    });
+    msg += '\n';
   }
-  msg += '_Osservatorio Culturale . Duemilamusei_';
+
+  // ── FOOTER ──
+  msg += '━━━━━━━━━━━━━━━━━━━━━━\n';
+  msg += '_Sinopia . Osservatorio Culturale_';
   return sendTelegram(msg);
 }
 
@@ -513,28 +586,7 @@ function scanPodcast() {
 // TRIGGER
 // ==================================================================
 
-function setupTriggersUnificati() {
-  ScriptApp.getProjectTriggers().forEach(function(t) { ScriptApp.deleteTrigger(t); });
-
-  // Lunedì 06:00 — scan completo + digest settimanale
-  ScriptApp.newTrigger('lunediMattina').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(6).create();
-
-  // Martedì 07:00 — scan news RSS + scan podcast/video
-  ScriptApp.newTrigger('scanSources').timeBased().onWeekDay(ScriptApp.WeekDay.TUESDAY).atHour(7).create();
-  ScriptApp.newTrigger('scanPodcast').timeBased().onWeekDay(ScriptApp.WeekDay.TUESDAY).atHour(7).nearMinute(30).create();
-
-  // Martedì 08:00 — digest automatico
-  ScriptApp.newTrigger('sendDigestAuto').timeBased().onWeekDay(ScriptApp.WeekDay.TUESDAY).atHour(8).create();
-
-  // Giovedì 07:00 — scan news RSS + scan podcast/video
-  ScriptApp.newTrigger('scanSources').timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(7).create();
-  ScriptApp.newTrigger('scanPodcast').timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(7).nearMinute(30).create();
-
-  // Giovedì 08:00 — digest automatico
-  ScriptApp.newTrigger('sendDigestAuto').timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(8).create();
-
-  Logger.log('OK Trigger v4.1: Lun 06:00 | Mar+Gio 07:00 scanSources | Mar+Gio 07:30 scanPodcast | Mar+Gio 08:00 sendDigestAuto');
-}
+// v4.28.38 — setupTriggersUnificati RIMOSSA (stub deprecato, zero callers)
 
 // ==================================================================
 // SETUP FONTI DEFAULT - eseguire una volta sola
@@ -564,53 +616,7 @@ function addFontiArteDefolt() {
   return added;
 }
 
-function addFontiAIDefolt() {
-  var _sheetId = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
-  var ss; try { ss = SpreadsheetApp.getActiveSpreadsheet() || (_sheetId ? SpreadsheetApp.openById(_sheetId) : null); } catch(e) { ss = _sheetId ? SpreadsheetApp.openById(_sheetId) : null; }
-  if (!ss) { Logger.log('ERR: nessun foglio disponibile'); return 0; }
-  var sh = ss.getSheetByName('SocialFonti');
-  if (!sh) {
-    sh = ss.insertSheet('SocialFonti');
-    sh.getRange(1,1,1,8).setValues([['ID','Nome','URL','Tipo','Categoria','Avatar','Attiva','Note']]);
-    sh.getRange(1,1,1,8).setFontWeight('bold').setBackground('#1a1a1a').setFontColor('#fff');
-    sh.setFrozenRows(1);
-  }
-  var existing = sh.getDataRange().getValues().map(function(r) { return r[2]; });
-  var added = 0;
-  FONTI_AI_CULTURA.forEach(function(f) {
-    if (!existing.includes(f.url)) {
-      sh.appendRow(['ai_' + Date.now(), f.nome, f.url, 'rivista', f.ambito, f.nome.charAt(0), true, '']);
-      added++;
-      Utilities.sleep(50);
-    }
-  });
-  Logger.log('[OK] addFontiAIDefolt: ' + added + ' fonti AI aggiunte');
-  return added;
-}
-
-function addPodcastDefolt() {
-  var _sheetId = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
-  var ss; try { ss = SpreadsheetApp.getActiveSpreadsheet() || (_sheetId ? SpreadsheetApp.openById(_sheetId) : null); } catch(e) { ss = _sheetId ? SpreadsheetApp.openById(_sheetId) : null; }
-  if (!ss) { Logger.log('ERR: nessun foglio disponibile'); return 0; }
-  var sh = ss.getSheetByName('SocialFonti');
-  if (!sh) {
-    sh = ss.insertSheet('SocialFonti');
-    sh.getRange(1,1,1,8).setValues([['ID','Nome','URL','Tipo','Categoria','Avatar','Attiva','Note']]);
-    sh.getRange(1,1,1,8).setFontWeight('bold').setBackground('#1a1a1a').setFontColor('#fff');
-    sh.setFrozenRows(1);
-  }
-  var existing = sh.getDataRange().getValues().map(function(r) { return r[2]; });
-  var added = 0;
-  FONTI_PODCAST.filter(function(f) { return f.priorita <= 2; }).forEach(function(f) {
-    if (!existing.includes(f.url)) {
-      sh.appendRow(['pod_' + Date.now(), f.nome, f.url, 'podcast', f.tematica, f.nome.charAt(0), true, '']);
-      added++;
-      Utilities.sleep(50);
-    }
-  });
-  Logger.log('[OK] addPodcastDefolt: ' + added + ' podcast aggiunti');
-  return added;
-}
+// v4.28.38 — addFontiAIDefolt e addPodcastDefolt RIMOSSE (zero callers, seed one-time)
 
 // ==================================================================
 // UTILITA
@@ -682,355 +688,12 @@ function somiglianzaBandi(a, b) {
 // DIAGNOSTICA
 // ==================================================================
 
-function testScannerBandi() {
-  Logger.log('=== TEST SCANNER BANDI v4.0 ===');
-  var apiKey = PropertiesService.getScriptProperties().getProperty(ANTHROPIC_KEY_PROP);
-  Logger.log('API Key: ' + (apiKey ? 'SI (configurata)' : 'NO'));
-  if (!apiKey) return;
-  var testoProva = 'Avviso Unico Cultura 2026 - Regione Marche. Scadenza 15 maggio 2026. Contributi per musei e reti museali. Importo massimo 100.000 euro.';
-  var bandi = estraiConClaudeBandi(buildPromptBandi(testoProva, 'TEST', 'https://www.regione.marche.it'), apiKey);
-  Logger.log('Bandi estratti: ' + JSON.stringify(bandi));
-  if (bandi.length > 0) Logger.log('OK Scanner funzionante!');
-}
+// v4.28.38 — testScannerBandi RIMOSSA (zero callers, diagnostica manuale obsoleta)
+// v4.28.38 — auditBandiSystem RIMOSSA (zero callers in .js e HTML; ~230 righe)
+//            getFontiDiagnostics (attiva, frontend) la sostituisce per la diagnostica.
 
-// v4.18.38 (audit 2026-05-14) — Rimossa riepilogoFontiBandi():
-//   diagnostica RSS legacy mai chiamata; auditBandiSystem() (subito sotto) la sostituisce
-//   con output più ricco e via google.script.run dal pannello admin.
 
-// ==================================================================
-// AUDIT COMPLETO SISTEMA BANDI (v4.12.3 - 2026-05-04)
-// ==================================================================
-/**
- * Lancia auditBandiSystem() dall'editor GAS o dal pannello admin.
- * Produce un report dettagliato che fotografa lo stato REALE di:
- *  - Foglio RADAR BANDI: numero record, qualita link, distribuzione fonti/ambiti, anzianita
- *  - Fonti scanner: quante online, quante danno HTML utile, quante hanno gia' prodotto bandi
- *  - Indice "salute sistema": stima percentuale link diretti vs link generici di lista
- *
- * Output: { ok, summary, byFonte, problemiLink, fontiSilenti, fontiNonRaggiungibili, raccomandazioni }
- * Da chiamare anche via google.script.run dal pannello admin (presto wrapper UI).
- */
-function auditBandiSystem() {
-  var startTime = new Date().getTime();
-  Logger.log('================================================================');
-  Logger.log('AUDIT BANDI SYSTEM v4.12.3 - inizio');
-  Logger.log('================================================================');
-
-  var report = {
-    ok: true,
-    timestamp: new Date().toISOString(),
-    summary: {},
-    byFonte: {},
-    byAmbito: {},
-    problemiLink: [],
-    fontiSilenti: [],
-    fontiNonRaggiungibili: [],
-    raccomandazioni: []
-  };
-
-  // === FASE 1: Foglio RADAR BANDI ===
-  try {
-    var sheet = getSheetRadar();
-    if (!sheet) {
-      report.ok = false;
-      report.summary.error = 'Foglio RADAR BANDI non trovato';
-      return report;
-    }
-    var lastRow = sheet.getLastRow();
-    var lastCol = sheet.getLastColumn();
-    if (lastRow < 2) {
-      report.summary.totale = 0;
-      report.raccomandazioni.push('Foglio RADAR BANDI vuoto. Lancia scanBandiAutomatico() per popolarlo.');
-      return report;
-    }
-    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-    var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
-    var iLink = headers.indexOf('LINK');     if (iLink < 0) iLink = COL.LINK - 1;
-    var iFonte = headers.indexOf('FONTE');   if (iFonte < 0) iFonte = COL.FONTE - 1;
-    var iScad = headers.indexOf('SCADENZA');  if (iScad < 0) iScad = COL.SCADENZA - 1;
-    var iStato = headers.indexOf('STATO_RECORD'); if (iStato < 0) iStato = COL.STATO_RECORD - 1;
-    var iDataRil = headers.indexOf('DATA_RILEVAMENTO'); if (iDataRil < 0) iDataRil = COL.DATA_RILEVAMENTO - 1;
-    var iAmbito = headers.indexOf('AMBITO'); if (iAmbito < 0) iAmbito = headers.indexOf('AMBITI'); if (iAmbito < 0) iAmbito = headers.indexOf('Ambiti'); if (iAmbito < 0) iAmbito = headers.indexOf('Ambito');
-
-    var stats = {
-      totale: data.length,
-      attivi: 0,
-      archiviati: 0,
-      scaduti: 0,
-      conLink: 0,
-      senzaLink: 0,
-      linkDiretti: 0,        // link che NON sono nelle URL fonti note
-      linkGenerici: 0,       // link che corrispondono a una pagina lista fonte
-      linkRotti404: 0,       // (non testato qui per costo, solo placeholder)
-      conAmbito: 0,
-      senzaAmbito: 0,
-      ultimi7gg: 0,
-      ultimi30gg: 0,
-      vecchi90gg: 0
-    };
-
-    var fontiUrlSet = {};
-    TUTTE_LE_FONTI_BANDI.forEach(function(f) { fontiUrlSet[f.url.toLowerCase().replace(/\/$/, '')] = f.nome; });
-    var byFonte = {};
-    var byAmbito = { '1':0, '2':0, '3':0, '4':0, '5':0, 'null':0 };
-    var oggi = new Date();
-
-    data.forEach(function(row, idx) {
-      var stato = String(row[iStato] || 'attivo');
-      var link  = String(row[iLink] || '').trim();
-      var fonte = String(row[iFonte] || '(senza fonte)');
-      var scad  = row[iScad];
-      var dataRil = row[iDataRil];
-      var ambito = parseInt(row[iAmbito]) || null;
-
-      if (stato === 'attivo' || !stato) stats.attivi++;
-      else if (stato === 'archiviato') stats.archiviati++;
-
-      if (scad instanceof Date && scad < oggi) stats.scaduti++;
-
-      if (link) {
-        stats.conLink++;
-        var linkClean = link.toLowerCase().replace(/\/$/, '').replace(/\?.*/, '');
-        var isLista = false;
-        for (var k in fontiUrlSet) {
-          if (linkClean === k || linkClean === k.replace(/\/$/, '')) { isLista = true; break; }
-        }
-        if (isLista) {
-          stats.linkGenerici++;
-          if (report.problemiLink.length < 30) {
-            report.problemiLink.push({ riga: idx+2, titolo: String(row[1]||'').slice(0,80), link: link, fonte: fonte });
-          }
-        } else {
-          stats.linkDiretti++;
-        }
-      } else {
-        stats.senzaLink++;
-      }
-
-      if (ambito && ambito >= 1 && ambito <= 5) {
-        stats.conAmbito++;
-        byAmbito[String(ambito)]++;
-      } else {
-        stats.senzaAmbito++;
-        byAmbito['null']++;
-      }
-
-      byFonte[fonte] = (byFonte[fonte] || 0) + 1;
-
-      if (dataRil instanceof Date) {
-        var giorni = Math.floor((oggi - dataRil) / 86400000);
-        if (giorni <= 7) stats.ultimi7gg++;
-        if (giorni <= 30) stats.ultimi30gg++;
-        if (giorni > 90) stats.vecchi90gg++;
-      }
-    });
-
-    report.summary = stats;
-    report.byFonte = byFonte;
-    report.byAmbito = byAmbito;
-
-    // Calcolo % salute link
-    var pctLinkDiretti = stats.conLink > 0 ? Math.round(stats.linkDiretti / stats.conLink * 100) : 0;
-    report.summary.percLinkDiretti = pctLinkDiretti;
-    report.summary.percSenzaLink = stats.totale > 0 ? Math.round(stats.senzaLink / stats.totale * 100) : 0;
-    report.summary.percSenzaAmbito = stats.totale > 0 ? Math.round(stats.senzaAmbito / stats.totale * 100) : 0;
-
-    Logger.log('--- FOGLIO RADAR BANDI ---');
-    Logger.log('Totale record: ' + stats.totale + ' (attivi=' + stats.attivi + ', archiviati=' + stats.archiviati + ')');
-    Logger.log('Con link: ' + stats.conLink + ' / Senza link: ' + stats.senzaLink + ' (=' + report.summary.percSenzaLink + '% vuoti)');
-    Logger.log('Link diretti (non lista): ' + stats.linkDiretti + ' / Link generici (lista fonte): ' + stats.linkGenerici + ' (' + pctLinkDiretti + '% diretti)');
-    Logger.log('Con ambito: ' + stats.conAmbito + ' / Senza ambito: ' + stats.senzaAmbito + ' (=' + report.summary.percSenzaAmbito + '%)');
-    Logger.log('Scaduti: ' + stats.scaduti + ' / Recenti 30gg: ' + stats.ultimi30gg + ' / Vecchi 90gg+: ' + stats.vecchi90gg);
-    Logger.log('Distribuzione ambiti: ' + JSON.stringify(byAmbito));
-    Logger.log('Top 10 fonti per numero bandi:');
-    Object.keys(byFonte).sort(function(a,b){return byFonte[b]-byFonte[a];}).slice(0,10).forEach(function(f){
-      Logger.log('  ' + f + ': ' + byFonte[f]);
-    });
-
-  } catch(e) {
-    Logger.log('ERR fase 1: ' + e.message);
-    report.ok = false;
-    report.summary.error1 = e.message;
-  }
-
-  // === FASE 2: Quali fonti del codice non hanno mai prodotto bandi ===
-  try {
-    var fontiProduttive = Object.keys(report.byFonte || {});
-    TUTTE_LE_FONTI_BANDI.forEach(function(f) {
-      if (fontiProduttive.indexOf(f.nome) === -1) {
-        report.fontiSilenti.push({ nome: f.nome, livello: f.livello, priorita: f.priorita, url: f.url });
-      }
-    });
-    Logger.log('--- FONTI SILENTI (mai prodotto bandi) ---');
-    Logger.log('Numero: ' + report.fontiSilenti.length + ' / ' + TUTTE_LE_FONTI_BANDI.length);
-    report.fontiSilenti.slice(0, 15).forEach(function(f) { Logger.log('  ' + f.nome + ' (priorita ' + f.priorita + ') - ' + f.url); });
-  } catch(e) {
-    Logger.log('ERR fase 2: ' + e.message);
-  }
-
-  // === FASE 3: Test reachability fonti priorita 1 (max 8 per non saturare timeouts) ===
-  try {
-    var fontiP1 = TUTTE_LE_FONTI_BANDI.filter(function(f){ return f.priorita === 1; }).slice(0, 8);
-    Logger.log('--- TEST REACHABILITY FONTI PRIORITA 1 (' + fontiP1.length + ') ---');
-    fontiP1.forEach(function(f) {
-      try {
-        var r = UrlFetchApp.fetch(f.url, { muteHttpExceptions:true, followRedirects:true, deadline:5,
-          headers:{'User-Agent':'Mozilla/5.0 (compatible; OsservatorioAudit/1.0)'} });
-        var code = r.getResponseCode();
-        var size = r.getContentText().length;
-        var hasLinks = (r.getContentText().match(/<a\b[^>]*href\s*=/gi) || []).length;
-        Logger.log('  ' + f.nome + ' -> HTTP ' + code + ', ' + size + ' bytes, ' + hasLinks + ' link href');
-        if (code !== 200 || size < 1000) {
-          report.fontiNonRaggiungibili.push({ nome: f.nome, url: f.url, code: code, size: size });
-        }
-      } catch(e) {
-        Logger.log('  ' + f.nome + ' -> ERR ' + e.message);
-        report.fontiNonRaggiungibili.push({ nome: f.nome, url: f.url, error: e.message });
-      }
-      Utilities.sleep(800);
-    });
-  } catch(e) {
-    Logger.log('ERR fase 3: ' + e.message);
-  }
-
-  // === FASE 4: Raccomandazioni automatiche ===
-  if (report.summary.percSenzaLink > 5) {
-    report.raccomandazioni.push('CRITICO: ' + report.summary.percSenzaLink + '% bandi senza link. Verifica salvaNewBandi e il fallback url_bando.');
-  }
-  if (report.summary.percLinkDiretti < 40) {
-    report.raccomandazioni.push('GRAVE: solo ' + report.summary.percLinkDiretti + '% dei link sono diretti al bando. La maggioranza punta alla pagina lista. Fix pulisciHtmlBandi v4.12.3 risolve. Lancia retroactiveFixOldBandiLinks() (TODO) o re-scan completo.');
-  }
-  if (report.summary.percSenzaAmbito > 20) {
-    report.raccomandazioni.push('Ambiti mancanti su ' + report.summary.percSenzaAmbito + '% bandi. Lancia migraBandiAmbito() per ricalcolare via tagger.');
-  }
-  if (report.fontiSilenti.length > 10) {
-    report.raccomandazioni.push(report.fontiSilenti.length + ' fonti silenti su ' + TUTTE_LE_FONTI_BANDI.length + '. Probabilmente JS-rendered o url cambiato. Considerare RSS dove disponibili.');
-  }
-  if (report.fontiNonRaggiungibili.length > 0) {
-    report.raccomandazioni.push(report.fontiNonRaggiungibili.length + ' fonti P1 non raggiungibili nel test. Vedi report.fontiNonRaggiungibili per dettaglio.');
-  }
-
-  Logger.log('--- RACCOMANDAZIONI ---');
-  report.raccomandazioni.forEach(function(r){ Logger.log('  - ' + r); });
-  var elapsed = Math.round((new Date().getTime() - startTime) / 1000);
-  Logger.log('================================================================');
-  Logger.log('AUDIT BANDI completato in ' + elapsed + ' secondi');
-  Logger.log('================================================================');
-
-  return report;
-}
-
-// ==================================================================
-// RESET BANDI PER NUOVO SCAN - OPZIONE A (v4.13.1 - 2026-05-04)
-// ==================================================================
-/**
- * STRATEGIA OPZIONE A:
- * 1. Marca come 'archiviato' tutti i bandi ATTIVI che hanno link GENERICO
- *    (= URL della pagina lista fonte, non link diretto al bando)
- * 2. Mantiene per storico tutti i bandi gia' archiviati e quelli con link diretti validi
- * 3. Rilancia scanBandiAutomatico() che ora usa pulisciHtmlBandi v4.13.1 - estrae link diretti
- * 4. Lancia migraBandiAmbito() per ricalcolare gli ambiti sui nuovi bandi
- *
- * Reversibile: nessun record viene cancellato, solo archiviato.
- * Idempotente: lanciabile piu' volte senza danni.
- *
- * Uso: dall'editor GAS, seleziona resetBandiPerNuovoScanV13() → Esegui.
- * Tempo stimato: 5-10 minuti (scan + ambiti).
- *
- * @param {boolean} [skipScan=false] - se true, archivia ma non rilancia lo scan
- * @param {boolean} [skipAmbiti=false] - se true, archivia + scan ma non ricalcola ambiti
- */
-function resetBandiPerNuovoScanV13(skipScan, skipAmbiti) {
-  var startTime = new Date().getTime();
-  Logger.log('================================================================');
-  Logger.log('RESET BANDI PER NUOVO SCAN v4.13.1 - OPZIONE A');
-  Logger.log('================================================================');
-  var report = { ok:true, archiviati:0, scanResult:null, ambitiResult:null, errors:[] };
-
-  // === FASE 1: archivia bandi attivi con link generico ===
-  try {
-    var sheet = getSheetRadar();
-    if (!sheet) { report.ok = false; report.errors.push('Foglio RADAR non trovato'); return report; }
-    var lastRow = sheet.getLastRow();
-    var lastCol = sheet.getLastColumn();
-    if (lastRow < 2) { Logger.log('Foglio vuoto, skip archiviazione'); }
-    else {
-      var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
-      var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
-      var iLink = headers.indexOf('LINK');     if (iLink < 0) iLink = COL.LINK - 1;
-      var iStato = headers.indexOf('STATO_RECORD'); if (iStato < 0) iStato = COL.STATO_RECORD - 1;
-
-      var fontiUrlSet = {};
-      TUTTE_LE_FONTI_BANDI.forEach(function(f) { fontiUrlSet[f.url.toLowerCase().replace(/\/$/, '')] = true; });
-
-      var righeDaArchiviare = [];
-      data.forEach(function(row, idx) {
-        var stato = String(row[iStato] || 'attivo');
-        var link  = String(row[iLink] || '').trim();
-        if (stato !== 'attivo') return;
-        if (!link) return;  // bandi senza link li lascio attivi (problema diverso)
-        var linkClean = link.toLowerCase().replace(/\/$/, '').replace(/\?.*/, '');
-        if (fontiUrlSet[linkClean]) {
-          righeDaArchiviare.push(idx + 2); // +2 perche' partiamo da row 2
-        }
-      });
-
-      Logger.log('FASE 1: trovati ' + righeDaArchiviare.length + ' bandi con link generico (= URL fonte) - ARCHIVIO');
-      righeDaArchiviare.forEach(function(rowNum) {
-        sheet.getRange(rowNum, iStato + 1).setValue('archiviato');
-        report.archiviati++;
-      });
-      Logger.log('FASE 1 OK: archiviati ' + report.archiviati + ' bandi');
-    }
-  } catch(e) {
-    Logger.log('ERR fase 1 archiviazione: ' + e.message);
-    report.errors.push('Archiviazione: ' + e.message);
-  }
-
-  // === FASE 2: nuovo scan con pulisciHtmlBandi v4.13.1 ===
-  if (!skipScan) {
-    try {
-      Logger.log('FASE 2: lancio scanBandiAutomatico() con fix v4.13.1...');
-      report.scanResult = scanBandiAutomatico();
-      Logger.log('FASE 2 OK: ' + (report.scanResult.totalNuovi || 0) + ' nuovi bandi importati');
-    } catch(e) {
-      Logger.log('ERR fase 2 scan: ' + e.message);
-      report.errors.push('Scan: ' + e.message);
-    }
-  } else {
-    Logger.log('FASE 2 SKIP (skipScan=true)');
-  }
-
-  // === FASE 3: ricalcola ambiti via tagger ===
-  if (!skipAmbiti) {
-    try {
-      Logger.log('FASE 3: lancio migraBandiAmbito() per ricalcolare ambiti...');
-      if (typeof migraBandiAmbito === 'function') {
-        report.ambitiResult = migraBandiAmbito();
-        Logger.log('FASE 3 OK: ' + JSON.stringify(report.ambitiResult));
-      } else {
-        Logger.log('FASE 3 SKIP: migraBandiAmbito non disponibile');
-      }
-    } catch(e) {
-      Logger.log('ERR fase 3 ambiti: ' + e.message);
-      report.errors.push('Ambiti: ' + e.message);
-    }
-  } else {
-    Logger.log('FASE 3 SKIP (skipAmbiti=true)');
-  }
-
-  var elapsed = Math.round((new Date().getTime() - startTime) / 1000);
-  Logger.log('================================================================');
-  Logger.log('RESET COMPLETATO in ' + elapsed + ' secondi');
-  Logger.log('Archiviati: ' + report.archiviati + ' | Nuovi importati: ' + (report.scanResult ? report.scanResult.totalNuovi : 'N/A'));
-  Logger.log('Errori: ' + report.errors.length);
-  Logger.log('================================================================');
-  Logger.log('PROSSIMO STEP: lancia auditBandiSystem() per misurare il miglioramento');
-  Logger.log('Atteso: % link diretti deve salire da ~12% a 60-80%');
-  Logger.log('================================================================');
-
-  return report;
-}
+// v4.28.38 — resetBandiPerNuovoScanV13 RIMOSSA (zero callers, ~100 righe)
 
 // ==================================================================
 // DIAGNOSTICA FONTI — Sprint 1 (2026-05-26)

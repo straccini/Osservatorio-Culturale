@@ -1,7 +1,7 @@
 # Osservatorio Culturale — Codebase Map
 
 **Stack**: Google Apps Script (GAS) + HTML/JS frontend + Google Sheets backend
-**Versione corrente**: v4.18.x · deployment @291 del 15/05/2026
+**Versione corrente**: v4.65.3 (Constants.js, 17/12/2026) · codice = `clasp pull` del 20/12/2026 (branch gas-sync-2026-12-20). ⚠ Da confermare: numero di deploy attivo e confronto con la cartella locale del PC (vedi docs/ALLINEAMENTO-2026-12-20.md). Le sezioni «Sprint» più sotto descrivono la storia fino a v4.18 e non l'elenco completo dei file attuali.
 **URL produzione DEFINITIVO** (accesso "Chiunque"): `https://script.google.com/macros/s/AKfycbyUpp_zM0I4vg3AKVXQKsvhwiKUHFP4YOURGjh5a05evdeEQpuOQIjakngeWyfIzVqs/exec`
 **URL precedente DEPRECATO** (v4.6.0 e antecedenti): `https://script.google.com/macros/s/AKfycbzpfAFUPEtfHD-zSWmYkhOQ9z_nLyPogWRZhZfCr2Xy6p3Jh8QICSemUHPeEICEIa5O/exec`
 **Script ID**: `1VXXzcHRB6kv34Dvqfp5p0x1zMzRtDhSDzmf-jsMtiD2hK2U0gG6uaTPx`
