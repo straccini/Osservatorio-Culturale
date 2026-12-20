@@ -1,7 +1,7 @@
 # Allineamento repository — 20/12/2026
 
 ## Esito
-`master` (dopo il merge della PR #8) coincide con la **produzione live v4.65.3** (17/12/2026), recuperata con `clasp pull`
+`master` (PR #8 fusa il 20/12/2026, commit 493660b) coincide con la **produzione live v4.65.3** (17/12/2026), recuperata con `clasp pull`
 del 20/12/2026 e depositata nel branch `gas-sync-2026-12-20`. Il repository GitHub è l'unico archivio di riferimento.
 
 ## Due linee di sviluppo erano divergenti
@@ -28,3 +28,7 @@ Eventuali ripristini vanno decisi consapevolmente, uno alla volta.
 
 ## Regola operativa
 Git snapshot → `clasp pull` → modifica → `clasp push` → commit. Mai editare in parallelo nell'editor GAS e in locale.
+
+## Stato PR (20/12/2026)
+- #8 fusa (master = live v4.65.3) · #7 chiusa (fix già in produzione) · #2 chiusa (lavoro di ottobre, resta nel branch `fix/collisioni-namespace`).
+- Configurazione connettori MCP (ex PR #5) portata su master: `.mcp.json`, `docs/MCP_SETUP.md`, sezione in CLAUDE.md. Le chiavi API stanno solo nelle variabili d'ambiente.
