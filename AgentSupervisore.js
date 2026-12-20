@@ -3,7 +3,7 @@
  *  AgentSupervisore.js — Supervisore Autonomo Sinopia (SAS)
  * ============================================================================
  *  v4.18.69 (2026-05-24)
- *  Autore: Claude (Cowork) per Silvano Straccini / Duemilamusei
+ *  Autore: Claude (Cowork) per Silvano Straccini / Sinopia
  *
  *  Agente supervisore che:
  *  1. Orchestra 4 agenti di manutenzione (MA1-MA4)
@@ -54,6 +54,16 @@ var SAS_SOGLIE = {
   BANDI_SCADUTI_WARN: 20,          // warn se >20 bandi scaduti non archiviati
   DEDUP_THRESHOLD: 50              // warn se >50 duplicati trovati
 };
+
+// v4.35 (18/09/2026) — DECISIONE: gli agenti tematici AG1-AG5 sono DISMESSI in
+// via definitiva. Sospesi dal 02/08 (Fase 3), la loro funzione di scouting fonti
+// e contenuti e' stata sostituita dal sistema Scout fonti (miner + ciclo
+// settimanale), che e' operativo. Con questo flag a true il supervisore tratta
+// "0/5 agenti" come stato ATTESO (non un guasto): niente piu' penalita' health
+// score, niente piu' allarme rosso "reinnestarlo o dismetterlo". Per riattivarli
+// un domani: rimettere questo flag a false E impostare OC_AGENTI_ATTIVI='true'.
+var SAS_AGENTI_DISMESSI = true;
+
 
 // ============================================================================
 // SETUP
@@ -146,6 +156,66 @@ function sasRun() {
     Logger.log('[SAS] MA2 ERRORE: ' + e.message);
   }
 
+  // ── MA3: Dedup cross-foglio — rimosso (v4.20): dailyDedupCheck (hard delete) sostituito
+  //    da dedupTuttiIFogli (soft archive, reversibile) gia presente in MA1 (lunedi) ──
+
+  // ── MA4: Auto-archivio record vecchi (v4.19.1) ──
+  try {
+    if (typeof autoArchiveOld === 'function') {
+      var archTot = 0;
+      ['item','bando','podcast','video','libro'].forEach(function(tipo) {
+        try {
+          var n = autoArchiveOld(tipo, tipo === 'bando' ? 30 : 30);
+          archTot += (n && n.archiviati) || 0;
+        } catch(e2) { Logger.log('[SAS] MA4 archivio ' + tipo + ' errore: ' + e2.message); }
+      });
+      report.agenti.MA4 = { ok:true, archiviati:archTot };
+      if (archTot > 0) report.azioni.push('MA4: archiviati ' + archTot + ' record vecchi (>30gg)');
+      Logger.log('[SAS] MA4 auto-archivio completato: ' + archTot + ' archiviati');
+    }
+  } catch(e) {
+    report.errori.push('MA4: ' + e.message);
+    Logger.log('[SAS] MA4 ERRORE: ' + e.message);
+  }
+
+  // ── MA5: Archivia bandi scaduti + cancella archiviati >90gg ──
+  try {
+    if (typeof cleanupBandiV5Scaduti === 'function') {
+      // v4.20 — soglia 0: scaduto = archiviato subito (non piu 30gg)
+      var ma5 = cleanupBandiV5Scaduti(0);
+      report.agenti.MA5 = ma5;
+      if (ma5 && ma5.archiviati > 0) report.azioni.push('MA5: archiviati ' + ma5.archiviati + ' bandi scaduti');
+      Logger.log('[SAS] MA5 archivio bandi scaduti: ' + (ma5 && ma5.archiviati || 0));
+    }
+    // v4.20 — Cancella definitivamente bandi archiviati da >90 giorni
+    // v4.27.74 — purge a 20gg misurata sulla DataArchiviazione. La vecchia
+    // _purgeBandiArchiviatiVecchi_(90) usava la SCADENZA come eta': i 274
+    // archiviati "senza scadenza" del 31/07 non sarebbero mai stati eliminati.
+    if (typeof bcvPurgeArchiviati === 'function') {
+      var purge = bcvPurgeArchiviati({ giorni: BCV_PURGE_GIORNI });
+      if (purge && purge.cancellati > 0) report.azioni.push('MA5: cancellati ' + purge.cancellati + ' bandi archiviati >' + BCV_PURGE_GIORNI + 'gg');
+    } else if (typeof _purgeBandiArchiviatiVecchi_ === 'function') {
+      var purgeOld = _purgeBandiArchiviatiVecchi_(90);
+      if (purgeOld && purgeOld.cancellati > 0) report.azioni.push('MA5: cancellati ' + purgeOld.cancellati + ' bandi (fallback)');
+    }
+  } catch(e) {
+    report.errori.push('MA5: ' + e.message);
+    Logger.log('[SAS] MA5 ERRORE: ' + e.message);
+  }
+
+  // ── MA6: Quality check bandi (v4.19.1 — ex trigger qualityCheckBandiAutoDaily) ──
+  try {
+    if (typeof qualityCheckBandiAutoDaily === 'function') {
+      var qc = qualityCheckBandiAutoDaily();
+      report.agenti.MA6 = qc;
+      report.azioni.push('MA6: quality check bandi eseguito');
+      Logger.log('[SAS] MA6 quality check completato');
+    }
+  } catch(e) {
+    report.errori.push('MA6: ' + e.message);
+    Logger.log('[SAS] MA6 ERRORE: ' + e.message);
+  }
+
   // ── Monitoraggio piattaforma ──
   try {
     report.monitoraggio = _sasMonitoraPiattaforma_();
@@ -212,6 +282,30 @@ function sasRunWeekly() {
   Logger.log('[SAS] ANALISI STRATEGICA SETTIMANALE — ' + new Date().toISOString());
   Logger.log('================================================================');
 
+  // ── Backup settimanale (v4.19.1 — ex trigger backupSpreadsheet) ──
+  try {
+    if (typeof backupSpreadsheet === 'function') {
+      var bk = backupSpreadsheet();
+      report.azioni.push('Backup: ' + (bk.ok ? 'creato' : 'errore: ' + (bk.error||'')));
+      Logger.log('[SAS] Backup settimanale: ' + (bk.ok ? bk.url : bk.error));
+    }
+  } catch(e) {
+    report.errori.push('Backup: ' + e.message);
+    Logger.log('[SAS] Backup ERRORE: ' + e.message);
+  }
+
+  // ── Social draft (v4.19.1 — ex trigger generateNextSocialDraft) ──
+  try {
+    if (typeof generateNextSocialDraft === 'function') {
+      generateNextSocialDraft();
+      report.azioni.push('Social draft: generato (se non in cooldown)');
+      Logger.log('[SAS] Social draft completato');
+    }
+  } catch(e) {
+    report.errori.push('Social: ' + e.message);
+    Logger.log('[SAS] Social draft ERRORE: ' + e.message);
+  }
+
   // ── MA3: Audit & Alert ──
   try {
     var ma3 = maAuditAlert();
@@ -251,6 +345,12 @@ function sasRunWeekly() {
     report.errori.push('Trend: ' + e.message);
   }
 
+  // ── Digest Queue: RIMOSSO v4.24 ──
+  // generateDigestQueueAll è già chiamato da cronGenerateDigestWeekly (DOM 18:00).
+  // Chiamarlo anche qui (LUN 05:30) creava bozze duplicate e spreco risorse.
+  // Se serve rigenerare le bozze, usare il pannello admin o cronGenerateDigestWeekly.
+  Logger.log('[SAS] DigestQueue: skip (gestito da cronGenerateDigestWeekly domenica)');
+
   // ── Strategia e raccomandazioni ──
   try {
     report.strategia = _sasElaboraStrategia_(report.kpi, report.trend);
@@ -284,7 +384,7 @@ function maIgieneDati() {
   try {
     if (typeof autoArchiveOld === 'function') {
       var r1 = autoArchiveOld('item', 90);
-      result.archiviate += (r1 && r1.archived) || 0;
+      result.archiviate += (r1 && r1.archiviati) || 0;
       result.dettagli.push({ azione: 'archive_news_90gg', risultato: r1 });
     }
   } catch(e) { result.dettagli.push({ azione: 'archive_news', errore: e.message }); }
@@ -293,7 +393,7 @@ function maIgieneDati() {
   try {
     if (typeof autoArchiveOld === 'function') {
       var r2 = autoArchiveOld('bando', 30);
-      result.archiviate += (r2 && r2.archived) || 0;
+      result.archiviate += (r2 && r2.archiviati) || 0;
       result.dettagli.push({ azione: 'archive_bandi_scaduti', risultato: r2 });
     }
   } catch(e) { result.dettagli.push({ azione: 'archive_bandi', errore: e.message }); }
@@ -302,7 +402,7 @@ function maIgieneDati() {
   try {
     if (typeof autoArchiveOld === 'function') {
       var r3 = autoArchiveOld('podcast', 180);
-      result.archiviate += (r3 && r3.archived) || 0;
+      result.archiviate += (r3 && r3.archiviati) || 0;
     }
   } catch(e) { result.dettagli.push({ azione: 'archive_podcast', errore: e.message }); }
 
@@ -357,13 +457,7 @@ function maQualityCheck() {
     }
   } catch(e) { result.dettagli.push({ azione: 'attiva_fonti', errore: e.message }); }
 
-  // 3. Quality check bandi (se disponibile)
-  try {
-    if (typeof qualityCheckBandiAutoDaily === 'function') {
-      var r3 = qualityCheckBandiAutoDaily();
-      result.qualityFix = (r3 && r3.fixed) || 0;
-    }
-  } catch(e) { result.dettagli.push({ azione: 'qc_bandi', errore: e.message }); }
+  // 3. Quality check bandi — rimosso da MA2 (v4.20): eseguito in MA6 nel flusso sasRun principale
 
   return result;
 }
@@ -403,7 +497,7 @@ function maAuditAlert() {
   try {
     var triggers = ScriptApp.getProjectTriggers();
     var triggerNames = triggers.map(function(t) { return t.getHandlerFunction(); });
-    var expected = ['sasRun', 'sasRunWeekly', 'scanSources', 'scanFontiTutte', 'sendAgentEmails'];
+    var expected = ['sasRun', 'sasRunWeekly', 'scanSources', 'scanSourcesBisettimanale', 'sendAgentEmails'];
     var missing = expected.filter(function(e) { return triggerNames.indexOf(e) < 0; });
     if (missing.length > 0) {
       result.problemiTrovati += missing.length;
@@ -440,11 +534,17 @@ function maScopertaFonti() {
     }
   } catch(e) { result.dettagli.push({ azione: 'seas_reclassify', errore: e.message }); }
 
-  // 3. Auto-approva score >= 80
+  // 3. v4.38 — AUTO-APPROVAZIONE col GATE ALTA CONFIDENZA (super-agente fonti):
+  // non più solo score>=80, ma score alto E tier A/B E ambito pertinente; il resto
+  // resta in coda di revisione. (esplora:false: scoperta+riclassifica già fatte sopra.)
   try {
-    if (typeof seasApproveBatch === 'function') {
-      var r3 = seasApproveBatch(80);
-      result.approvate = (r3 && r3.approvate) || 0;
+    if (typeof superAgenteFonti === 'function') {
+      var r3 = superAgenteFonti({ esplora: false });
+      result.approvate = (r3 && r3.autoApprovate) || 0;
+      result.inRevisione = (r3 && r3.inRevisione) || 0;
+    } else if (typeof seasApproveBatch === 'function') {
+      var r3b = seasApproveBatch(80);
+      result.approvate = (r3b && r3b.approvate) || 0;
     }
   } catch(e) { result.dettagli.push({ azione: 'seas_approve', errore: e.message }); }
 
@@ -598,6 +698,13 @@ function _sasCalcolaHealthScore_(mon) {
   else if (mon.bandiNuovi7gg + mon.newsNuove7gg < SAS_SOGLIE.CONTENUTI_SETTIMANA_MIN) score -= 10;
   // Bonus agenti attivi
   if (mon.agentiAttivi >= 5) score = Math.min(100, score + 5);
+  // QA 24/08/2026 — un sistema agenti completamente FERMO prima costava solo
+  // il bonus mancato: il report diceva 95/100 con 0/5 attivi da settimane, e
+  // nessuno se n'e' accorto. Un sottosistema spento e' un guasto, non un
+  // dettaglio: -10.
+  // v4.35 — ma se gli agenti sono DISMESSI (scelta, non guasto), 0/5 e' lo stato
+  // atteso: nessuna penalita'.
+  if (mon.agentiAttivi === 0 && !SAS_AGENTI_DISMESSI) score -= 10;
   return Math.max(0, Math.min(100, score));
 }
 
@@ -730,11 +837,22 @@ function _sasElaboraStrategia_(kpi, trend) {
   }
 
   // Agenti
-  if (kpi.agentiAttivi < 5) {
+  if (SAS_AGENTI_DISMESSI) {
+    // v4.35 — agenti dismessi: stato deciso, non un problema. Nessuna
+    // raccomandazione (lo scouting fonti e' coperto dal sistema Scout).
+  } else if (kpi.agentiAttivi === 0) {
+    // QA 24/08/2026 — 0/5 non e' "solo": e' il sistema fermo. Con priorita'
+    // bassa (pallino verde) questo stato e' passato inosservato per settimane.
     strategia.push({
       area: 'agenti',
-      priorita: 'bassa',
-      raccomandazione: 'Solo ' + kpi.agentiAttivi + '/5 agenti attivi. Verificare fonti mancanti per agenti inattivi.'
+      priorita: 'alta',
+      raccomandazione: 'Sistema agenti FERMO (0/5): nessuna fonte assegnata in FontiAgenti o trigger scanAgente assenti dal CronDispatcher. Decidere se reinnestarlo o dismetterlo.'
+    });
+  } else if (kpi.agentiAttivi < 5) {
+    strategia.push({
+      area: 'agenti',
+      priorita: 'media',
+      raccomandazione: kpi.agentiAttivi + '/5 agenti attivi. Verificare fonti mancanti per gli agenti inattivi.'
     });
   }
 
@@ -779,7 +897,7 @@ function _sasInviaReportSettimanale_(report) {
     msg += '*Bandi nuovi:* ' + (kpi.bandiNuovi7gg || 0) + ' | *News:* ' + (kpi.newsNuove7gg || 0) + '\n';
     msg += '*Fonti attive:* ' + (kpi.fontiAttive || 0) + ' | *Silenti:* ' + (kpi.fontiSilenti || 0) + '\n';
     msg += '*Utenti:* ' + (kpi.sessioniTotali || 0) + ' (+' + (kpi.sessioniNuove7gg || 0) + ' nuovi)\n';
-    msg += '*Agenti:* ' + (kpi.agentiAttivi || 0) + '/5 attivi\n\n';
+    msg += '*Agenti:* ' + (SAS_AGENTI_DISMESSI ? 'dismessi (sostituiti dallo Scout fonti)' : ((kpi.agentiAttivi || 0) + '/5 attivi')) + '\n\n';
 
     if (report.strategia && report.strategia.length > 0) {
       msg += '*Raccomandazioni:*\n';

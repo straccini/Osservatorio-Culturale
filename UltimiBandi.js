@@ -10,63 +10,24 @@
  * ============================================================
  */
 
+// v4.22 PERF — timezone hoisted (evita 1 service call per riga bando)
+var _UB_TZ_ = null;
+function _ubTz_() { if (!_UB_TZ_) { try { _UB_TZ_ = Session.getScriptTimeZone(); } catch(_){} _UB_TZ_ = _UB_TZ_ || 'Europe/Rome'; } return _UB_TZ_; }
+
 // ------------------------------------------------------------
 //  1) Ultimi bandi monitorati (card Home)
 // ------------------------------------------------------------
 function getUltimiBandiMonitorati(limit) {
-  // FASE 4 switchover: se Bandi_v5 è attivo, usa la nuova tabella
-  if (typeof isBandiV5Active === 'function' && isBandiV5Active()) {
-    return (typeof getUltimiBandiV5 === 'function') ? getUltimiBandiV5(limit) : [];
-  }
-  try {
-    var n = Number(limit) || 6;
-    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActive();
-    var sheetName = (typeof SHEET_RADAR === 'string' && SHEET_RADAR) ? SHEET_RADAR : 'RADAR BANDI';
-    var sh = ss.getSheetByName(sheetName);
-    if (!sh) return [];
-    var rows = _radarBandiRows_(sh);
-    rows.sort(function(a,b){
-      var da = a.dataRil instanceof Date ? a.dataRil.getTime() : 0;
-      var db = b.dataRil instanceof Date ? b.dataRil.getTime() : 0;
-      return db - da;
-    });
-    return rows.slice(0, n).map(_mapBando_);
-  } catch (e) { console.error('getUltimiBandiMonitorati:', e); return []; }
+  // v4.27.32: fonte unica Bandi_v5 — rimosso branch legacy RADAR BANDI
+  return (typeof getUltimiBandiV5 === 'function') ? getUltimiBandiV5(limit) : [];
 }
 
 // ------------------------------------------------------------
 //  2) Elenco completo bandi (page-bandi)
 // ------------------------------------------------------------
 function getBandiListV42(limit) {
-  // FASE 4 switchover: se Bandi_v5 è attivo, usa la nuova tabella
-  if (typeof isBandiV5Active === 'function' && isBandiV5Active()) {
-    return (typeof getBandiV5 === 'function') ? getBandiV5(limit) : [];
-  }
-  try {
-    var n = Number(limit) || 500;
-    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActive();
-    var sheetName = (typeof SHEET_RADAR === 'string' && SHEET_RADAR) ? SHEET_RADAR : 'RADAR BANDI';
-    var sh = ss.getSheetByName(sheetName);
-    if (!sh) return [];
-    var rows = _radarBandiRows_(sh);
-    // Ordina: urgenti (≤7gg) prima per scadenza ASC, poi non-urgenti per scadenza ASC,
-    // poi senza scadenza per dataRil DESC
-    rows.sort(function(a,b){
-      var aUrg = a.giorni !== null && a.giorni >= 0 && a.giorni <= 7;
-      var bUrg = b.giorni !== null && b.giorni >= 0 && b.giorni <= 7;
-      if (aUrg && !bUrg) return -1;
-      if (!aUrg && bUrg) return 1;
-      var sa = a.scadenza instanceof Date ? a.scadenza.getTime() : 0;
-      var sb = b.scadenza instanceof Date ? b.scadenza.getTime() : 0;
-      if (sa && sb) return sa - sb;
-      if (sa) return -1;
-      if (sb) return 1;
-      var da = a.dataRil instanceof Date ? a.dataRil.getTime() : 0;
-      var db = b.dataRil instanceof Date ? b.dataRil.getTime() : 0;
-      return db - da;
-    });
-    return rows.slice(0, n).map(_mapBando_);
-  } catch (e) { console.error('getBandiListV42:', e); return []; }
+  // v4.27.32: fonte unica Bandi_v5 — rimosso branch legacy RADAR BANDI
+  return (typeof getBandiV5 === 'function') ? getBandiV5(limit) : [];
 }
 
 // ------------------------------------------------------------
@@ -96,6 +57,7 @@ function getNewsListV42(limit) {
     var iScore = _findCol_(head, ['Score','score','SCORE','ScoreAI']);
     var iSomm  = _findCol_(head, ['Sommario','SommarioAI','Descrizione','Description','Summary','Estratto']);
     var iSalv  = _findCol_(head, ['Salvato','salvato','SALVATO','Saved']);
+    var iReg   = _findCol_(head, ['Regione','regione','REGIONE','Region']);
     var out = [];
     var sette_fa = new Date(Date.now() - 7 * 86400000);
     // v4.18.15 (2026-05-12) D — Dedup news: stessa URL canonicalizzata (fallback titolo+fonte).
@@ -126,7 +88,8 @@ function getNewsListV42(limit) {
         ambito : iAmb>=0   ? row[iAmb]   : '',
         score  : iScore>=0 ? Math.round(Number(row[iScore])||0) : 0,
         sommario: iSomm>=0 ? String(row[iSomm]||'') : '',
-        salvato: salvVal === true || salvVal === 'TRUE' || salvVal === 1 || String(salvVal).toLowerCase() === 'true'
+        salvato: salvVal === true || salvVal === 'TRUE' || salvVal === 1 || String(salvVal).toLowerCase() === 'true',
+        regione: iReg>=0   ? String(row[iReg]||'') : ''
       });
     }
     out.sort(function(a,b){
@@ -147,10 +110,11 @@ function getNewsListV42(limit) {
         score    : x.score,
         sommario : String(x.sommario||''),
         isRecente: isRecente,
-        salvato  : !!x.salvato
+        salvato  : !!x.salvato,
+        regione  : String(x.regione||'')
       };
     });
-  } catch (e) { console.error('getNewsListV42:', e); return []; }
+  } catch (e) { Logger.log('getNewsListV42: ' + (e && e.message || e)); return []; }
 }
 
 // ------------------------------------------------------------
@@ -225,7 +189,7 @@ function getPodcastListV42(limit) {
         salvato  : !!x.salvato
       };
     });
-  } catch (e) { console.error('getPodcastListV42:', e); return []; }
+  } catch (e) { Logger.log('getPodcastListV42: ' + (e && e.message || e)); return []; }
 }
 
 // ------------------------------------------------------------
@@ -311,7 +275,7 @@ function getLibriListV42(limit) {
         salvato    : !!x.salvato
       };
     });
-  } catch(e) { console.error('getLibriListV42:', e); return []; }
+  } catch(e) { Logger.log('getLibriListV42: ' + (e && e.message || e)); return []; }
 }
 
 // ------------------------------------------------------------
@@ -385,7 +349,7 @@ function getVideoListV42(limit) {
         salvato : !!x.salvato
       };
     });
-  } catch (e) { console.error('getVideoListV42:', e); return []; }
+  } catch (e) { Logger.log('getVideoListV42: ' + (e && e.message || e)); return []; }
 }
 
 // ============================================================
@@ -396,15 +360,22 @@ function _radarBandiRows_(sh) {
   var vals = sh.getDataRange().getValues();
   if (vals.length < 2) return [];
   var head = vals[0].map(function(h){ return String(h||'').trim(); });
-  var iData   = head.indexOf('Data_Rilevamento');
-  var iTitolo = head.indexOf('Titolo');
-  var iEnte   = head.indexOf('Ente');
-  var iSett   = head.indexOf('Settore');
+  var iData   = _findCol_(head, ['DataRilevamento','Data_Rilevamento','Data']);
+  var iTitolo = _findCol_(head, ['Titolo','TITOLO']);
+  var iEnte   = _findCol_(head, ['Ente','ENTE']);
+  var iSett   = _findCol_(head, ['Settore','SETTORE','Ambito']);
   var iAmb    = head.indexOf('Ambito');
-  var iScad   = head.indexOf('Scadenza');
-  var iLink   = head.indexOf('Link');
-  var iStato  = head.indexOf('StatoRecord');
+  var iScad   = _findCol_(head, ['Scadenza','SCADENZA']);
+  var iLink   = _findCol_(head, ['UrlBando','URL_BANDO','Link','URL']);
+  var iStato  = _findCol_(head, ['StatoRecord','Stato']);
+  var iSomm   = _findCol_(head, ['SommarioAI','Sommario','Note']);
   var iSalv   = _findCol_(head, ['Salvato','salvato','SALVATO','Saved']);
+  var iRegB   = _findCol_(head, ['Regione','regione','REGIONE','Region']);
+  var iTipoB  = _findCol_(head, ['TipoBando','tipoBando','TIPO_BANDO']);
+  var iSetCul = _findCol_(head, ['SettoreCultura','settoreCultura','SETTORE_CULTURA']);
+  var iCpv    = _findCol_(head, ['CPV','cpv','CpvCode']);
+  var iDescr  = _findCol_(head, ['Descrizione','descrizione','DESCRIZIONE','Description']);
+  var iTipoAp = _findCol_(head, ['TipoAppalto','tipoAppalto','tipo_appalto','TIPO_APPALTO']);
   if (iTitolo < 0) iTitolo = 1;
   var oggi = new Date(); oggi.setHours(0,0,0,0);
   var out = [];
@@ -418,6 +389,9 @@ function _radarBandiRows_(sh) {
     }
     var rawScad = iScad >= 0 ? row[iScad] : '';
     var scadDate = (rawScad instanceof Date) ? rawScad : (rawScad ? new Date(rawScad) : null);
+    // v4.22 — Escludi bandi scaduti E senza scadenza dalla home (solo scadenze future certe)
+    if (!scadDate || isNaN(scadDate.getTime())) continue; // senza scadenza → escluso
+    if (scadDate.getTime() < oggi.getTime()) continue;    // scaduto → escluso
     var giorni = (scadDate && !isNaN(scadDate.getTime()))
       ? Math.round((scadDate.getTime() - oggi.getTime()) / 86400000) : null;
     out.push({
@@ -430,14 +404,22 @@ function _radarBandiRows_(sh) {
       scadenza: rawScad,
       giorni  : giorni,
       link    : iLink  >= 0 ? row[iLink]  : '',
-      salvato : iSalv  >= 0 ? row[iSalv]  : false
+      sommario: iSomm  >= 0 ? String(row[iSomm]||'') : '',
+      salvato : iSalv  >= 0 ? row[iSalv]  : false,
+      regione : iRegB  >= 0 ? String(row[iRegB]||'') : '',
+      tipoBando: iTipoB >= 0 ? String(row[iTipoB]||'') : '',
+      settoreCultura: iSetCul >= 0 ? String(row[iSetCul]||'') : '',
+      cpv: iCpv >= 0 ? String(row[iCpv]||'') : '',
+      cpvDescrizione: iCpv >= 0 ? (typeof getCpvDescrizione === 'function' ? getCpvDescrizione(String(row[iCpv]||'')) : '') : '',
+      descrizione: iDescr >= 0 ? String(row[iDescr]||'') : '',
+      tipoAppalto: iTipoAp >= 0 ? String(row[iTipoAp]||'') : ''
     });
   }
   return out;
 }
 
 function _mapBando_(x) {
-  var tz = Session.getScriptTimeZone() || 'Europe/Rome';
+  var tz = _ubTz_();
   var scadFmt = '';
   if (x.scadenza instanceof Date && !isNaN(x.scadenza.getTime())) {
     scadFmt = Utilities.formatDate(x.scadenza, tz, 'd MMM yyyy');
@@ -460,7 +442,15 @@ function _mapBando_(x) {
     isRecente: isRecente,
     dataRil  : _fmtBreveUB_(x.dataRil),
     link     : String(x.link || ''),
-    salvato : x.salvato === true || x.salvato === 'TRUE' || x.salvato === 1 || String(x.salvato).toLowerCase() === 'true'
+    sommario: String(x.sommario || ''),
+    salvato : x.salvato === true || x.salvato === 'TRUE' || x.salvato === 1 || String(x.salvato).toLowerCase() === 'true',
+    regione : String(x.regione || ''),
+    tipoBando: String(x.tipoBando || ''),
+    settoreCultura: String(x.settoreCultura || ''),
+    cpv: String(x.cpv || ''),
+    cpvDescrizione: String(x.cpvDescrizione || ''),
+    descrizione: String(x.descrizione || ''),
+    tipoAppalto: String(x.tipoAppalto || '')
   };
 }
 
@@ -474,7 +464,7 @@ function _findCol_(head, names) {
 
 function _fmtBreveUB_(v) {
   if (v instanceof Date) {
-    return Utilities.formatDate(v, Session.getScriptTimeZone(), 'dd/MM/yyyy');
+    return Utilities.formatDate(v, _ubTz_(), 'dd/MM/yyyy');
   }
   return v ? String(v) : '';
 }
@@ -528,7 +518,7 @@ function getNormeList(limit) {
       link        : String(r[3]||''),
       ambito      : String(r[4]||'0'),
       descrizione : String(r[5]||''),
-      dataAggiunta: r[6] ? Utilities.formatDate(new Date(r[6]), Session.getScriptTimeZone(), 'yyyy-MM-dd') : '',
+      dataAggiunta: r[6] ? Utilities.formatDate(new Date(r[6]), _ubTz_(), 'yyyy-MM-dd') : '',
       stato       : String(r[7]||'attivo')
     });
   });
@@ -555,6 +545,85 @@ function addNorma(body) {
     'attivo'
   ]);
   return { ok:true, id:id };
+}
+
+/**
+ * Popola il foglio Norme con il dataset completo delle normative beni culturali.
+ * Include: normativa nazionale, decreti SMN, standard ICOM, accessibilita,
+ * documenti MiBAC, contributi ICOM, quaderni ICOM.
+ * Fonte dati: ICOM Italia (icom-italia.org/documenti-smn/) + normativa nazionale.
+ * Controllo doppioni automatico su titolo normalizzato.
+ * @param {Object} opts { dryRun:bool (default false) }
+ */
+function popolaNormativeICOM(opts) {
+  opts = opts || {};
+  var dryRun = !!opts.dryRun;
+  var ss = getMainSS();
+  var sh = ss.getSheetByName(SH_NORME);
+  if (!sh) { setupNormeSheet(); sh = ss.getSheetByName(SH_NORME); }
+  var oggi = new Date();
+
+  // Raccogli titoli esistenti per dedup
+  var esistenti = {};
+  if (sh.getLastRow() >= 2) {
+    var titoli = sh.getRange(2, 2, sh.getLastRow()-1, 1).getValues();
+    titoli.forEach(function(r) {
+      var k = String(r[0]||'').toLowerCase().trim().replace(/\s+/g,' ');
+      if (k) esistenti[k] = true;
+    });
+  }
+
+  var norme = [
+    // === Normativa nazionale ===
+    ['Codice dei beni culturali e del paesaggio','D.Lgs. 22 gennaio 2004, n. 42','https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:decreto.legislativo:2004-01-22;42!vig=','1','Testo unico fondamentale che regola tutela, conservazione e valorizzazione del patrimonio culturale e paesaggistico italiano.'],
+    // === Sistema Museale Nazionale — Decreti ===
+    ['Sistema Museale Nazionale e Livelli Uniformi di Qualita (LUQ)','D.M. 21 febbraio 2018, n. 113','https://www.icom-italia.org/wp-content/uploads/2018/04/ICOMItalia.SMN_.D.M.21FEBBRAIO2018.21febbraio.2018.pdf','5','Istituisce il SMN fissando standard minimi di qualita per musei e luoghi della cultura di appartenenza pubblica.'],
+    ['Decreto istitutivo Commissione SMN','D.M. 1 giugno 2015','https://www.icom-italia.org/wp-content/uploads/2018/06/1513072195304_DM_1_giu_2015_-_istituzione_Commissione_SMN.pdf','5','Decreto che istituisce la Commissione ministeriale di studio per l\'attivazione del Sistema Museale Nazionale.'],
+    ['Organizzazione e funzionamento dei musei statali','D.M. 23 dicembre 2014','http://www.beniculturali.it/mibac/multimedia/MiBAC/documents/feed/pdf/DM%20del%2023%20dicembre%202014-imported-49315.pdf','1','Decreto sulla organizzazione e funzionamento dei musei statali italiani.'],
+    ['Regolamento di organizzazione MiBACT','DPCM 171 del 29 agosto 2014','https://www.icom-italia.org/wp-content/uploads/2018/09/ICOMItalia.DPCM_117_Regolamento-di-organizzazione-MiBACT.29agosto.2004.pdf','5','Regolamento di organizzazione del Ministero dei beni e delle attivita culturali e del turismo.'],
+    ['Commissione per il Sistema Museale Nazionale','D.M. 276 del 18 giugno 2018','https://www.icom-italia.org/wp-content/uploads/2018/07/D.M.-18-GIUGNO-2018-REP.-276-imported-80344.pdf','5','Decreto istitutivo della Commissione per il Sistema Museale Nazionale.'],
+    ['Prime modalita organizzazione e funzionamento SMN','D.M. 542 del 20 giugno 2018','http://musei.beniculturali.it/wp-content/uploads/2018/04/Decreto-20-giugno-2018-Prime-modalita%CC%80-di-organizzazione-e-funzionamento-del-Sistema-museale-nazionale.pdf','5','Prime modalita di organizzazione e funzionamento del Sistema Museale Nazionale.'],
+    ['Nomina costituenti Commissione SMN','D.M. 318 del 9 agosto 2018','https://www.icom-italia.org/wp-content/uploads/2018/09/ICOMItalia.Nomina-Costituenti-CommissioneSMN.9agosto.2018.pdf','5','Nomina dei costituenti della Commissione per il Sistema Museale Nazionale.'],
+    // === Standard ICOM ===
+    ['Codice Etico ICOM per i Musei','ICOM - Edizione 2004','http://www.icom-italia.org/images/documenti/codiceeticoicom.pdf','1','Testo di riferimento internazionale per la deontologia professionale museale: gestione collezioni, etica verso il pubblico.'],
+    ['Carta Nazionale delle Professioni Museali','ICOM Italia, 2005','https://www.icom-italia.org/professioni-museali/','1','Definisce competenze, requisiti e profili professionali per la gestione e il funzionamento dei musei in Italia.'],
+    // === Accessibilita ===
+    ['Linee guida superamento barriere architettoniche nei luoghi di interesse culturale','D.M. 28 marzo 2008','https://www.gazzettaufficiale.it/eli/id/2008/05/16/08A03372/sg','2','Indirizzi tecnico-scientifici per conciliare accessibilita delle persone con disabilita con tutela del patrimonio storico-artistico.'],
+    ['PEBA per i Musei','Circolare DGM n. 26/2018','http://musei.beniculturali.it/wp-content/uploads/2018/06/Circolare-DGM-n.-26-2018-PEBA-nei-musei.pdf','2','Linee guida per programmazione e redazione dei Piani di Eliminazione delle Barriere Architettoniche nei musei.'],
+    ['Convenzione ONU sui diritti delle persone con disabilita','Legge 3 marzo 2009, n. 18','https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2009-03-03;18!vig=','2','Ratifica italiana della Convenzione ONU. Art. 30: diritto delle persone con disabilita a partecipare alla vita culturale.'],
+    ['Legge Stanca - Accessibilita digitale','Legge 9 gennaio 2004, n. 4','https://www.normattiva.it/uri-res/N2Ls?urn:nir:stato:legge:2004-01-09;4!vig=','2','Legge italiana sull\'accessibilita digitale: siti web, app e postazioni multimediali dei luoghi della cultura pubblici.'],
+    // === Documenti e circolari MiBAC ===
+    ['Statuto e governance musei statali afferenti ai Poli museali','Circolare 27 del 27 agosto 2018','https://www.icom-italia.org/wp-content/uploads/2018/09/ICOMItalia.Musei-statali-Statuti-Circolare-27-Direzione-generale-Musei-27agosto.2018.pdf','5','Circolare su statuto e governance dei musei statali afferenti ai Poli museali.'],
+    ['Direttiva sulla Governance dei Poli Museali','Direttiva 27 agosto 2018','https://www.icom-italia.org/wp-content/uploads/2018/09/ICOMItalia.Direttiva-sulla-governance-dei-Poli-Museali.27agosto.2018.pdf','5','Direttiva ministeriale sulla governance dei Poli Museali italiani.'],
+    ['Modello di statuto per musei statali afferenti ai Poli Museali','Modello MiBAC 2018','https://www.icom-italia.org/wp-content/uploads/2018/09/ICOMItalia.Modello_Statuto_musei-statali-afferenti-ai-Poli-museali_MiBAC.27agosto.2018.docx','5','Modello tipo di statuto per musei statali afferenti ai Poli museali.'],
+    // === Contributi ICOM Italia ===
+    ['Contributo ICOM Italia sull\'attuazione del DM 113/2018','ICOM Italia, giugno 2018','https://www.icom-italia.org/wp-content/uploads/2018/07/ICOMItalia.ContributoSMN.Seminario.Reggello.22-23giugno.2018.pdf','5','Contributo di ICOM Italia sulle modalita per l\'attuazione del DM 113/2018 e attivazione del SMN.'],
+    ['Contributo ICOM Italia sul Sistema Museale Nazionale','ICOM Italia, marzo 2017','https://www.icom-italia.org/wp-content/uploads/2018/06/ICOMItalia.SMN_.ContributoICOMItalia.05marzo.2017.pdf','5','Contributo di ICOM Italia al dibattito sul Sistema Museale Nazionale.'],
+    ['Relazione finale Commissione SMN al Ministro','Relazione Commissione, 2017','https://www.icom-italia.org/wp-content/uploads/2018/06/ICOMItalia.SMN_.RelazioneConclusivaCommissione.2017.pdf','5','Relazione conclusiva della Commissione ministeriale di studio per l\'attivazione del SMN.'],
+    // === Quaderni ICOM ===
+    ['Quaderno 1 - Struttura organizzativa dei Musei','ICOM Italia, giugno 2016','https://www.icom-italia.org/wp-content/uploads/2018/06/ICOMItalia.SMN_.Quaderno1.21giugno.2016.pdf','1','Contributi alla definizione della struttura organizzativa dei Musei e dei compiti attribuiti alle aree funzionali.'],
+    ['Quaderno 2 - Professionalita e funzioni essenziali del museo','ICOM Italia, novembre 2017','https://www.icom-italia.org/wp-content/uploads/2018/06/ICOMItalia.SMN_.Quaderno2.novembre.2017.pdf','1','Approfondimento sulle professionalita e le funzioni essenziali per il funzionamento dei musei.']
+  ];
+
+  var nuove = [], duplicati = 0;
+  norme.forEach(function(n, idx) {
+    var key = n[0].toLowerCase().trim().replace(/\s+/g,' ');
+    if (esistenti[key]) { duplicati++; return; }
+    esistenti[key] = true;
+    nuove.push([
+      'NRM' + Date.now() + '' + idx,
+      n[0], n[1], n[2], n[3], n[4],
+      oggi, 'attivo'
+    ]);
+  });
+
+  if (!dryRun && nuove.length > 0) {
+    sh.getRange(sh.getLastRow() + 1, 1, nuove.length, NORME_HEADER.length).setValues(nuove);
+    SpreadsheetApp.flush();
+  }
+
+  Logger.log('popolaNormativeICOM: inserite=' + (dryRun ? 0 : nuove.length) + ' duplicati=' + duplicati + (dryRun ? ' [DRY-RUN]' : ' [SCRITTE]'));
+  return { ok: true, inserite: dryRun ? 0 : nuove.length, duplicati: duplicati, dryRun: dryRun, candidati: nuove.length };
 }
 
 /**

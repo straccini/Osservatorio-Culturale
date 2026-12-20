@@ -3,7 +3,7 @@
  *  Backend_v415.gs — Backend mancanti identificati in Sprint 1
  * ============================================================================
  *  Sprint 1 chiusura (2026-05-09)
- *  Autore: Silvano Straccini / Duemilamusei
+ *  Autore: Silvano Straccini / Sinopia
  *
  *  Scopo: implementare i 6 endpoint backend richiamati dal frontend ma
  *  finora non esistenti. Allineamento naming gia' fatto in Sprint 1
@@ -44,6 +44,9 @@ var BV415_LIBRI_HEAD  = [
 // ============================================================================
 
 function saveLibro(body) {
+  if (typeof _isCurrentUserEditorOrAdmin_ === 'function' && !_isCurrentUserEditorOrAdmin_()) {
+    return { ok: false, error: 'forbidden' };
+  }
   try {
     body = body || {};
     if (!body.titolo || !body.autore) {
@@ -154,6 +157,9 @@ function setupLibriSeed() {
 // ============================================================================
 
 function saveNorma(body) {
+  if (typeof _isCurrentUserEditorOrAdmin_ === 'function' && !_isCurrentUserEditorOrAdmin_()) {
+    return { ok: false, error: 'forbidden' };
+  }
   try {
     body = body || {};
     if (!body.titolo || !body.fonte) {
@@ -197,6 +203,9 @@ function saveNorma(body) {
 // ============================================================================
 
 function invitaUtenteSendEmail(body) {
+  if (typeof _isCurrentUserAdmin_ !== 'function' || !_isCurrentUserAdmin_()) {
+    return { ok: false, error: 'forbidden' };
+  }
   try {
     body = body || {};
     var email = String(body.email || '').trim().toLowerCase();
@@ -225,15 +234,15 @@ function invitaUtenteSendEmail(body) {
     try { webappUrl = ScriptApp.getService().getUrl() || ''; } catch(e) {}
     var inviteUrl = webappUrl + '?invite=' + token;
 
-    var subject = 'Invito Osservatorio Culturale Duemilamusei — accesso admin';
+    var subject = 'Invito Osservatorio Culturale Sinopia — accesso admin';
     var htmlBody =
       '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1A1815;max-width:600px">' +
       '<p>Gentile ' + escapeHtml_(nome) + ',</p>' +
-      '<p>ti invito ad accedere come <strong>' + escapeHtml_(ruolo) + '</strong> all Osservatorio Culturale Duemilamusei, ' +
+      '<p>ti invito ad accedere come <strong>' + escapeHtml_(ruolo) + '</strong> all Osservatorio Culturale Sinopia, ' +
       'la piattaforma che monitora bandi, news e podcast del settore museale italiano e supporta l autovalutazione MuseMu Matrix.</p>' +
       '<p style="margin:24px 0"><a href="' + inviteUrl + '" style="background:#1A1815;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:600">Accetta l invito</a></p>' +
       '<p style="font-size:12px;color:#6E6A62">Link valido 7 giorni. Se non hai richiesto questo invito, puoi ignorare il messaggio.</p>' +
-      '<p>Buon lavoro,<br>Silvano Straccini<br>Duemilamusei</p>' +
+      '<p>Buon lavoro,<br>Silvano Straccini<br>Sinopia</p>' +
       '</div>';
 
     MailApp.sendEmail({ to: email, subject: subject, htmlBody: htmlBody });
@@ -256,15 +265,18 @@ function escapeHtml_(s) {
 // Crea file CSV in Drive e ritorna URL diretto al download.
 // ============================================================================
 
-function exportArchivio() {
+function exportArchivio(token) {
+  if (typeof _isCurrentUserAdmin_ !== 'function' || !_isCurrentUserAdmin_(token)) {
+    return { ok: false, error: 'forbidden' };
+  }
   try {
     var ss = getMainSS();
     var folder = DriveApp.getRootFolder();
     var rows = [['Tipo','ID','Titolo','Data','Stato','URL']];
 
-    // Tipo: bandi (RADAR BANDI)
+    // Tipo: bandi (Bandi_v5 — v4.27.40 unificato)
     try {
-      var shBandi = ss.getSheetByName('RADAR BANDI') || ss.getSheetByName('Bandi_v5');
+      var shBandi = ss.getSheetByName('Bandi_v5');
       if (shBandi) {
         var vals = shBandi.getDataRange().getValues();
         var head = vals[0].map(function(h){ return String(h||'').trim(); });
@@ -287,10 +299,10 @@ function exportArchivio() {
       if (shNews) {
         var n = shNews.getDataRange().getValues();
         var nHead = n[0].map(function(h){ return String(h||'').trim(); });
-        var iN_St = nHead.indexOf('Stato');
+        var iN_St = nHead.indexOf('StatoRecord'); if (iN_St < 0) iN_St = nHead.indexOf('Stato');
         var iN_Tit = nHead.indexOf('Titolo');
-        var iN_Url = nHead.indexOf('URL') >= 0 ? nHead.indexOf('URL') : nHead.indexOf('Link');
-        var iN_Dat = nHead.indexOf('Data');
+        var iN_Url = nHead.indexOf('FonteURL'); if (iN_Url < 0) iN_Url = nHead.indexOf('URL'); if (iN_Url < 0) iN_Url = nHead.indexOf('Link');
+        var iN_Dat = nHead.indexOf('DataPubblicazione'); if (iN_Dat < 0) iN_Dat = nHead.indexOf('Data');
         for (var rr = 1; rr < n.length; rr++) {
           if (iN_St >= 0 && String(n[rr][iN_St]).toLowerCase() === 'archiviato') {
             rows.push(['news', n[rr][0], n[rr][iN_Tit] || '', n[rr][iN_Dat] || '', 'archiviato', n[rr][iN_Url] || '']);
@@ -314,7 +326,7 @@ function exportArchivio() {
     var fname = 'archivio_OC_' + Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyyMMdd_HHmm') + '.csv';
     var blob = Utilities.newBlob(csv, 'text/csv', fname);
     var file = folder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    // v4.20 — Niente sharing pubblico: il file resta privato, accessibile solo all'admin via download URL
     Logger.log('exportArchivio: ' + (rows.length - 1) + ' record esportati in ' + fname);
     return { ok: true, file: fname, url: file.getDownloadUrl(), viewUrl: file.getUrl(), totale: rows.length - 1 };
   } catch(e) {
@@ -332,7 +344,10 @@ function exportArchivio() {
 // AZIONE DISTRUTTIVA — il client deve sempre chiedere conferma multipla.
 // ============================================================================
 
-function emptyTrash(opts) {
+function emptyTrash(opts, token) {
+  if (typeof _isCurrentUserAdmin_ !== 'function' || !_isCurrentUserAdmin_(token || (opts && opts.token))) {
+    return { ok: false, error: 'forbidden' };
+  }
   try {
     opts = opts || {};
     var minAgeDays = (opts.minAgeDays != null) ? Number(opts.minAgeDays) : 30;
@@ -365,9 +380,9 @@ function emptyTrash(opts) {
       } catch(e) { Logger.log('purgeSheet ' + sheetName + ': ' + e.message); return 0; }
     }
 
-    deleted.bandi   = purgeSheet('RADAR BANDI', ['StatoRecord','Stato'], ['DataRilevamento','DATA_RILEVAMENTO'], 'bando');
-    deleted.news    = purgeSheet('Items', ['Stato'], ['Data'], 'news');
-    deleted.podcast = purgeSheet('Podcast', ['Stato'], ['Data','DataAggiunta'], 'podcast');
+    deleted.bandi   = purgeSheet('Bandi_v5', ['StatoRecord','Stato'], ['DataRilevamento','DATA_RILEVAMENTO'], 'bando');
+    deleted.news    = purgeSheet('Items', ['StatoRecord','Stato'], ['DataPubblicazione','Data'], 'news');
+    deleted.podcast = purgeSheet('Podcast', ['StatoRecord','Stato'], ['DataPubblicazione','Data','DataAggiunta'], 'podcast');
     deleted.libri   = purgeSheet(BV415_SH_LIBRI, ['Stato'], ['DataAggiunta'], 'libro');
 
     var total = deleted.bandi + deleted.news + deleted.podcast + deleted.libri;
@@ -379,9 +394,15 @@ function emptyTrash(opts) {
       totale: total,
       user: Session.getActiveUser().getEmail() || 'unknown'
     };
-    PropertiesService.getScriptProperties().setProperty(
-      'audit_emptyTrash_' + Date.now(), JSON.stringify(auditEntry)
-    );
+    // v4.27.37 — Audit su chiave fissa (sovrascrive, non accumula — previene leak 500KB)
+    var _auditProps = PropertiesService.getScriptProperties();
+    _auditProps.setProperty('audit_emptyTrash_last', JSON.stringify(auditEntry));
+    // Pulizia vecchie chiavi accumulate (audit_emptyTrash_<timestamp>)
+    try {
+      _auditProps.getKeys().forEach(function(k) {
+        if (k.indexOf('audit_emptyTrash_') === 0 && k !== 'audit_emptyTrash_last') _auditProps.deleteProperty(k);
+      });
+    } catch(_) {}
     Logger.log('emptyTrash: cancellati ' + total + ' record (' + JSON.stringify(deleted) + ')');
     return { ok: true, deleted: deleted, totale: total };
   } catch(e) {

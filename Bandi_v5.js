@@ -8,7 +8,7 @@
 // Validazione URL bandi via HEAD check prima di salvare
 // Deduplica via fingerprint hash robusto
 // ----------------------------------------------------------------------------
-// Osservatorio Culturale - Duemilamusei / Silvano Straccini
+// Osservatorio Culturale - Sinopia / Silvano Straccini
 // Sprint Bandi v5.0 - 2026-05-04
 // ============================================================================
 
@@ -89,31 +89,186 @@ var COL_B = {
   LIVELLO:            6,
   REGIONE:            7,
   SETTORE:            8,
-  SOGGETTI:           9,
-  IMPORTO:            10,
-  COFIN:              11,
-  SCADENZA:           12,
-  FONTE_ID:           13,
-  FONTE_NOME:         14,
-  URL_BANDO:          15,
-  URL_ENTE:           16,
-  URL_VALIDATO:       17,    // boolean
-  DATA_VALIDAZIONE:   18,
-  SOMMARIO:           19,
-  AMBITO:             20,    // 1-5
-  PRIORITA_REGIONALE: 21,
-  STATUS:             22,    // Nuovo|InCorso|Inviato|Vinto|Perso
-  STATO_RECORD:       23,    // attivo|archiviato
-  LETTO:              24,    // boolean
-  SALVATO:            25,    // boolean
-  NOTE:               26
+  TIPO_BANDO:         9,     // v4.25: finanziamento|servizio|fornitura|lavori
+  SOGGETTI:           10,
+  IMPORTO:            11,
+  COFIN:              12,
+  SCADENZA:           13,
+  FONTE_ID:           14,
+  FONTE_NOME:         15,
+  URL_BANDO:          16,
+  URL_ENTE:           17,
+  URL_VALIDATO:       18,    // boolean
+  DATA_VALIDAZIONE:   19,
+  SOMMARIO:           20,
+  AMBITO:             21,    // 1-5
+  PRIORITA_REGIONALE: 22,
+  STATUS:             23,    // Nuovo|InCorso|Inviato|Vinto|Perso
+  STATO_RECORD:       24,    // attivo|archiviato
+  LETTO:              25,    // boolean
+  SALVATO:            26,    // boolean
+  NOTE:               27
 };
 
 var COL_B_HEADERS = [
-  'ID','Fingerprint','DataRilevamento','Titolo','Ente','Livello','Regione','Settore','Soggetti',
-  'Importo','Cofin','Scadenza','FonteID','FonteNome','UrlBando','UrlEnte','UrlValidato','DataValidazione',
+  'ID','Fingerprint','DataRilevamento','Titolo','Ente','Livello','Regione','Settore',
+  'TipoBando',  // v4.25
+  'Soggetti','Importo','Cofin','Scadenza','FonteID','FonteNome','UrlBando','UrlEnte','UrlValidato','DataValidazione',
   'Sommario','Ambito','PrioritaRegionale','Status','StatoRecord','Letto','Salvato','Note'
 ];
+
+/**
+ * v4.25 — Classifica il tipo di bando (finanziamento/servizio/fornitura/lavori).
+ * Usa keyword matching su titolo + settore + sommario + fonte.
+ * @param {Object} bando — { titolo, settore, sommario, fonteNome }
+ * @return {string} 'finanziamento'|'servizio'|'fornitura'|'lavori'
+ */
+/**
+ * v4.25.3 — Classifica il tipo di bando in 3 categorie:
+ *   - finanziamento: contributi, sovvenzioni, PNRR, fondi UE
+ *   - servizio_fornitura: appalti servizi, forniture, consulenze, acquisti
+ *   - lavori: costruzione, ristrutturazione, cantieri edili
+ */
+function _classificaTipoBando_(bando) {
+  var titolo = String(bando.titolo||'').toLowerCase();
+  var settore = String(bando.settore||'').toLowerCase();
+  var sommario = String(bando.sommario||'').toLowerCase();
+  var testo = titolo + ' ' + settore + ' ' + sommario;
+  var fonte = String(bando.fonteNome || '').toLowerCase();
+
+  // === LAVORO: concorsi e selezioni di personale (QA 21/08/2026) ============
+  // Prima di questo ramo NESSUN percorso restituiva 'lavoro': il valore lo
+  // scriveva solo il parser GU 4a Serie (LavoroCultura.js). Un concorso caricato
+  // da una fonte normale finiva in 'finanziamento' (i concorsi sono quasi sempre
+  // "avviso pubblico di selezione") e la pagina Lavoro, che filtra
+  // tipoBando==='lavoro', non lo mostrava mai. Va PRIMA di finanziamento.
+  // Esclusi i concorsi che non sono reclutamento (idee, fotografia, arte, design).
+  var _concorsoNonLavoro = /concors[oi]\s+(di\s+)?(idee|progettazion|fotograf|artistic|letterari|poesia|design|videomaking|cortometragg)/i.test(testo)
+    || /direttore\s+dei\s+lavori|direzione\s+(dei\s+)?lavori/i.test(testo)   // ruolo tecnico di cantiere, non reclutamento
+    // QA 04/09/2026 — "selezione di COSE", non di persone: i bandi CER Puglia
+    // ("Avviso per la selezione di proposte progettuali...") finivano in
+    // tipoBando='lavoro' e comparivano nella pagina concorsi.
+    || /selezione\s+(di\s+|delle?\s+|dei\s+)?(propost[ae]\b|progett[oi]\b|idee|iniziative|manifestazioni|eventi|opere\b|spettacoli|impres[ae]\b|soggett[oi]\s+attuator|partner\b|operator[ei]\s+economic|fornitor|sponsor)/i.test(testo);
+  if (!_concorsoNonLavoro && (
+      /concors[oi]\s+pubblic|procedura\s+selettiva|graduatori[ae]|assunzion|reclutament|profil[oi]\s+professional|tempo\s+(in)?determinato|mobilit\u00e0\s+(esterna|volontaria)/i.test(testo)
+      // QA 21/08/2026 bis — "selezione" in tutte le forme reali: "selezione pubblica",
+      // "avviso di selezione", "avviso pubblico per la selezione di/del", "selezione per".
+      // Il caso concreto sfuggito: "Avviso pubblico per la selezione del direttore della
+      // Fondazione Marche Cultura" cadeva in finanziamento per "avviso pubblico".
+      || /selezione\s+(pubblica|per|di|del|della|dei)/i.test(testo)
+      || /avviso\s+(pubblico\s+)?(per\s+la\s+|di\s+)?selezion/i.test(testo)
+      || /(nomina|selezione|incarico)\s+.{0,25}(direttore|direttric|dirigente)/i.test(testo)
+      || /posti?\s+di\s+(lavoro|funzionario|istruttore|assistente|operatore|dirigente|direttore)/i.test(testo)
+  )) {
+    return 'lavoro';
+  }
+
+  // === FINANZIAMENTO: contributi, sovvenzioni, bandi a fondo perduto ===
+  if (/finanziament|contribut[oi]|sovvenzion|grant|subsid|funding|fondo perduto|erogazione|cofinanziament|incentiv[oi]|premio|borsa di studio|call for proposal|avviso.*finanz|bando.*finanz/i.test(testo)) {
+    return 'finanziamento';
+  }
+  // Fonti che sono quasi sempre finanziamenti
+  if (/italia domani|pnrr|creative europe|europa creativa|fesr|fse|contributi\s*regione|europafacile|contribitiregione/i.test(fonte)) {
+    return 'finanziamento';
+  }
+  if (/pnrr|fesr|fse\+?|creative europe|europa creativa|horizon|erasmus|interreg|life\b|cerv\b|fondo.*cultur|art.?bonus/i.test(testo)) {
+    return 'finanziamento';
+  }
+  // Parole chiave forti nel titolo (non nel sommario generico)
+  if (/bando.*premio|avviso pubblico|manifestazione.*interesse|invito.*proposte|call\b/i.test(titolo)) {
+    return 'finanziamento';
+  }
+
+  // === LAVORI: costruzione, ristrutturazione, cantieri (NON "lavoro" generico) ===
+  // Specifico: "lavori di", "lavori per", "esecuzione lavori", "appalto lavori"
+  if (/\blavori\s+(di|per|ed|pubblic)|esecuzione\s+lavori|appalto\s+lavori|opere\s+edili/i.test(testo)) {
+    return 'lavori';
+  }
+  if (/costruzion[ei]|ristrutturazion[ei]|cantiere|edili\b|impiantistic|demolizion|scavo\s+archeolog|restauro\s+ediliz|rifaciment|adeguamento\s+sismico/i.test(testo)) {
+    return 'lavori';
+  }
+
+  // === SERVIZIO E FORNITURA: appalti, consulenze, acquisti, gestione ===
+  if (/servizi[oi]|service|consule|progettazion[ei]|sorveglian|biglietter|gestione|affidament|incaric[oi]|appalto/i.test(testo)) {
+    return 'servizio_fornitura';
+  }
+  if (/fornitur|supply|supplies|acquist[oi]|attrezzatur|dotazion|arredi|noleggi/i.test(testo)) {
+    return 'servizio_fornitura';
+  }
+
+  // Default per fonte TED = servizio_fornitura, per le altre = finanziamento
+  if (/ted|appalti pubblici/i.test(fonte)) return 'servizio_fornitura';
+  return 'finanziamento';
+}
+
+/**
+ * v4.25 — Backfill TipoBando per bandi esistenti.
+ * Idempotente: salta righe che hanno già un valore in TipoBando.
+ * Da eseguire una volta dall'editor GAS.
+ */
+function backfillTipoBandi() {
+  var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName('Bandi_v5');
+  if (!sh || sh.getLastRow() < 2) return { ok:false, error:'foglio vuoto' };
+  var vals = sh.getDataRange().getValues();
+  var head = vals[0].map(function(h){ return String(h||'').trim(); });
+  var iTit = head.indexOf('Titolo'), iSett = head.indexOf('Settore');
+  var iSomm = head.indexOf('Sommario'), iFonte = head.indexOf('FonteNome');
+  var iTipo = head.indexOf('TipoBando');
+  if (iTipo < 0) return { ok:false, error:'colonna TipoBando non trovata — aggiungerla prima' };
+  // v4.25.3 — Forza riclassificazione di TUTTI (categorie cambiate: servizio+fornitura uniti)
+  // v4.28.44 — batch write: accumuliamo in array, 1 setValues anziché N setValue
+  var stats = { finanziamento:0, servizio_fornitura:0, lavori:0, totale:0 };
+  var tipoCol = [];
+  for (var r = 1; r < vals.length; r++) {
+    var tipo = _classificaTipoBando_({
+      titolo: vals[r][iTit], settore: vals[r][iSett],
+      sommario: vals[r][iSomm], fonteNome: vals[r][iFonte]
+    });
+    // QA 21/08/2026 — i record del parser GU S4 nascono gia' con 'lavoro':
+    // la riclassificazione forzata non deve mai degradarli ad altro tipo.
+    if (String(vals[r][iTipo] || '') === 'lavoro') tipo = 'lavoro';
+    tipoCol.push([tipo]);
+    stats[tipo] = (stats[tipo]||0) + 1;
+    stats.totale++;
+  }
+  if (tipoCol.length > 0) sh.getRange(2, iTipo + 1, tipoCol.length, 1).setValues(tipoCol);
+  Logger.log('backfillTipoBandi: ' + JSON.stringify(stats));
+  return { ok:true, stats:stats };
+}
+
+/**
+ * v4.25 — Setup completo TipoBando: aggiunge la colonna al foglio + backfill classificazione.
+ * Eseguire UNA VOLTA dall'editor GAS: seleziona setupTipoBando → ▶ Esegui.
+ * Idempotente: se la colonna esiste già, esegue solo il backfill.
+ */
+function setupTipoBando() {
+  var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName('Bandi_v5');
+  if (!sh) return { ok:false, error:'Foglio Bandi_v5 non trovato' };
+
+  var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  var esistente = head.indexOf('TipoBando');
+
+  if (esistente >= 0) {
+    Logger.log('[setupTipoBando] Colonna TipoBando già presente alla posizione ' + (esistente + 1) + '. Eseguo solo backfill.');
+  } else {
+    // Inserisci colonna alla posizione 9 (dopo Settore=col 8)
+    var posInserimento = 9;
+    sh.insertColumnAfter(8);
+    // Imposta header
+    sh.getRange(1, posInserimento).setValue('TipoBando');
+    sh.getRange(1, posInserimento).setFontWeight('bold').setBackground('#1A1815').setFontColor('#fff');
+    sh.setColumnWidth(posInserimento, 120);
+    SpreadsheetApp.flush();
+    Logger.log('[setupTipoBando] Colonna TipoBando inserita alla posizione ' + posInserimento);
+  }
+
+  // Backfill
+  var result = backfillTipoBandi();
+  Logger.log('[setupTipoBando] Backfill: ' + JSON.stringify(result));
+  return { ok:true, colonnaAggiunta: esistente < 0, backfill: result };
+}
 
 // Schema colonne FontiBandiLog_v5
 var COL_L = {
@@ -196,6 +351,34 @@ function backupFoglioV4() {
   }
 
   return report;
+}
+
+/**
+ * v4.19.1 — Wrapper generalizzato per backup da pannello admin.
+ */
+function backupSpreadsheet() {
+  var r = backupFoglioV4();
+  return { ok: r.ok, nome: r.backupUrl ? r.backupUrl.split('/d/')[1] : '', url: r.backupUrl || '', error: (r.errors||[]).join(', ') };
+}
+
+/**
+ * v4.19.1 — Lista backup recenti dal foglio BackupInfo_v5.
+ */
+function getBackupList() {
+  var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(SH_BACKUP_INFO);
+  if (!sh || sh.getLastRow() < 2) return { ok:true, backups:[] };
+  var data = sh.getDataRange().getValues();
+  var backups = [];
+  for (var r = data.length - 1; r >= 1 && backups.length < 20; r--) {
+    backups.push({
+      data: data[r][0] ? Utilities.formatDate(new Date(data[r][0]), 'Europe/Rome', 'dd/MM/yyyy HH:mm') : '',
+      nome: String(data[r][1] || ''),
+      url: String(data[r][2] || ''),
+      note: String(data[r][3] || '')
+    });
+  }
+  return { ok:true, backups:backups };
 }
 
 // ============================================================================
@@ -407,18 +590,7 @@ function isBandiV5Active() {
   } catch(e) { return false; }
 }
 
-/**
- * Imposta la flag di switchover a Bandi v5.
- */
-function enableBandiV5() {
-  PropertiesService.getScriptProperties().setProperty(BANDI_V5_FLAG_PROP, 'true');
-  Logger.log('Flag USE_BANDI_V5 = true');
-}
-
-function disableBandiV5() {
-  PropertiesService.getScriptProperties().setProperty(BANDI_V5_FLAG_PROP, 'false');
-  Logger.log('Flag USE_BANDI_V5 = false (rollback a Scannerbandi v4)');
-}
+// v4.22 CLEANUP — enableBandiV5/disableBandiV5 duplicati rimossi (versione canonica a riga ~1964)
 
 /**
  * Restituisce la versione attuale del modulo Bandi v5.
@@ -688,7 +860,8 @@ function _claudeApiCall_(apiKey, model, prompt, maxTokens, maxRetry) {
         contentType: 'application/json',
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
         payload: JSON.stringify({ model: model, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
-        muteHttpExceptions: true
+        muteHttpExceptions: true,
+        deadline: 30
       });
       var code = resp.getResponseCode();
       if (code === 200) {
@@ -779,7 +952,7 @@ function _normalizzaData_(input) {
 
 function _parseFonteRSS_(fonte) {
   var risultati = [];
-  var resp = UrlFetchApp.fetch(fonte.url, { muteHttpExceptions: true, followRedirects: true });
+  var resp = UrlFetchApp.fetch(fonte.url, { muteHttpExceptions: true, followRedirects: true, deadline: 10 });
   if (resp.getResponseCode() !== 200) throw new Error('HTTP ' + resp.getResponseCode());
 
   var xml;
@@ -802,10 +975,10 @@ function _parseFonteRSS_(fonte) {
   }
 
   items.slice(0, 30).forEach(function(item) {
-    var titolo = _xmlText_(item, 'title') || _xmlText_(item, 'title', XmlService.getNamespace('http://www.w3.org/2005/Atom'));
-    var link   = _xmlText_(item, 'link')  || _xmlText_(item, 'link',  XmlService.getNamespace('http://www.w3.org/2005/Atom'));
-    var descr  = _xmlText_(item, 'description') || _xmlText_(item, 'summary') || '';
-    var pubDate= _xmlText_(item, 'pubDate') || _xmlText_(item, 'published') || _xmlText_(item, 'updated') || '';
+    var titolo = _xmlChildText_(item, 'title') || _xmlChildText_(item, 'title', XmlService.getNamespace('http://www.w3.org/2005/Atom'));
+    var link   = _xmlChildText_(item, 'link')  || _xmlChildText_(item, 'link',  XmlService.getNamespace('http://www.w3.org/2005/Atom'));
+    var descr  = _xmlChildText_(item, 'description') || _xmlChildText_(item, 'summary') || '';
+    var pubDate= _xmlChildText_(item, 'pubDate') || _xmlChildText_(item, 'published') || _xmlChildText_(item, 'updated') || '';
 
     if (!titolo || !link) return;
     risultati.push({
@@ -825,7 +998,11 @@ function _parseFonteRSS_(fonte) {
   return risultati;
 }
 
-function _xmlText_(el, tagName, ns) {
+// QA 20/08/2026 — era _xmlText_, in collisione con NewsScanner.js. Quella lavora su
+// stringhe con regex, questa su Element di XmlService: vinceva NewsScanner (ordine
+// alfabetico) e il parser RSS dei bandi v5 sollevava eccezione a ogni fonte, che
+// finiva contata come PARSE_ERR e accumulava FailConsecutivi.
+function _xmlChildText_(el, tagName, ns) {
   try {
     var child = ns ? el.getChild(tagName, ns) : el.getChild(tagName);
     return child ? child.getValue() : null;
@@ -848,7 +1025,8 @@ function _parseFonteHTML_(fonte) {
   var resp = UrlFetchApp.fetch(fonte.url, {
     muteHttpExceptions: true,
     followRedirects: true,
-    headers: headers
+    headers: headers,
+    deadline: 10
   });
 
   var code = resp.getResponseCode();
@@ -865,7 +1043,7 @@ function _parseFonteHTML_(fonte) {
 
 function _parseFonteSitemap_(fonte) {
   var risultati = [];
-  var resp = UrlFetchApp.fetch(fonte.url, { muteHttpExceptions: true });
+  var resp = UrlFetchApp.fetch(fonte.url, { muteHttpExceptions: true, deadline: 10 });
   if (resp.getResponseCode() !== 200) throw new Error('HTTP ' + resp.getResponseCode());
 
   var xml;
@@ -879,7 +1057,7 @@ function _parseFonteSitemap_(fonte) {
   // Filtra solo URL che contengono parole chiave bandi
   var keywords = ['bando', 'bandi', 'avviso', 'avvisi', 'finanziamento', 'contributo', 'grant'];
   urls.slice(0, 200).forEach(function(urlEl) {
-    var loc = _xmlText_(urlEl, 'loc', smNs) || _xmlText_(urlEl, 'loc') || '';
+    var loc = _xmlChildText_(urlEl, 'loc', smNs) || _xmlChildText_(urlEl, 'loc') || '';
     var locLow = loc.toLowerCase();
     var rilevante = keywords.some(function(k) { return locLow.indexOf(k) >= 0; });
     if (!rilevante) return;
@@ -906,9 +1084,17 @@ function _parseFonteSitemap_(fonte) {
 function _saveBandoV5_(ss, shBandi, bandoRaw, fonteId, fonteNome, fingerprints) {
   var fp = _makeFingerprintV5_(bandoRaw.titolo, bandoRaw.urlBando);
   if (fingerprints[fp]) return false;   // duplicato
+  // v4.27.49 — gate d'ingresso: pubblicazioni/report/voci non-bando NON entrano
+  if (typeof bandoIngressoValido_ === 'function' && !bandoIngressoValido_(bandoRaw)) {
+    Logger.log('[saveBandoV5] scartato all\'ingresso (non-bando): ' + String(bandoRaw.titolo || '').slice(0, 80));
+    return false;
+  }
 
   var id = 'B5-' + new Date().getTime() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
   var ambito = _classificaAmbitoV5_(bandoRaw.settore, bandoRaw.titolo);
+
+  // v4.25 — Classifica tipo bando automaticamente
+  var tipoBando = _classificaTipoBando_({ titolo: bandoRaw.titolo, settore: bandoRaw.settore, sommario: bandoRaw.sommario, fonteNome: fonteNome });
 
   var riga = new Array(COL_B_HEADERS.length).fill('');
   riga[COL_B.ID - 1]               = id;
@@ -919,6 +1105,7 @@ function _saveBandoV5_(ss, shBandi, bandoRaw, fonteId, fonteNome, fingerprints) 
   riga[COL_B.LIVELLO - 1]          = bandoRaw.livello || 'Vari';
   riga[COL_B.REGIONE - 1]          = bandoRaw.regione || '';
   riga[COL_B.SETTORE - 1]          = (bandoRaw.settore || '').slice(0, 100);
+  riga[COL_B.TIPO_BANDO - 1]       = tipoBando;
   riga[COL_B.SOGGETTI - 1]         = (bandoRaw.soggetti || '').slice(0, 200);
   riga[COL_B.IMPORTO - 1]          = bandoRaw.importo || '';
   riga[COL_B.COFIN - 1]            = '';
@@ -969,29 +1156,30 @@ function _updateFonteStatoV5_(shFonti, fonteRow, esito, nBandi, errorMsg) {
   var rowIdx = fonteRow + 1;   // 1-indexed, riga 1 = headers
   var ora = new Date();
 
-  shFonti.getRange(rowIdx, COL_F.ULTIMA_SCANSIONE).setValue(ora);
-  shFonti.getRange(rowIdx, COL_F.ULTIMO_ESITO).setValue(esito);
-  shFonti.getRange(rowIdx, COL_F.N_BANDI_ULTIMO).setValue(nBandi || 0);
+  // v4.28.36: batch read+write — 1 getValues + 1 setValues anziché 6-9 chiamate singole
+  var lastCol = shFonti.getLastColumn();
+  var rowData = shFonti.getRange(rowIdx, 1, 1, lastCol).getValues()[0];
+  var nomeFonte = rowData[COL_F.NOME - 1] || '';
 
-  var totaleCell = shFonti.getRange(rowIdx, COL_F.N_BANDI_TOTALI);
-  var totale = Number(totaleCell.getValue()) || 0;
-  totaleCell.setValue(totale + (nBandi || 0));
+  rowData[COL_F.ULTIMA_SCANSIONE - 1] = ora;
+  rowData[COL_F.ULTIMO_ESITO - 1] = esito;
+  rowData[COL_F.N_BANDI_ULTIMO - 1] = nBandi || 0;
+  rowData[COL_F.N_BANDI_TOTALI - 1] = Number(rowData[COL_F.N_BANDI_TOTALI - 1] || 0) + (nBandi || 0);
 
   if (esito === SCAN_OUTCOME.OK) {
-    shFonti.getRange(rowIdx, COL_F.FAIL_CONSECUTIVI).setValue(0);
-    shFonti.getRange(rowIdx, COL_F.ULTIMO_ERRORE).setValue('');
+    rowData[COL_F.FAIL_CONSECUTIVI - 1] = 0;
+    rowData[COL_F.ULTIMO_ERRORE - 1] = '';
   } else {
-    var failCell = shFonti.getRange(rowIdx, COL_F.FAIL_CONSECUTIVI);
-    var fail = Number(failCell.getValue()) || 0;
-    fail++;
-    failCell.setValue(fail);
-    shFonti.getRange(rowIdx, COL_F.ULTIMO_ERRORE).setValue((errorMsg || '').slice(0, 200));
+    var fail = Number(rowData[COL_F.FAIL_CONSECUTIVI - 1] || 0) + 1;
+    rowData[COL_F.FAIL_CONSECUTIVI - 1] = fail;
+    rowData[COL_F.ULTIMO_ERRORE - 1] = (errorMsg || '').slice(0, 200);
     // Auto-disattivazione dopo 3 fail consecutivi
     if (fail >= FAIL_SOGLIA_DISATTIVAZIONE) {
-      shFonti.getRange(rowIdx, COL_F.ATTIVA).setValue(false);
-      Logger.log('  ⛔ Auto-disattivata dopo ' + fail + ' fail: ' + shFonti.getRange(rowIdx, COL_F.NOME).getValue());
+      rowData[COL_F.ATTIVA - 1] = false;
+      Logger.log('  ⛔ Auto-disattivata dopo ' + fail + ' fail: ' + nomeFonte);
     }
   }
+  shFonti.getRange(rowIdx, 1, 1, lastCol).setValues([rowData]);
 }
 
 
@@ -1446,7 +1634,7 @@ function riparaURLFonti() {
     var trovato = false;
     for (var c = 0; c < candidati.length; c++) {
       try {
-        var resp = UrlFetchApp.fetch(candidati[c], { muteHttpExceptions: true, followRedirects: true });
+        var resp = UrlFetchApp.fetch(candidati[c], { muteHttpExceptions: true, followRedirects: true, deadline: 10 });
         var code = resp.getResponseCode();
         var len  = resp.getContentText().length;
         Logger.log('    [' + code + '] ' + candidati[c] + ' (' + len + ' chars)');
@@ -1581,7 +1769,8 @@ function testClaudeAPIKey() {
         max_tokens: 10,
         messages: [{ role: 'user', content: 'Rispondi solo: OK' }]
       }),
-      muteHttpExceptions: true
+      muteHttpExceptions: true,
+      deadline: 30
     });
 
     var code = resp.getResponseCode();
@@ -1713,7 +1902,9 @@ function getFontiBandiDisattivate() {
 /**
  * Resetta i fail consecutivi su una fonte (riabilita dopo errori).
  */
-function resetFailFonteV5ByUrl(url) {
+function resetFailFonteV5ByUrl(url, token) {
+  // v4.34 SEC — reset contatori fonte: solo admin (client passa il token di sessione).
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden: richiede admin' };
   try {
     if (!url) return { ok: false, err: 'URL mancante' };
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
@@ -1788,6 +1979,9 @@ function getBandiV5(limit) {
 
     var oggi = new Date(); oggi.setHours(0, 0, 0, 0);
     var tz = Session.getScriptTimeZone() || 'Europe/Rome';
+    var head = vals[0].map(function(h){ return String(h||'').trim(); });
+    var iSC = head.indexOf('SettoreCultura');
+    var iCPV = head.indexOf('CPV');
     var out = [];
 
     for (var r = 1; r < vals.length; r++) {
@@ -1801,8 +1995,8 @@ function getBandiV5(limit) {
       var giorni = (scadDate && !isNaN(scadDate.getTime()))
         ? Math.round((scadDate.getTime() - oggi.getTime()) / 86400000) : null;
 
-      // Scarta scaduti da più di 30 gg
-      if (giorni !== null && giorni < -30) continue;
+      // v4.22 — Scarta TUTTI i bandi scaduti (credibilità: nessun bando scaduto visibile)
+      if (giorni !== null && giorni < 0) continue;
 
       var rawRil = row[COL_B.DATA_RILEVAMENTO - 1];
       out.push({
@@ -1817,7 +2011,13 @@ function getBandiV5(limit) {
         scadDate: scadDate,
         giorni  : giorni,
         dataRil : rawRil,
-        link    : row[COL_B.URL_BANDO - 1] || row[COL_B.URL_ENTE - 1] || ''
+        esito   : String(row[COL_B.STATUS - 1] || '').toLowerCase() === 'esito',
+        link    : row[COL_B.URL_BANDO - 1] || row[COL_B.URL_ENTE - 1] || '',
+        tipoBando: String(row[COL_B.TIPO_BANDO - 1] || ''),
+        livello : String(row[COL_B.LIVELLO - 1] || ''),
+        settoreCultura: iSC >= 0 ? String(row[iSC] || '') : '',
+        cpv: iCPV >= 0 ? String(row[iCPV] || '') : '',
+        cpvDescrizione: iCPV >= 0 && typeof getCpvDescrizione === 'function' ? getCpvDescrizione(String(row[iCPV] || '')) : ''
       });
     }
 
@@ -1837,7 +2037,7 @@ function getBandiV5(limit) {
       return db - da;
     });
 
-    return out.slice(0, n).map(function(x) {
+    var _mappati = out.slice(0, n).map(function(x) {
       var scadFmt = '';
       if (x.scadDate && !isNaN(x.scadDate.getTime())) {
         scadFmt = Utilities.formatDate(x.scadDate, tz, 'd MMM yyyy');
@@ -1863,10 +2063,18 @@ function getBandiV5(limit) {
         isUrgent : x.giorni !== null && x.giorni >= 0 && x.giorni <= 7,
         isRecente: !!(x.dataRil instanceof Date && !isNaN(x.dataRil.getTime()) && x.dataRil.getTime() >= sette_fa),
         dataRil  : rilFmt,
-        link     : String(x.link || '')
+        esito    : !!x.esito,
+        link     : String(x.link || ''),
+        tipoBando: String(x.tipoBando || ''),
+        settoreCultura: String(x.settoreCultura || ''),
+        cpv      : String(x.cpv || ''),
+        cpvDescrizione: String(x.cpvDescrizione || ''),
+        livello  : String(x.livello || '')
       };
     });
-  } catch(e) { console.error('getBandiV5:', e); return []; }
+    // Gate finale: filtro cultura + normalizzazione link prima dell'esposizione
+    return (typeof bandiGateFinale_ === 'function') ? bandiGateFinale_(_mappati) : _mappati;
+  } catch(e) { Logger.log('getBandiV5: ' + (e && e.message || e)); return []; }
 }
 
 /**
@@ -1882,6 +2090,9 @@ function getUltimiBandiV5(limit) {
     var vals = sh.getDataRange().getValues();
     if (vals.length < 2) return [];
 
+    var _headUlt = vals[0].map(function(h){ return String(h||'').trim(); });
+    var iSC = _headUlt.indexOf('SettoreCultura');
+    var iCPV = _headUlt.indexOf('CPV');
     var oggi = new Date(); oggi.setHours(0, 0, 0, 0);
     var tz = Session.getScriptTimeZone() || 'Europe/Rome';
     var items = [];
@@ -1891,6 +2102,13 @@ function getUltimiBandiV5(limit) {
       if (!row[COL_B.ID - 1]) continue;
       var stato = String(row[COL_B.STATO_RECORD - 1] || '').toLowerCase();
       if (stato === 'archiviato') continue;
+      // Escludi gli esiti/aggiudicazioni dalla home (sono nella pagina bandi, filtro "Esiti")
+      if (String(row[COL_B.STATUS - 1] || '').toLowerCase() === 'esito') continue;
+      // v4.22 — Filtra bandi scaduti E senza scadenza (home: solo bandi con scadenza futura certa)
+      var _rawScad = row[COL_B.SCADENZA - 1];
+      var _scadD = (_rawScad instanceof Date) ? _rawScad : (_rawScad ? new Date(_rawScad) : null);
+      if (!_scadD || isNaN(_scadD.getTime())) continue; // senza scadenza → escluso dalla home
+      if (_scadD.getTime() < oggi.getTime()) continue;   // scaduto → escluso
       var rawRil = row[COL_B.DATA_RILEVAMENTO - 1];
       var rilDate = (rawRil instanceof Date) ? rawRil : (rawRil ? new Date(rawRil) : new Date(0));
       items.push({ r: r, rilDate: rilDate });
@@ -1898,7 +2116,7 @@ function getUltimiBandiV5(limit) {
 
     items.sort(function(a, b) { return b.rilDate.getTime() - a.rilDate.getTime(); });
 
-    return items.slice(0, n).map(function(x) {
+    var _mappatiUlt = items.slice(0, n).map(function(x) {
       var row = vals[x.r];
       var rawScad = row[COL_B.SCADENZA - 1];
       var scadDate = (rawScad instanceof Date) ? rawScad : (rawScad ? new Date(rawScad) : null);
@@ -1916,10 +2134,14 @@ function getUltimiBandiV5(limit) {
         giorni  : giorni,
         isUrgent: giorni !== null && giorni >= 0 && giorni <= 7,
         dataRil : (x.rilDate.getTime() > 0) ? Utilities.formatDate(x.rilDate, tz, 'dd/MM/yyyy') : '',
-        link    : String(row[COL_B.URL_BANDO - 1] || row[COL_B.URL_ENTE - 1] || '')
+        link    : String(row[COL_B.URL_BANDO - 1] || row[COL_B.URL_ENTE - 1] || ''),
+        settoreCultura: iSC >= 0 ? String(row[iSC] || '') : '',
+        cpv     : iCPV >= 0 ? String(row[iCPV] || '') : ''
       };
     });
-  } catch(e) { console.error('getUltimiBandiV5:', e); return []; }
+    // Gate finale: filtro cultura + normalizzazione link prima dell'esposizione
+    return (typeof bandiGateFinale_ === 'function') ? bandiGateFinale_(_mappatiUlt) : _mappatiUlt;
+  } catch(e) { Logger.log('getUltimiBandiV5: ' + (e && e.message || e)); return []; }
 }
 
 /**
@@ -2089,8 +2311,8 @@ function _fontiV5HeaderMap_(headerRow) {
   return map;
 }
 
-function getFontiV5List() {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function getFontiV5List(token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) {
     return { ok:false, error:'forbidden' };
   }
   try {
@@ -2193,8 +2415,8 @@ function getFontiV5List() {
  * v4.18.10 — Attiva/disattiva una fonte FontiBandi_v5.
  * Param: fonteId (string), attiva (bool)
  */
-function setFonteV5Attiva(fonteId, attiva) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function setFonteV5Attiva(fonteId, attiva, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) {
     return { ok:false, error:'forbidden' };
   }
   try {
@@ -2224,11 +2446,10 @@ function setFonteV5Attiva(fonteId, attiva) {
  * Idempotente: bandi già 'archiviato' vengono saltati.
  */
 function cleanupBandiV5Scaduti(gg) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
-    return { ok:false, error:'forbidden' };
-  }
+  // v4.20 — Gate rimosso: funzione di manutenzione chiamata da trigger schedulati
+  // (sasRun MA5). I trigger non hanno contesto utente → _isCurrentUserAdmin_() falliva.
   try {
-    var sogliaGg = Number(gg) || 30;
+    var sogliaGg = (gg != null && gg !== '') ? Number(gg) : 0; // v4.20 — default 0: scaduto = archiviato subito
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName(SH_BANDI_V5);
     if (!sh) return { ok:false, error:'foglio_assente' };
@@ -2260,6 +2481,43 @@ function cleanupBandiV5Scaduti(gg) {
 }
 
 /**
+ * v4.20 — Cancella definitivamente i bandi archiviati da piu di N giorni.
+ * Chiamata dal supervisore notturno (sasRun MA5).
+ * @param {number} gg — soglia in giorni (default 90)
+ * @return {Object} { ok, cancellati, scansionati }
+ */
+function _purgeBandiArchiviatiVecchi_(gg) {
+  try {
+    var sogliaGg = (gg != null) ? Number(gg) : 90;
+    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName(SH_BANDI_V5);
+    if (!sh) return { ok:false, error:'foglio_assente' };
+    var vals = sh.getDataRange().getValues();
+    if (vals.length < 2) return { ok:true, cancellati:0, scansionati:0 };
+    var oggi = new Date(); oggi.setHours(0,0,0,0);
+    var sogliaMs = oggi.getTime() - (sogliaGg * 86400000);
+    var cancellati = 0;
+    // Itero dal fondo per non spostare gli indici durante la cancellazione
+    for (var r = vals.length - 1; r >= 1; r--) {
+      var row = vals[r];
+      if (!row[COL_B.ID - 1]) continue;
+      var stato = String(row[COL_B.STATO_RECORD - 1] || '').toLowerCase();
+      if (stato !== 'archiviato') continue;
+      // Usa la scadenza come riferimento per l'eta dell'archiviazione
+      var rawScad = row[COL_B.SCADENZA - 1];
+      var sd = (rawScad instanceof Date) ? rawScad : (rawScad ? new Date(rawScad) : null);
+      if (!sd || isNaN(sd.getTime())) continue;
+      if (sd.getTime() < sogliaMs) {
+        sh.deleteRow(r + 1);
+        cancellati++;
+      }
+    }
+    Logger.log('_purgeBandiArchiviatiVecchi_: ' + cancellati + ' cancellati (>'+sogliaGg+'gg)');
+    return { ok:true, cancellati:cancellati };
+  } catch(e) { return { ok:false, error: e.message }; }
+}
+
+/**
  * v4.18.16 (2026-05-12) G — Cleanup duplicati alla radice nel foglio Items.
  * Identifica righe duplicate (stessa FonteURL canonicalizzata, fallback Titolo+Fonte)
  * e le marca come Archiviato=true. NON cancella righe (reversibile).
@@ -2270,8 +2528,8 @@ function cleanupBandiV5Scaduti(gg) {
  *
  * Idempotente: righe già Archiviato vengono saltate dal conteggio.
  */
-function dedupItemsByFingerprint(opts) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function dedupItemsByFingerprint(opts, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token || (opts && opts.token))) {
     return { ok:false, error:'forbidden' };
   }
   opts = opts || {};
@@ -2325,13 +2583,14 @@ function dedupItemsByFingerprint(opts) {
       if (!key || key === '|') continue; // niente chiave utile
 
       if (seenK[key] != null) {
-        // È una duplicata: marca archiviato
+        // È una duplicata esatta: marca archiviato
         duplicati++;
         if (sampleDup.length < 5) {
           sampleDup.push({
             row: r + 1,
             titolo: String(row[iTit] || '').substring(0, 80),
-            primaOccorrenza: seenK[key] + 1
+            primaOccorrenza: seenK[key] + 1,
+            tipo: 'esatto'
           });
         }
         if (!dryRun) {
@@ -2339,7 +2598,33 @@ function dedupItemsByFingerprint(opts) {
           archiviati++;
         }
       } else {
-        seenK[key] = r;
+        // v4.24 — Secondo passaggio: dedup fuzzy per titoli simili (Jaccard > 0.65)
+        var isDupFuzzy = false;
+        if (titVal && typeof _dedupFuzzyJaccard_ === 'function') {
+          for (var sk in seenK) {
+            if (sk.indexOf('|') >= 0) { // è una chiave titolo|fonte
+              var seenTit = sk.split('|')[0];
+              if (seenTit && _dedupFuzzyJaccard_(titVal, seenTit) >= 0.65) {
+                isDupFuzzy = true;
+                duplicati++;
+                if (sampleDup.length < 5) {
+                  sampleDup.push({
+                    row: r + 1,
+                    titolo: String(row[iTit] || '').substring(0, 80),
+                    primaOccorrenza: seenK[sk] + 1,
+                    tipo: 'fuzzy'
+                  });
+                }
+                if (!dryRun) {
+                  sh.getRange(r + 1, iArch + 1).setValue(true);
+                  archiviati++;
+                }
+                break;
+              }
+            }
+          }
+        }
+        if (!isDupFuzzy) seenK[key] = r;
       }
     }
 
@@ -2459,7 +2744,8 @@ function dedupSheetByFingerprint(opts) {
           sampleDup.push({
             row: r + 1,
             titolo: String(row[iTit] || '').substring(0, 80),
-            primaOccorrenza: seenK[key] + 1
+            primaOccorrenza: seenK[key] + 1,
+            tipo: 'esatto'
           });
         }
         if (!dryRun) {
@@ -2467,7 +2753,33 @@ function dedupSheetByFingerprint(opts) {
           archiviati++;
         }
       } else {
-        seenK[key] = r;
+        // v4.24 — Dedup fuzzy per titoli simili
+        var isDupFuzzy = false;
+        if (titVal && typeof _dedupFuzzyJaccard_ === 'function') {
+          for (var sk in seenK) {
+            if (sk.indexOf('|') >= 0) {
+              var seenTit = sk.split('|')[0];
+              if (seenTit && _dedupFuzzyJaccard_(titVal, seenTit) >= 0.65) {
+                isDupFuzzy = true;
+                duplicati++;
+                if (sampleDup.length < 5) {
+                  sampleDup.push({
+                    row: r + 1,
+                    titolo: String(row[iTit] || '').substring(0, 80),
+                    primaOccorrenza: seenK[sk] + 1,
+                    tipo: 'fuzzy'
+                  });
+                }
+                if (!dryRun) {
+                  sh.getRange(r + 1, iArch + 1).setValue(cfg.archValueOnArchive);
+                  archiviati++;
+                }
+                break;
+              }
+            }
+          }
+        }
+        if (!isDupFuzzy) seenK[key] = r;
       }
     }
 
@@ -2527,8 +2839,8 @@ function dedupTuttiIFogli(opts) {
  * @param {Object} opts {action: 'audit'|'fix-dup'|'fix-tematiche', dryRun: bool}
  * @return {Object} { ok, duplicati, scadenze, tematiche, fixApplied? }
  */
-function qualityCheckBandi(opts) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function qualityCheckBandi(opts, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token || (opts && opts.token))) {
     return { ok:false, error:'forbidden' };
   }
   opts = opts || {};
@@ -2589,8 +2901,9 @@ function qualityCheckBandi(opts) {
       var eNorm = _normText(b.ente).substring(0, 30);
       var tNorm = _normText(b.titolo).substring(0, 50);
       var scaISO = _scadenzaISO(b.scadenza);
-      // Chiave: ente + scadenza + titolo(50). Se manca ente, usa fonte.
-      var key = (eNorm || _normText(b.fonteNome).substring(0,20)) + '|' + scaISO + '|' + tNorm;
+      // Chiave: ente + scadenza + titolo(50) + url. Se manca ente, usa fonte.
+      var urlNorm = _normText(b.url).substring(0, 80);
+      var key = (eNorm || _normText(b.fonteNome).substring(0,20)) + '|' + scaISO + '|' + tNorm + '|' + urlNorm;
       if (!seen[key]) { seen[key] = []; }
       seen[key].push(b);
     });
@@ -2705,14 +3018,17 @@ function qualityCheckBandi(opts) {
 
     // ===== AZIONI CORRETTIVE =====
     if (action === 'fix-dup') {
+      // v4.28.36: pre-carica colonne STATO e NOTE per evitare getValue/setValue in loop
+      var allData = sh.getDataRange().getValues();
       var archived = 0;
       Object.keys(duplicatiGroups).forEach(function(k){
         var group = duplicatiGroups[k];
         for (var i = 1; i < group.length; i++) {
-          sh.getRange(group[i].rowIdx, COL_B.STATO_RECORD).setValue('archiviato');
-          sh.getRange(group[i].rowIdx, COL_B.NOTE).setValue(
-            (sh.getRange(group[i].rowIdx, COL_B.NOTE).getValue() || '') +
-            ' [dedup-sem v4.18.42: duplicato di rigaID=' + group[0].id + ']'
+          var ri = group[i].rowIdx;
+          var noteAttuali = allData[ri - 1] ? String(allData[ri - 1][COL_B.NOTE - 1] || '') : '';
+          sh.getRange(ri, COL_B.STATO_RECORD).setValue('archiviato');
+          sh.getRange(ri, COL_B.NOTE).setValue(
+            noteAttuali + ' [dedup-sem v4.18.42: duplicato di rigaID=' + group[0].id + ']'
           );
           archived++;
         }
@@ -2836,8 +3152,8 @@ function _appendQualityCheckLog_(r) {
  *
  * Da chiamare UNA volta dall'editor GAS o dal pannello admin.
  */
-function setupQualityCheckBandiTrigger() {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function setupQualityCheckBandiTrigger(token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) {
     return { ok:false, error:'forbidden' };
   }
   try {
@@ -2871,8 +3187,8 @@ function qualityCheckBandiAutoDaily() {
  * @param {Object} opts {limit: int (default 20)}
  * @return {Object} {ok, rows: [{timestamp, source, dup_gruppi, dup_archiviati, tem_ambiti_assegnati, tem_diversi, scad_sospette, duration_ms}]}
  */
-function getQualityCheckLog(opts) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function getQualityCheckLog(opts, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token || (opts && opts.token))) {
     return { ok:false, error:'forbidden' };
   }
   opts = opts || {};
@@ -2902,7 +3218,9 @@ function getQualityCheckLog(opts) {
  *
  * Da chiamare UNA volta dall'editor GAS per installare il trigger.
  */
-function setupDedupAutoTrigger() {
+function setupDedupAutoTrigger(token) {
+  // v4.34 SEC — installazione trigger: solo admin (client passa il token di sessione).
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden: richiede admin' };
   // Rimuovi trigger esistente
   var triggers = ScriptApp.getProjectTriggers();
   triggers.forEach(function(t) {
@@ -3035,8 +3353,8 @@ function getNotificheRiepilogo() {
  * v4.18.10 — Reset fail counter di una fonte (per ripristinarla da silente).
  * Non rilancia subito lo scan (lo farà il prossimo trigger Lun/Mer/Ven).
  */
-function riprovaFonteV5(fonteId) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function riprovaFonteV5(fonteId, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) {
     return { ok:false, error:'forbidden' };
   }
   try {
@@ -3180,7 +3498,7 @@ function digestBandiV5(n, toEmail) {
 
     var htmlBody = '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#FAF8F4;font-family:Georgia,serif">'
       + '<div style="max-width:700px;margin:0 auto;padding:32px 16px">'
-      + '<p style="font-family:sans-serif;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#9A958B">Osservatorio Culturale · Duemilamusei</p>'
+      + '<p style="font-family:sans-serif;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#9A958B">Osservatorio Culturale · Sinopia</p>'
       + '<h1 style="font-size:36px;font-weight:500;letter-spacing:-0.02em;color:#1A1815;margin:0 0 4px">Radar <em>Bandi</em></h1>'
       + '<p style="font-size:14px;color:#6E6A62;margin:0 0 32px">' + ts + ' · ' + bandi.length + ' bandi monitorati</p>'
       + '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-top:2px solid #1A1815">'

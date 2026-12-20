@@ -70,17 +70,16 @@ function getPodcastRecenti(limit) {
  * @return {Object} payload home (vedi contratto sotto)
  */
 function getHomepageDataV42() {
-  // v4.18.60 — Cache 30min per evitare 3+ full-sheet scan ad ogni caricamento
-  var HP_CACHE_KEY = 'oc_homepage_cache_v1';
-  var HP_CACHE_TTL = 30 * 60 * 1000; // 30 minuti
+  if (typeof _initLegacyConsts_ === 'function') _initLegacyConsts_();
+  // v4.22 PERF — CacheService (100KB, TTL nativo) al posto di PropertiesService (9KB, TTL manuale)
+  var HP_CACHE_KEY = 'oc_hp_v5'; // v4.22.2 — esclusi bandi senza scadenza
+  var HP_CACHE_TTL_SEC = 1800; // 30 minuti
   try {
-    var cached = PropertiesService.getScriptProperties().getProperty(HP_CACHE_KEY);
+    var cached = CacheService.getScriptCache().get(HP_CACHE_KEY);
     if (cached) {
       var c = JSON.parse(cached);
-      if (c._expiresAt && c._expiresAt > Date.now()) {
-        c._fromCache = true;
-        return c;
-      }
+      c._fromCache = true;
+      return c;
     }
   } catch(_) { /* cache miss, procedi normalmente */ }
 
@@ -104,10 +103,10 @@ function getHomepageDataV42() {
     });
   } catch(e) { news = []; }
 
-  // --- Bandi ---
+  // --- Bandi --- (v4.27.32: usa getBandiListV42 che rispetta il flag Bandi_v5)
   var bandi = [];
   try {
-    bandi = (typeof getBandiRadar === 'function') ? (getBandiRadar() || []) : [];
+    bandi = (typeof getBandiListV42 === 'function') ? (getBandiListV42(500) || []) : [];
   } catch(e) { bandi = []; }
 
   // --- Podcast ---
@@ -218,12 +217,9 @@ function getHomepageDataV42() {
     // Fonti attive: RSS dal foglio Fonti + sorgenti bandi statiche
     var fontiFoglio = 0;
     try {
-      var shFonti = getMainSS().getSheetByName('Fonti');
-      if (shFonti && shFonti.getLastRow() > 1) {
-        var fVals = shFonti.getRange(2, 1, shFonti.getLastRow()-1, shFonti.getLastColumn()).getValues();
-        var fHead = shFonti.getRange(1,1,1,shFonti.getLastColumn()).getValues()[0];
-        var iAtt = fHead.indexOf('Attiva');
-        fontiFoglio = fVals.filter(function(r){ return iAtt<0 || r[iAtt]===true || r[iAtt]==='TRUE'; }).length;
+      // Conta le fonti news/podcast/video dall'archivio unico FontiFeed (non piu' dal legacy 'Fonti')
+      if (typeof getFeedSources === 'function') {
+        fontiFoglio = getFeedSources('rss').length + getFeedSources('podcast').length + getFeedSources('video').length;
       }
     } catch(eF){}
     var fontiBandi = (typeof TUTTE_LE_FONTI_BANDI !== 'undefined') ? TUTTE_LE_FONTI_BANDI.length : 0;
@@ -303,24 +299,13 @@ function getHomepageDataV42() {
     badges:          badges
   };
 
-  // v4.18.60 — Salva in cache solo dati leggeri (badges, stats, ambiti counts)
-  // Il payload completo (con array news/bandi) supera 9KB PropertiesService.
-  // Cachiamo solo la struttura senza gli array di contenuti.
+  // v4.22 PERF — CacheService supporta fino a 100KB: cachiamo il payload completo
   try {
-    var cachePayload = {
-      _expiresAt: Date.now() + HP_CACHE_TTL,
-      dataOggi: result.dataOggi,
-      ultimaScansione: result.ultimaScansione,
-      nuoviOggi: result.nuoviOggi,
-      scanner: result.scanner,
-      badges: result.badges,
-      ambiti: result.ambiti,
-      bandiUrgenti: result.bandiUrgenti.slice(0, 4),  // max 4 urgenti
-      news: result.news,       // solo top 5, gia slice
-      podcast: result.podcast  // solo top 3, gia slice
-    };
-    PropertiesService.getScriptProperties().setProperty(HP_CACHE_KEY, JSON.stringify(cachePayload));
-  } catch(_) { /* quota superata, skip cache */ }
+    var cacheJson = JSON.stringify(result);
+    if (cacheJson.length < 95000) { // margine sicurezza sotto i 100KB
+      CacheService.getScriptCache().put(HP_CACHE_KEY, cacheJson, HP_CACHE_TTL_SEC);
+    }
+  } catch(_) { /* cache write fail, non bloccante */ }
 
   return result;
 }
@@ -368,12 +353,10 @@ function getAmbitoDataV42(ambitoId) {
     });
   } catch(e) { news = []; }
 
-  // === BANDI ===
-  // FIX Sprint 1.2 (v4.7.2): mapping con _pickV42_ robusto. getBandiRadar() ora include
-  // la chiave 'ambito' (vedi modifica Codice.gs). Esclude i bandi archiviati.
+  // === BANDI === (v4.27.32: migrato a getBandiListV42 per coerenza con Bandi_v5)
   var bandi = [];
   try {
-    var bAll = (typeof getBandiRadar === 'function') ? (getBandiRadar() || []) : [];
+    var bAll = (typeof getBandiListV42 === 'function') ? (getBandiListV42(500) || []) : [];
     var bFiltered = bAll.filter(function(b){
       var stato = _pickV42_(b, ['statoRecord','StatoRecord','STATO_RECORD','stato_record']);
       if (String(stato || '').toLowerCase() === 'archiviato') return false;
@@ -494,9 +477,9 @@ function getGlobalSearchV42(q) {
     }
   } catch(e) {}
 
-  // Bandi
+  // Bandi (v4.27.32: migrato a getBandiListV42)
   try {
-    var b = (typeof getBandiRadar === 'function') ? (getBandiRadar() || []) : [];
+    var b = (typeof getBandiListV42 === 'function') ? (getBandiListV42(500) || []) : [];
     for (var j=0;j<b.length && bOut.length<20;j++){
       var tb = (b[j].titolo || b[j].Titolo || '').toString().toLowerCase();
       var eb = (b[j].ente || b[j].Ente || '').toString().toLowerCase();
@@ -603,21 +586,16 @@ function _debugBandiKeysV42_() {
   }
 }
 
+// v4.20 — Derivati da OC_AMBITI
 function ambitoColorV42_(id) {
-  // Coerente con AMBITO_COLOR del Code.gs esistente
-  var map = { 1:'#534AB7', 2:'#0F6E56', 3:'#185FA5', 4:'#854F0B', 5:'#0E7490' };
-  return map[Number(id)] || '#6B7280';
+  if (typeof OC_AMBITI === 'undefined') return '#666';
+  var a = OC_AMBITI.find(function(x){ return x.id == id; });
+  return a ? a.color : '#666';
 }
 function ambitoLblV42_(id) {
-  // Versione breve per tag/badge
-  var map = {
-    1:'Tendenze',
-    2:'Accessibilita',
-    3:'Mostre',
-    4:'Comunita',
-    5:'AI Cultura'
-  };
-  return map[Number(id)] || '—';
+  if (typeof OC_AMBITI === 'undefined') return 'Ambito ' + id;
+  var a = OC_AMBITI.find(function(x){ return x.id == id; });
+  return a ? a.nomeBreve : ('Ambito ' + id);
 }
 function formatDataBreveV42_(d) {
   if (!d) return '—';
@@ -721,5 +699,70 @@ function settoreToAmbitoId_(settore, titolo, ente) {
  * Esegui da editor GAS: Seleziona funzione `migraBandiAmbito` -> Esegui.
  */
 // migraBandiAmbito() RIMOSSA da Addon_v42 (v4.18.55) — versione corretta è in Codice.js
-// Questa versione usava getMainSS() invece di getSheetRadar() (spreadsheet sbagliato).
+
+// ============================================================================
+// v4.22 PERF — getHomePayload: bundle di 6 chiamate homepage in 1 round-trip
+// Fonde: getHomepageDataV42 + getUltimiBandiMonitorati + getVideoListV42 +
+//        getLibriListV42 + getSocialWall + getCapitaliRemember
+// ============================================================================
+
+/**
+ * @return {Object} { homepage, ultimiBandi, video, libri, social, capitali }
+ */
+function getHomePayload() {
+  // v4.22 — Init config per esecuzioni google.script.run (non passano da doGet/doPost)
+  if (typeof _initLegacyConsts_ === 'function') _initLegacyConsts_();
+  var result = {};
+
+  // 1) Homepage principale (news, bandi urgenti, badges, ambiti, stats)
+  try {
+    result.homepage = (typeof getHomepageDataV42 === 'function') ? getHomepageDataV42() : {};
+  } catch(e) {
+    result.homepage = { error: e.message };
+    Logger.log('[getHomePayload] getHomepageDataV42 err: ' + e.message);
+  }
+
+  // 2) Ultimi bandi monitorati (card home)
+  try {
+    result.ultimiBandi = (typeof getUltimiBandiMonitorati === 'function') ? getUltimiBandiMonitorati(6) : [];
+  } catch(e) {
+    result.ultimiBandi = [];
+    Logger.log('[getHomePayload] getUltimiBandiMonitorati err: ' + e.message);
+  }
+
+  // 3) Video (cache completa, home mostra top 4)
+  try {
+    result.video = (typeof getVideoListV42 === 'function') ? getVideoListV42(300) : [];
+  } catch(e) {
+    result.video = [];
+    Logger.log('[getHomePayload] getVideoListV42 err: ' + e.message);
+  }
+
+  // 4) Libri (cache completa, home mostra top 4)
+  try {
+    result.libri = (typeof getLibriListV42 === 'function') ? getLibriListV42(500) : [];
+  } catch(e) {
+    result.libri = [];
+    Logger.log('[getHomePayload] getLibriListV42 err: ' + e.message);
+  }
+
+  // 5) Social Wall
+  try {
+    result.social = (typeof getSocialWall === 'function') ? getSocialWall() : { posts: [] };
+  } catch(e) {
+    result.social = { posts: [] };
+    Logger.log('[getHomePayload] getSocialWall err: ' + e.message);
+  }
+
+  // 6) Capitali Italiane
+  try {
+    result.capitali = (typeof getCapitaliRemember === 'function') ? getCapitaliRemember({ limit: 5 }) : { list: [] };
+  } catch(e) {
+    result.capitali = { list: [] };
+    Logger.log('[getHomePayload] getCapitaliRemember err: ' + e.message);
+  }
+
+  return result;
+}
+
 // ============================================================

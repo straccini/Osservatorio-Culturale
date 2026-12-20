@@ -38,11 +38,14 @@ var GAL_BANDI_PATHS = [
   '/news/', '/category/bandi/'
 ];
 
-// Keywords inclusione (ambito culturale/territoriale)
-var GAL_KW_INCLUDE = /cultur|teatr|spettacol|muse[oi]|esposizion|restaur|recupero.?storico|mulin[oi]|borgh[io]|cammin[oi]|sentierist|artigianat|laborator.?creativ|turismo.?cultural|archeolog|tradizion.?local|bibliotec|patrimoni|beni.?cultural|rigenerazion|valorizzazion|paesagg|storico.?artist|architettur|monumento|festival|rassegn|evento.?cultural|genius.?loci|identit|artigian|botteg|mestier|saper.?fare|enogastronom|produzioni.?tipic|leader|sviluppo.?local|gal|azione.?locale/i;
+// v4.20 — Keywords inclusione STRETTA: solo cultura, musei, beni culturali, turismo culturale
+// Allineate al prompt AG1 (AgentConfig.js). Rimossi termini troppo generici
+// (leader, sviluppo locale, GAL, azione locale, identit, artigian generico)
+// che matchavano il 90% dei bandi GAL senza pertinenza reale.
+var GAL_KW_INCLUDE = /muse[oi]|museal|beni.?cultural|patrimoni.?cultural|turismo.?cultural|archeolog|restaur.?conserv|allestiment|valorizzazion.?cultural|digitalizzazion.?cultural|accessibilit.{0,5}cultur|teatr|spettacol.?dal.?vivo|esposizion|bibliotec|archivi.?storic|monument.?storic|storico.?artist|festival.?cultural|evento.?cultural|rassegn.?cultural|heritage|borgh.{0,3}storic|rigenerazion.?urban.?cultur|paesagg.?cultural|ecomuseo|recupero.?storic|genius.?loci|enogastronom.?cultural|turismo.?esperienzi|turismo.?sostenibil|percors.?cultur|itinerar.?cultur/i;
 
-// Keywords esclusione (zootecnia pura)
-var GAL_KW_EXCLUDE = /trattor[ei]|stall[ae]|fienagion|caseific|mungitr|allevament[oi]|concim[ei]|zootecn|aratr[oi]|biomassa.?agricol|pesticid|fitosanitar|irrigazion.?intensiv|suinicol|avicol|bovini|ovini|mangim/i;
+// Keywords esclusione (agricoltura, zootecnia, infrastrutture non culturali)
+var GAL_KW_EXCLUDE = /trattor[ei]|stall[ae]|fienagion|caseific|mungitr|allevament[oi]|concim[ei]|zootecn|aratr[oi]|biomassa.?agricol|pesticid|fitosanitar|irrigazion.?intensiv|suinicol|avicol|bovini|ovini|mangim|fognatur|acquedott|depurator|fotovoltaic|eolico|biometan|banda.?larg|fibra.?ottic|agroalimentar[ei](?!.*cultur)|agroindustr|olivicol|viticol(?!.*cultur)|cerealicol|orticol/i;
 
 // ============================================================================
 // ESECUZIONE
@@ -52,9 +55,7 @@ var GAL_KW_EXCLUDE = /trattor[ei]|stall[ae]|fienagion|caseific|mungitr|allevamen
  * Scansiona batch di 10 GAL con data piu vecchia.
  */
 function galRunOggi() {
-  // Auto-archivia bandi scaduti prima della scansione
-  try { autoArchiviaBandiScaduti(); } catch(_) {}
-
+  // v4.20 — autoArchiviaBandiScaduti rimosso: centralizzato in sasRun (AgentSupervisore)
   var sheet = _galGetSheet_();
   if (!sheet) return { ok: false, error: 'Foglio ' + GAL_SHEET_NAME + ' non trovato. Lancia galSetupSheet().' };
 
@@ -191,8 +192,8 @@ function _galScanSingle_(gal, existingUrls) {
   bandi.forEach(function(b) {
     if (!b.link || existingUrls[b.link.toLowerCase()]) return;
 
-    var isCulturale = _galIsCulturale_(b.titolo, b.descrizione);
-    if (!isCulturale) return;
+    var ambito = _galIsCulturale_(b.titolo, b.descrizione);
+    if (!ambito) return;
 
     _galSaveBando_({
       titolo: b.titolo,
@@ -201,7 +202,8 @@ function _galScanSingle_(gal, existingUrls) {
       urlBando: b.link,
       sommario: b.descrizione,
       scadenza: b.scadenza,
-      fonteNome: 'GAL ' + gal.nome
+      fonteNome: 'GAL ' + gal.nome,
+      ambito: ambito
     });
     existingUrls[b.link.toLowerCase()] = true;
     result.nuovi++;
@@ -316,11 +318,21 @@ function _galFindDate_(text) {
 // FILTRO SEMANTICO CULTURALE
 // ============================================================================
 
+/**
+ * v4.20 — Filtro semantico stretto + classificazione ambito.
+ * Ritorna false se non pertinente, oppure il numero ambito (1-5).
+ */
 function _galIsCulturale_(titolo, descrizione) {
   var testo = (titolo + ' ' + (descrizione || '')).toLowerCase();
   if (GAL_KW_EXCLUDE.test(testo)) return false;
-  if (GAL_KW_INCLUDE.test(testo)) return true;
-  return false;
+  if (!GAL_KW_INCLUDE.test(testo)) return false;
+
+  // Classificazione ambito in base ai match
+  if (/accessibilit|inclusio|barriere|disabilit|lingua.?dei.?segni/i.test(testo)) return 2; // Inclusione
+  if (/allestiment|esposizion|collezioni|mostre|restaur|conserv/i.test(testo)) return 3;     // Programma
+  if (/comunit|partecipaz|welfare|rigenerazion|ecomuseo|co.?progett/i.test(testo)) return 4; // Comunita
+  if (/digital|innovazion|tecnolog|smart|virtual|immersiv|ai\b/i.test(testo)) return 5;      // Digital
+  return 1; // Default: Identita e narrazione
 }
 
 // ============================================================================
@@ -333,6 +345,7 @@ function _galFetch_(url) {
       muteHttpExceptions: true,
       followRedirects: true,
       validateHttpsCertificates: false,
+      deadline: 10,
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; SinopiaGALBot/1.0)',
         'Accept': 'text/html,*/*'
@@ -356,14 +369,16 @@ function _galSaveBando_(b) {
       String(b.ente || ''),
       'Locale', // livello
       String(b.regione || ''),
-      'Bandi GAL', // settore
-      b.scadenza || '', '', '', '',
-      'GAL', // scanner
+      'Bandi GAL', // settore (col 8 = Settore)
+      // v5.4 FIX — allineamento colonne: Soggetti(9), Importo(10), Cofin(11), Scadenza(12).
+      // Prima la scadenza finiva in Soggetti(9) e la colonna Scadenza restava vuota → "Data n.d.".
+      '', '', '', b.scadenza || '',
+      'GAL', // scanner (col 13 = FonteID)
       String(b.fonteNome || ''),
       String(b.urlBando || ''),
       '', '', '',
       String(b.sommario || '').substring(0, 500),
-      1, // ambito (Identita)
+      b.ambito || 1, // ambito (classificato da _galIsCulturale_)
       '', 'nuovo_da_triage', 'attivo', false, false, ''
     ]);
   } catch (e) { Logger.log('[GAL] save: ' + e.message); }
@@ -441,15 +456,15 @@ function _galRowToObj_(head, row, rowNum) {
 // ============================================================================
 
 function galSetupTrigger() {
+  // v4.20 — autoArchiviaBandiScaduti trigger rimosso: centralizzato in sasRun (AgentSupervisore)
   try {
     ScriptApp.getProjectTriggers().forEach(function(t) {
       var fn = t.getHandlerFunction();
       if (fn === 'galRunOggi' || fn === 'autoArchiviaBandiScaduti') ScriptApp.deleteTrigger(t);
     });
     ScriptApp.newTrigger('galRunOggi').timeBased().everyDays(1).atHour(6).nearMinute(15).create();
-    ScriptApp.newTrigger('autoArchiviaBandiScaduti').timeBased().everyDays(1).atHour(4).nearMinute(0).create();
-    Logger.log('[GAL] Trigger: galRunOggi 06:15 + autoArchiviaBandiScaduti 04:00');
-    return { ok: true, triggers: ['galRunOggi 06:15', 'autoArchiviaBandiScaduti 04:00'] };
+    Logger.log('[GAL] Trigger: galRunOggi 06:15');
+    return { ok: true, triggers: ['galRunOggi 06:15'] };
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
@@ -519,7 +534,7 @@ function galVerificaUrl() {
     try {
       var resp = UrlFetchApp.fetch(url, {
         muteHttpExceptions: true, followRedirects: true,
-        validateHttpsCertificates: false,
+        validateHttpsCertificates: false, deadline: 10,
         headers: { 'User-Agent': 'SinopiaGALBot/1.0' }
       });
       var code = resp.getResponseCode();
@@ -558,44 +573,9 @@ function galVerificaUrl() {
  * Archivia se la data di scadenza e passata (giorno stesso incluso).
  */
 function autoArchiviaBandiScaduti() {
-  var oggi = new Date();
-  oggi.setHours(23, 59, 59, 999); // fine giornata: archivia anche quelli che scadono oggi
-  var totale = 0;
-
-  try {
-    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
-
-    // 1. Bandi_v5 (colonna 12 = Scadenza, colonna 23 = StatoRecord)
-    totale += _archiviaScadutiSheet_(ss, 'Bandi_v5', 12, 23, oggi);
-
-    // 2. RADAR BANDI legacy (se ancora esiste, non ancora migrato)
-    var shRadar = ss.getSheetByName('RADAR BANDI');
-    if (shRadar) {
-      var head = shRadar.getRange(1, 1, 1, shRadar.getLastColumn()).getValues()[0];
-      var iScad = -1, iStato = -1;
-      for (var c = 0; c < head.length; c++) {
-        var h = String(head[c]).toLowerCase();
-        if (h === 'scadenza') iScad = c + 1;
-        if (h === 'statorecord' || h === 'stato') iStato = c + 1;
-      }
-      if (iScad > 0 && iStato > 0) {
-        totale += _archiviaScadutiSheet_(ss, 'RADAR BANDI', iScad, iStato, oggi);
-      }
-    }
-
-    if (totale > 0) {
-      Logger.log('[AUTO-ARCH] Archiviati ' + totale + ' bandi scaduti');
-      if (typeof _tgSend_ === 'function') {
-        try { _tgSend_('Archiviati automaticamente ' + totale + ' bandi scaduti'); } catch(_) {}
-      }
-    } else {
-      Logger.log('[AUTO-ARCH] Nessun bando scaduto da archiviare');
-    }
-  } catch(e) {
-    Logger.log('[AUTO-ARCH] Errore: ' + e.message);
-  }
-
-  return { ok: true, archiviati: totale };
+  // v4.20 DEPRECATO — usare cleanupBandiV5Scaduti
+  Logger.log('[DEPRECATO] autoArchiviaBandiScaduti — usare cleanupBandiV5Scaduti()');
+  return { ok: false, deprecato: true };
 }
 
 function _archiviaScadutiSheet_(ss, sheetName, colScadenza, colStato, oggi) {

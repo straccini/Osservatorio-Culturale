@@ -3,7 +3,7 @@
  *  CRM_v1.gs — Lead scoring + CRM lite Duemilamusei
  * ============================================================================
  *  Sprint 4 (2026-05-11)
- *  Autore: Claude (Cowork) per Silvano Straccini / Duemilamusei
+ *  Autore: Claude (Cowork) per Silvano Straccini / Sinopia
  *
  *  Scopo: tracciare lead Matrix con scoring automatico secondo tabella decisa
  *  nel Piano di Sviluppo v4.14 -> v5.0 (Parte III).
@@ -101,6 +101,19 @@ function _crmFindRow_(sh, responseId) {
 // Se score >= soglia hot e mai notificato Telegram, manda notifica.
 // ============================================================================
 
+// v4.23 SICUREZZA — Gate per funzioni sensibili invocabili via google.script.run
+// su deploy ANONIMO. Ritorna true solo con token di sessione editor/admin (livello >= 2).
+function _requireAdminGSR_(token) {
+  try {
+    if (!token) return false;
+    if (typeof getRuoloCorrente === 'function') {
+      var u = getRuoloCorrente(token, token);
+      if (u && Number(u.livello) >= 2) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
 function crm_recordEvent(responseId, evento, delta, meta) {
   try {
     if (!responseId) return { ok: false, error: 'responseId mancante' };
@@ -147,7 +160,7 @@ function crm_recordEvent(responseId, evento, delta, meta) {
     // Notifica Telegram se hot e non ancora notificato
     var curRow = sh.getRange(row, 1, 1, CRM_HEADERS.length).getValues()[0];
     if (Number(curRow[5]) >= CRM_SOGLIA_HOT && !curRow[12]) {
-      crm_notifyHotLead(responseId);
+      _crm_notifyHotLead_(responseId);
       sh.getRange(row, 13).setValue(now);
     }
 
@@ -190,6 +203,7 @@ function crm_getLeadScore(responseId) {
 function crm_listLeads(filtro) {
   try {
     filtro = filtro || {};
+    if (!_requireAdminGSR_(filtro.token || null)) return { ok:false, error:'forbidden' }; // v4.23 SEC: no PII a anonimi
     var sh = _crmGetSheet_();
     var vals = sh.getDataRange().getValues();
     var out = [];
@@ -213,7 +227,9 @@ function crm_listLeads(filtro) {
 // MAIN: crm_notifyHotLead(responseId) - notifica Telegram a Silvano
 // ============================================================================
 
-function crm_notifyHotLead(responseId) {
+// v4.23 — Interna (prefisso _): non più invocabile da google.script.run.
+// v4.23 PRIVACY — niente email/nome verso Telegram (server extra-UE): solo dati non identificativi.
+function _crm_notifyHotLead_(responseId) {
   try {
     var lead = crm_getLeadScore(responseId);
     if (!lead.ok || !lead.found) return { ok: false, error: 'lead non trovato' };
@@ -223,17 +239,16 @@ function crm_notifyHotLead(responseId) {
     msg += 'Score: *' + lead.score + ' pt* (' + lead.stato.toUpperCase() + ')\n';
     if (lead.museo)   msg += 'Museo: ' + lead.museo + '\n';
     if (lead.regione) msg += 'Regione: ' + lead.regione + '\n';
-    if (lead.email)   msg += 'Email: ' + lead.email + '\n';
-    if (lead.nome)    msg += 'Nome: ' + lead.nome + '\n';
+    msg += 'Rif. interno: ' + responseId + '\n'; // niente email/nome: aprire il CRM per il contatto
     msg += '\nUltimo evento: ' + (lead.ultimoEvento || '-') + '\n';
     msg += 'Eventi totali: ' + (lead.history ? lead.history.length : 0);
-    msg += '\n\n_Contattare entro 7 giorni se SQL, 3 giorni se HOT._';
+    msg += '\n\n_Apri il CRM per email/nome. Contattare entro 7gg se SQL, 3gg se HOT._';
 
     sendTelegram(msg);
-    Logger.log('crm_notifyHotLead: notifica inviata per ' + responseId);
+    Logger.log('_crm_notifyHotLead_: notifica inviata per ' + responseId);
     return { ok: true, responseId: responseId, score: lead.score };
   } catch(e) {
-    Logger.log('crm_notifyHotLead ERRORE: ' + e.message);
+    Logger.log('_crm_notifyHotLead_ ERRORE: ' + e.message);
     return { ok: false, error: e.message };
   }
 }
@@ -242,8 +257,9 @@ function crm_notifyHotLead(responseId) {
 // MAIN: crm_unsubscribe(email) - STOP totale + cancellazione 30gg
 // ============================================================================
 
-function crm_unsubscribe(email) {
+function crm_unsubscribe(email, token) {
   try {
+    if (!_requireAdminGSR_(token || null)) return { ok:false, error:'forbidden' }; // v4.23 SEC
     if (!email) return { ok: false, error: 'email mancante' };
     var sh = _crmGetSheet_();
     var vals = sh.getDataRange().getValues();
@@ -263,7 +279,7 @@ function crm_unsubscribe(email) {
         JSON.stringify({email: emailLow, ts: new Date().toISOString(), records: found})
       );
     } catch(e) {}
-    return { ok: true, email: emailLow, records: found, message: 'Cancellazione completa entro 30gg' };
+    return { ok: true, email: emailLow, records: found, message: 'Disiscritto (stato aggiornato). Per la cancellazione totale dei dati usa la funzione "Cancella i miei dati".' };
   } catch(e) { return { ok: false, error: e.message }; }
 }
 
@@ -290,9 +306,18 @@ function crm_onMatrixOptIn(responseId, email, nome, preferences) {
     preferences = preferences || {};
     var delta = 0;
     var ev = [];
-    if (preferences.contatto_consulenziale) { delta += 30; ev.push('optin_followup'); }
-    if (preferences.digest_tematico)        { delta += 5;  ev.push('optin_tematico'); }
-    if (delta === 0) delta = 1;  // basic opt-in
+    // v4.20.x — Riconosce le chiavi REALI del questionario (D12.1) oltre alle legacy.
+    // Interesse a bandi/avvisi = segnale consulenziale forte (core business Duemilamusei)
+    // -> lead caldo (+30) e alert Telegram. Interesse a contenuti -> +5.
+    var BANDI_KEYS   = ['contatto_consulenziale','bandi_pnrr_mic','bandi_fondazioni',
+                        'bandi_regionali','bandi_europei','avvisi_locali'];
+    var CONTENT_KEYS = ['digest_tematico','casi_studio','podcast_tematici','webinar',
+                        'matrix_aggiornamenti','convegni_eventi'];
+    var wantsBandi   = BANDI_KEYS.some(function(k){ return preferences[k]; });
+    var wantsContent = CONTENT_KEYS.some(function(k){ return preferences[k]; });
+    if (wantsBandi)   { delta += 30; ev.push('optin_followup'); }
+    if (wantsContent) { delta += 5;  ev.push('optin_tematico'); }
+    if (delta === 0) delta = 1;  // basic opt-in (solo email lasciata)
 
     var sh = _crmGetSheet_();
     var row = _crmFindRow_(sh, responseId);

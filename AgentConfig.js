@@ -18,7 +18,7 @@ var OC_AGENTI = [
   {
     id: 1,
     codice: 'AG1',
-    nome: 'Radar Bandi & Finanziamenti',
+    nome: 'Bandi & Finanziamenti',
     nomeBreve: 'Bandi',
     descrizione: 'Monitora bandi, finanziamenti e opportunita per musei e luoghi della cultura',
     ambiti: [1, 2, 3, 4, 5],  // trasversale
@@ -27,15 +27,15 @@ var OC_AGENTI = [
     color: '#C8102E',
     icon: '🎯',
     fontiCategorie: ['ministero', 'regione', 'ue', 'aggregatore', 'fondazione', 'associazione', 'rivista'],
-    fontiTipo: ['HTML', 'RSS'],
+    fontiTipo: ['HTML', 'RSS', 'API'],
     scanFrequenza: 'ogni_6h',
-    emailFrequenza: 'settimanale',  // lunedi
-    emailGiorni: [1],  // 1=lunedi
+    emailFrequenza: 'settimanale',  // martedi (v4.24: spostato da lunedi per evitare doppio invio)
+    emailGiorni: [2],  // 2=martedi
     emailOra: 7,
     maxContenuti: 10,
-    promptSpecializzato: 'Sei esperto di finanziamenti pubblici per la cultura. Estrai SOLO bandi/avvisi/call pertinenti a: musei, patrimonio culturale, turismo culturale, digitalizzazione beni culturali, accessibilita, valorizzazione territoriale. Regioni prioritarie: Marche, Umbria, Puglia, Sardegna, Emilia-Romagna.',
+    promptSpecializzato: 'Sei esperto di finanziamenti pubblici per la cultura e i musei. Estrai SOLO bandi/avvisi/call pertinenti a: musei, cultura, beni culturali, progettazione culturale, progettazione museale, patrimonio culturale, allestimenti e musealizzazione, valorizzazione e accessibilita dei luoghi della cultura, digitalizzazione dei beni culturali, turismo culturale. SCARTA tutto il resto (agricoltura, industria, startup generiche, edilizia non culturale, ecc.). Per ogni bando rilevante riporta: titolo, ente, scadenza, importo, regione, url. Regioni prioritarie: Marche, Umbria, Puglia, Sardegna, Emilia-Romagna.',
     ctaText: 'Vuoi una pre-progettazione gratuita su questo bando?',
-    ctaUrl: 'mailto:s.straccini@gmail.com?subject=Pre-progettazione bando'
+    ctaUrl: 'mailto:sinopiaconsulting@gmail.com?subject=Pre-progettazione bando'
   },
   {
     id: 2,
@@ -71,7 +71,7 @@ var OC_AGENTI = [
     matrixDims: ['D1', 'D2', 'D4', 'D5'],
     lineaServizio: 'LS2',
     color: '#FF6F00',
-    icon: '����',
+    icon: '\uD83D\uDCA1',
     fontiCategorie: ['innovazione', 'internazionale', 'ricerca', 'editoriale'],
     fontiTipo: ['RSS'],
     scanFrequenza: 'ogni_12h',
@@ -249,4 +249,43 @@ function getAgentCalendar(year, month) {
     });
   }
   return result;
+}
+
+// ============================================================================
+// v4.22 — Fonti agenti per matrice admin (read-only)
+// ============================================================================
+
+/**
+ * Ritorna le fonti degli agenti in formato compatibile con la matrice Fonti.
+ * Ogni agente diventa una riga con: nome, descrizione filtri, contenitori target.
+ * @return {Object} { ok, fonti: [{id, nome, codice, url, tipo, stato, ...}] }
+ */
+function getAgentFontiForMatrix() {
+  if (typeof OC_AGENTI === 'undefined') return { ok: false, error: 'OC_AGENTI non definito' };
+  var fonti = OC_AGENTI.map(function(ag) {
+    return {
+      id: 'AGENT_' + ag.codice,
+      nome: ag.nome,
+      codice: ag.codice,
+      url: 'Filtro: ' + (ag.fontiCategorie || []).join(', '),
+      tipo: (ag.fontiTipo || []).join('/'),
+      stato: 'agente',
+      attiva: true,
+      descrizione: ag.descrizione || '',
+      fontiCategorie: ag.fontiCategorie || [],
+      fontiTipo: ag.fontiTipo || [],
+      matrixDims: ag.matrixDims || [],
+      alimentaBandi: (ag.fontiCategorie || []).some(function(c) {
+        return ['ministero','regione','ue','aggregatore','fondazione','associazione'].indexOf(c) >= 0;
+      }),
+      alimentaNews: (ag.fontiCategorie || []).some(function(c) {
+        return ['istituzionale','editoriale','settoriale','innovazione','internazionale','ricerca','welfare','accessibilita','audience','sociale','digital','ai','tech','normativa','standard'].indexOf(c) >= 0;
+      }),
+      alimentaPodcast: false,
+      alimentaVideo: false,
+      recordTotali: null,
+      ultimoPrelievoReale: null
+    };
+  });
+  return { ok: true, fonti: fonti };
 }

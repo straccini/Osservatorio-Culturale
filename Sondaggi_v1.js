@@ -148,6 +148,10 @@ function getSondaggioSchema(codice) {
  * @param {Object} data — { codice, risposte, nota, email, consent, museoNome }
  */
 function saveSondaggio(data) {
+  var sessioneResult = null;
+  if (typeof _rateLimited_ === 'function' && _rateLimited_('sondaggio', 10, 3600)) {
+    return { ok: false, error: 'Troppe richieste. Riprova tra qualche minuto.' };
+  }
   try {
     if (!data || !data.codice) return { ok:false, error:'codice sondaggio mancante' };
     if (!data.risposte || typeof data.risposte !== 'object') return { ok:false, error:'risposte mancanti' };
@@ -173,10 +177,10 @@ function saveSondaggio(data) {
       sondaggio.codice,
       sondaggio.nome,
       JSON.stringify(data.risposte),
-      String(data.nota || ''),
-      String(data.email || ''),
+      _sanitizeForCell_(data.nota || ''),
+      _sanitizeForCell_(data.email || ''),
       data.consent === true ? true : false,
-      String(data.museoNome || ''),
+      _sanitizeForCell_(data.museoNome || ''),
       ''
     ]);
 
@@ -185,7 +189,6 @@ function saveSondaggio(data) {
       try { _emailNotificaSondaggio_(sondaggio, data, responseId, scoreSintetico); } catch(eMail) { Logger.log('Mail notifica: ' + eMail.message); }
 
       // Sblocco sessione permanente (come Matrix)
-      var sessioneResult = null;
       try {
         if (typeof createSessione === 'function') {
           sessioneResult = createSessione(data.email, 'sondaggio_' + sondaggio.codice);

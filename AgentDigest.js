@@ -68,6 +68,12 @@ function _sendForAgent_(agenteId, opts) {
   var agent = getAgentConfig(agenteId);
 
   try {
+    // v4.24 — Lock anti-concurrent: impedisce invio simultaneo con sendDigestAuto2coorti
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(10000)) {
+      Logger.log('[AgentDigest] Altro invio in corso (lock), skip ' + (agent ? agent.codice : agenteId));
+      return { ok: false, agenteId: agenteId, error: 'lock_attivo' };
+    }
     // 1. Carica destinatari (musei profilati con opt-in per questo agente)
     var destinatari = _getAgentRecipients_(agenteId);
     if (opts.maxDestinatari) destinatari = destinatari.slice(0, opts.maxDestinatari);
@@ -90,10 +96,21 @@ function _sendForAgent_(agenteId, opts) {
     // 2. Per ogni destinatario, calcola contenuti rilevanti e invia
     var inviati = 0, errori = 0;
     var deliverySheet = opts.dryRun ? null : _getOrCreateDeliverySheet_();
+    var _ddAgentItems = []; // v4.27.48 — contenuti effettivamente inviati nel run (per il registro)
 
     destinatari.forEach(function(dest) {
       try {
+        if (typeof _digestWasRecentlySent_ === 'function' && _digestWasRecentlySent_(dest.email)) {
+          Logger.log('[DIGEST] Skip (dedup): ' + dest.email);
+          return;
+        }
         var relevant = getRelevantContent(dest.email, agenteId, agent.maxContenuti || 10);
+        // v4.27.48 — ANTI-RIPETIZIONE coorte 'profilati': via i contenuti già
+        // usciti nelle email profilate (lo snapshot è unico per il run, quindi
+        // tutti i destinatari di questo giro vedono lo stesso bacino).
+        if (relevant && relevant.ok && typeof ddFilterNotSent === 'function') {
+          relevant.items = ddFilterNotSent('profilati', 'item', relevant.items);
+        }
         if (!relevant.ok || relevant.items.length === 0) return;
 
         var html = _buildAgentEmailHtml_(agent, relevant.items, dest, relevant.museo);
@@ -106,8 +123,10 @@ function _sendForAgent_(agenteId, opts) {
             subject: subject,
             htmlBody: html,
             name: 'Sinopia · Osservatorio Culturale',
-            replyTo: 's.straccini@gmail.com'
+            replyTo: 'sinopiaconsulting@gmail.com'
           });
+
+          if (typeof _digestMarkSent_ === 'function') _digestMarkSent_(dest.email, 'agent_' + agent.codice);
 
           // Log
           if (deliverySheet) {
@@ -119,6 +138,7 @@ function _sendForAgent_(agenteId, opts) {
           if (typeof crm_recordEvent === 'function') {
             crm_recordEvent(dest.responseId || dest.email, 'digest_sent', 1, { agente: agent.codice });
           }
+          _ddAgentItems = _ddAgentItems.concat(relevant.items); // v4.27.48
         }
         inviati++;
       } catch(eMail) {
@@ -130,10 +150,18 @@ function _sendForAgent_(agenteId, opts) {
       }
     });
 
+    // v4.27.48 — registra nel registro DigestInviati i contenuti usciti verso
+    // la coorte 'profilati' (marcatura a fine run, una sola volta).
+    if (!opts.dryRun && _ddAgentItems.length && typeof ddMarkSent === 'function') {
+      try { ddMarkSent('profilati', { item: _ddAgentItems }); } catch(eDD) { Logger.log('[AgentDigest] registro non aggiornato: ' + eDD.message); }
+    }
+
     var elapsed = Date.now() - t0;
     Logger.log('  ' + agent.codice + ' completato: ' + inviati + ' inviati, ' + errori + ' errori (' + Math.round(elapsed / 1000) + 's)');
+    try { lock.releaseLock(); } catch(_){}
     return { ok: true, agenteId: agenteId, inviati: inviati, errori: errori, tempoMs: elapsed };
   } catch(e) {
+    try { lock.releaseLock(); } catch(_){}
     return { ok: false, agenteId: agenteId, error: e.message };
   }
 }
@@ -239,11 +267,27 @@ function _buildAgentEmailHtml_(agent, items, dest, museo) {
   // CTA
   html += '<div style="text-align:center;margin:32px 0 16px;padding:20px;background:#F5F3EF;border-radius:8px;">';
   html += '<p style="font-size:14px;color:#3A3631;margin:0 0 12px;">' + (agent.ctaText || 'Vuoi saperne di piu?') + '</p>';
-  html += '<a href="mailto:s.straccini@gmail.com?subject=' + encodeURIComponent(agent.nomeBreve + ' - richiesta info') + '" style="display:inline-block;padding:10px 24px;background:' + headerColor + ';color:#fff;text-decoration:none;border-radius:6px;font-size:13px;font-weight:600;">Contattaci</a>';
+  html += '<a href="mailto:sinopiaconsulting@gmail.com?subject=' + encodeURIComponent(agent.nomeBreve + ' - richiesta info') + '" style="display:inline-block;padding:10px 24px;background:' + headerColor + ';color:#fff;text-decoration:none;border-radius:6px;font-size:13px;font-weight:600;">Contattaci</a>';
   html += '</div>';
 
-  // Footer
-  html += '<p style="font-size:11px;color:#9E9A92;text-align:center;margin-top:32px;">Ricevi questa email perche hai compilato MuseMu Matrix.<br>Per non ricevere piu: rispondi STOP.</p>';
+  // Footer — v4.24: tipo digest esplicito, unsubscribe HMAC, link modifica preferenze
+  var appUrl = '';
+  try { appUrl = PropertiesService.getScriptProperties().getProperty('OC_APP_PUBLIC_URL') || ScriptApp.getService().getUrl() || ''; } catch(_){}
+  html += '<div style="border-top:1px solid #E5E1D8;margin-top:32px;padding-top:16px;text-align:center;">';
+  html += '<p style="font-size:11px;color:#9E9A92;margin:0 0 8px;line-height:1.5;">'
+    + 'Questa è una <strong>digest tematica</strong> dell\'agente <em>' + _agentEsc_(agent.nome) + '</em>.<br>'
+    + 'Ricevi questa email in base al tuo profilo MuseMu Matrix.</p>';
+  // Unsubscribe link (HMAC-signed)
+  if (dest.email && typeof _digestUnsubFooter_ === 'function') {
+    html += _digestUnsubFooter_(dest.email, { style: 'standard' });
+  }
+  // Link modifica preferenze
+  if (appUrl) {
+    html += '<p style="font-size:11px;color:#9E9A92;margin:8px 0 0;line-height:1.5;">'
+      + 'Vuoi ricevere contenuti diversi? <a href="' + appUrl + '#profilo-agenti" style="color:#8B3A1F;text-decoration:underline;">Modifica le tue preferenze</a>.'
+      + '</p>';
+  }
+  html += '</div>';
   html += '</div></body></html>';
 
   return html;
@@ -301,21 +345,49 @@ function previewAgentEmail(agenteId, email) {
 }
 
 /**
- * Statistiche invii per agente.
+ * v4.20 — Statistiche invii per agente, formato {byAgent: {id: {sent, failed, lastSent}}}.
+ * Legge AgentDeliveryLog raggruppando per AgenteID (colonna 2).
  */
 function getAgentEmailStats() {
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(AGENT_DELIVERY_SHEET);
-  if (!sh || sh.getLastRow() < 2) return { ok: true, totale: 0, perAgente: {} };
+  if (!sh || sh.getLastRow() < 2) return { ok: true, totale: 0, byAgent: {} };
 
   var data = sh.getDataRange().getValues();
-  var stats = { totale: 0, perAgente: {} };
+  var headers = data[0];
+  var iId = headers.indexOf('AgenteID');
+  var iCodice = headers.indexOf('AgenteCodice');
+  var iData = headers.indexOf('Data');
+  var iErrore = headers.indexOf('Errore');
+  if (iId < 0) iId = 2; // fallback posizionale
+  if (iCodice < 0) iCodice = 3;
+  if (iData < 0) iData = 4;
+  if (iErrore < 0) iErrore = 7;
+
+  var byAgent = {};
+  var totale = 0;
+
   for (var r = 1; r < data.length; r++) {
-    var codice = data[r][3] || 'unknown';
-    stats.totale++;
-    stats.perAgente[codice] = (stats.perAgente[codice] || 0) + 1;
+    var agentId = String(data[r][iId] || 'unknown');
+    var errore = String(data[r][iErrore] || '').trim();
+    var dataInvio = String(data[r][iData] || '');
+
+    if (!byAgent[agentId]) {
+      byAgent[agentId] = { sent: 0, failed: 0, lastSent: '' };
+    }
+
+    if (errore) {
+      byAgent[agentId].failed++;
+    } else {
+      byAgent[agentId].sent++;
+      if (dataInvio > byAgent[agentId].lastSent) {
+        byAgent[agentId].lastSent = dataInvio;
+      }
+    }
+    totale++;
   }
-  return { ok: true, totale: stats.totale, perAgente: stats.perAgente };
+
+  return { ok: true, totale: totale, byAgent: byAgent };
 }
 
 // ============================================================================

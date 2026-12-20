@@ -57,6 +57,22 @@ function createSessione(email, source) {
     email = String(email).trim().toLowerCase();
     source = String(source || 'manual_admin').toLowerCase();
 
+    // v4.22 SEC — Validazione contesto: solo source interne fidate possono creare sessioni.
+    // Il frontend puo chiamare createSessione solo per 'registrazione' (post registraUtente)
+    // e 'invito' (post invitaNuovoUtente) — in entrambi i casi l'utente DEVE gia esistere in Utenti.
+    var _TRUSTED_SOURCES = ['matrix','prenotazione','invito','registrazione','sondaggio','manual_admin'];
+    var _isTrustedSource = _TRUSTED_SOURCES.some(function(s) { return source.indexOf(s) >= 0; });
+    if (!_isTrustedSource) {
+      return { ok:false, error:'source non autorizzata: ' + source };
+    }
+    // Per source 'registrazione' e 'invito': l'utente deve gia esistere nel foglio Utenti
+    if (source === 'registrazione' || source === 'invito') {
+      var utente = (typeof getUtenteByEmail_ === 'function') ? getUtenteByEmail_(email) : null;
+      if (!utente) {
+        return { ok:false, error:'utente_non_registrato' };
+      }
+    }
+
     var sh = _getOrCreateSessioniSheet_();
     var existing = _findSessioneByEmail_(sh, email);
 
@@ -71,7 +87,10 @@ function createSessione(email, source) {
       sh.getRange(existing._row, 7).setValue(matrixCompleted);
       sh.getRange(existing._row, 9).setValue(now);
       var magicUrl = _buildMagicLink_(existing.token);
-      _sendMagicLinkEmail_(email, magicUrl, source, true, null);
+      // v4.21.2 — Skip email per inviti admin (l'email brandizzata viene inviata da _sendInviteEmail_)
+      if (source !== 'invito') {
+        _sendMagicLinkEmail_(email, magicUrl, source, true, null);
+      }
       return {
         ok: true,
         token: existing.token,
@@ -100,7 +119,10 @@ function createSessione(email, source) {
     ]);
 
     var magicUrl = _buildMagicLink_(token);
-    _sendMagicLinkEmail_(email, magicUrl, source, true, null);
+    // v4.21.2 — Skip email per inviti admin
+    if (source !== 'invito') {
+      _sendMagicLinkEmail_(email, magicUrl, source, true, null);
+    }
 
     return {
       ok: true,
@@ -130,17 +152,62 @@ function validaSessione(token) {
     if (!sess) return { ok:true, valid:false, reason:'token_non_trovato' };
     if (sess.revoked) return { ok:true, valid:false, reason:'revocata' };
 
-    // v4.18.47 — Tutte le sessioni sono permanenti. Logica read-only/scaduta eliminata.
+    // v4.19.1 — TTL sessioni: se OC_SESSION_TTL_DAYS è configurato, sessioni scadono dopo N giorni di inattività
     var now = new Date();
+    var ttlDays = 0;
+    try { ttlDays = parseInt(PropertiesService.getScriptProperties().getProperty('OC_SESSION_TTL_DAYS') || '0'); } catch(_){}
+    if (ttlDays > 0 && sess.last_seen) {
+      var lastSeen = new Date(sess.last_seen);
+      var daysSince = (now.getTime() - lastSeen.getTime()) / (86400000);
+      if (daysSince > ttlDays) {
+        Logger.log('[validaSessione] Sessione scaduta per inattivita: ' + sess.email + ' (' + Math.round(daysSince) + 'gg)');
+        return { ok:true, valid:false, reason:'scaduta_inattivita' };
+      }
+    }
     sh.getRange(sess._row, 9).setValue(now); // last_seen
 
-    // Determina livello: 3 se admin, 1 altrimenti
+    // v4.21.2 — Attiva utente pending al primo accesso via magic link
+    try {
+      if (typeof getUtenteByEmail_ === 'function') {
+        var utente = getUtenteByEmail_(sess.email);
+        if (utente && utente.stato === 'pending') {
+          var utSh = (typeof _getOrCreateUtentiSheet_ === 'function') ? _getOrCreateUtentiSheet_() : null;
+          if (utSh) {
+            var utHeaders = utSh.getRange(1,1,1,utSh.getLastColumn()).getValues()[0];
+            var iUtEmail = utHeaders.indexOf('Email');
+            var iUtStato = utHeaders.indexOf('Stato');
+            var iUtAppr = utHeaders.indexOf('DataApprovazione');
+            var utRows = utSh.getDataRange().getValues();
+            for (var ui = 1; ui < utRows.length; ui++) {
+              if (String(utRows[ui][iUtEmail]||'').toLowerCase().trim() === sess.email.toLowerCase().trim()) {
+                if (iUtStato >= 0) utSh.getRange(ui+1, iUtStato+1).setValue('attivo');
+                if (iUtAppr >= 0) utSh.getRange(ui+1, iUtAppr+1).setValue(now.toISOString());
+                Logger.log('[validaSessione] Utente attivato via magic link: ' + sess.email);
+                break;
+              }
+            }
+          }
+        }
+      }
+    } catch(eAct) { Logger.log('[validaSessione] Errore attivazione pending: ' + eAct.message); }
+
+    // Determina livello dal ruolo utente in foglio Utenti (v4.21.2)
     var livello = 1;
     try {
-      var adminCsv = PropertiesService.getScriptProperties().getProperty('OC_ADMIN_EMAILS') || '';
-      if (!adminCsv && typeof OC_ADMIN_EMAILS !== 'undefined') adminCsv = OC_ADMIN_EMAILS.join(',');
-      var adminSet = adminCsv.toLowerCase().split(',').map(function(e){ return e.trim(); });
-      if (adminSet.indexOf(sess.email.toLowerCase().trim()) >= 0) livello = 3;
+      var _utRuolo = null;
+      if (typeof getUtenteByEmail_ === 'function') {
+        var _ut = getUtenteByEmail_(sess.email);
+        if (_ut) _utRuolo = _ut.ruolo;
+      }
+      if (_utRuolo === 'admin') livello = 3;
+      else if (_utRuolo === 'editor') livello = 2;
+      else {
+        // Fallback: controlla lista admin hardcoded
+        var adminCsv = PropertiesService.getScriptProperties().getProperty('OC_ADMIN_EMAILS') || '';
+        if (!adminCsv && typeof OC_ADMIN_EMAILS !== 'undefined') adminCsv = OC_ADMIN_EMAILS.join(',');
+        var adminSet = adminCsv.toLowerCase().split(',').map(function(e){ return e.trim(); });
+        if (adminSet.indexOf(sess.email.toLowerCase().trim()) >= 0) livello = 3;
+      }
     } catch(_){}
 
     return {
@@ -157,6 +224,204 @@ function validaSessione(token) {
   } catch(e) {
     Logger.log('validaSessione errore: ' + e.message);
     return { ok:false, error: e.message, valid:false };
+  }
+}
+
+// ============================================================================
+// v4.22 PERF — initSession: bundle di validaSessione + statoLoginPubblico +
+// getCurrentUser_v44 in una sola chiamata GAS (riduce 3 round-trip a 1).
+// ============================================================================
+
+/**
+ * @param {string} token - session token (da localStorage o OC_SESSION)
+ * @param {string} [adminToken] - admin URL token (opzionale)
+ * @return {Object} { session:{ok,valid,livello,email,...}, loginEnabled:bool, user:{ruolo,nome,...} }
+ */
+function initSession(token, adminToken) {
+  // v4.22 — Init config per esecuzioni google.script.run
+  if (typeof _initLegacyConsts_ === 'function') _initLegacyConsts_();
+  var result = { session: null, loginEnabled: false, user: null };
+
+  // 1) Valida sessione
+  try {
+    result.session = (typeof validaSessione === 'function') ? validaSessione(token) : { ok:true, valid:false };
+  } catch(e) {
+    result.session = { ok:false, valid:false, error: e.message };
+  }
+
+  // 2) Stato login pubblico
+  try {
+    result.loginEnabled = isPublicLoginEnabled_();
+  } catch(_) {
+    result.loginEnabled = false;
+  }
+
+  // 3) Profilo utente corrente
+  try {
+    var tk = token || adminToken || '';
+    if (typeof getCurrentUser_v44 === 'function') {
+      result.user = getCurrentUser_v44(tk);
+    } else {
+      result.user = { ruolo:'guest', nome:'Ospite', isAdmin:false, isEditor:false };
+    }
+  } catch(e) {
+    result.user = { ruolo:'guest', nome:'Ospite', isAdmin:false, isEditor:false, error: e.message };
+  }
+
+  return result;
+}
+
+/**
+ * v5.1.10 — Login con sola email (senza password).
+ * Verifica che l'email esista nel foglio Utenti con stato='attivo'.
+ * Se esiste, crea/riusa sessione e ritorna il token direttamente (login immediato).
+ * Se non esiste, ritorna errore.
+ *
+ * NOTA: sistema senza password (flag OC_AUTH_REQUIRE_PASSWORD in ScriptProperties
+ * per abilitare la verifica password in futuro — default false).
+ *
+ * @param {string} email
+ * @return {Object} {ok, token, livello, email, nome, error?}
+ */
+/**
+ * v4.19.1 — Abilita/disabilita il login pubblico via email.
+ * Quando disabilitato, loginConEmail ritorna errore per tutti tranne admin.
+ * Eseguire dall'editor GAS o dal pannello admin.
+ */
+function enablePublicLogin() {
+  PropertiesService.getScriptProperties().setProperty('OC_PUBLIC_LOGIN_ENABLED', 'true');
+  Logger.log('Login pubblico ABILITATO');
+  return { ok:true, status:'enabled' };
+}
+function disablePublicLogin() {
+  PropertiesService.getScriptProperties().setProperty('OC_PUBLIC_LOGIN_ENABLED', 'false');
+  Logger.log('Login pubblico DISABILITATO');
+  return { ok:true, status:'disabled' };
+}
+
+/**
+ * v4.20 — Helper fail-closed: login pubblico attivo SOLO se flag === 'true'.
+ * Flag assente o qualsiasi altro valore = CHIUSO.
+ */
+function isPublicLoginEnabled_() {
+  try { return PropertiesService.getScriptProperties().getProperty('OC_PUBLIC_LOGIN_ENABLED') === 'true'; }
+  catch (e) { return false; }
+}
+
+/** Toggle admin-only per il login pubblico */
+function abilitaLoginPubblico(token) {
+  if (typeof _isCurrentUserAdmin_ !== 'function' || !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden' };
+  PropertiesService.getScriptProperties().setProperty('OC_PUBLIC_LOGIN_ENABLED', 'true');
+  return { ok:true, enabled:true };
+}
+function disabilitaLoginPubblico(token) {
+  if (typeof _isCurrentUserAdmin_ !== 'function' || !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden' };
+  PropertiesService.getScriptProperties().setProperty('OC_PUBLIC_LOGIN_ENABLED', 'false');
+  return { ok:true, enabled:false };
+}
+/** Stato leggibile dal frontend (nessun guard — info pubblica) */
+function statoLoginPubblico() {
+  return { ok:true, enabled: isPublicLoginEnabled_() };
+}
+
+function loginConEmail(email) {
+  try {
+    if (!email || !String(email).trim()) return { ok:false, error:'email_mancante' };
+    email = String(email).trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok:false, error:'email_non_valida' };
+
+    // Cerca nel foglio Utenti
+    var utente = (typeof getUtenteByEmail_ === 'function') ? getUtenteByEmail_(email) : null;
+
+    // v4.20 — Admin/editor possono SEMPRE accedere via email (bypass flag login pubblico)
+    var isAdminEmail = false, isInAdminList = false, isInEditorList = false;
+    try {
+      // v4.22 SEC — Array split per evitare match per sottostringa (es. admin@x.com in superadmin@x.com)
+      // v4.23 FIX — fallback: se OC_ADMIN_EMAILS non e impostata, usa l'admin di default (evita lockout).
+      var adminCsv = PropertiesService.getScriptProperties().getProperty('OC_ADMIN_EMAILS');
+      if (!adminCsv || !adminCsv.trim()) adminCsv = (typeof OC_ADMIN_DEFAULT_ !== 'undefined' ? OC_ADMIN_DEFAULT_ : 's.straccini@gmail.com');
+      var adminArr = adminCsv.toLowerCase().split(',').map(function(e){ return e.trim(); });
+      var editorArr = (PropertiesService.getScriptProperties().getProperty('OC_EDITOR_EMAILS') || '').toLowerCase().split(',').map(function(e){ return e.trim(); });
+      // v4.23 FIX — il super-admin e SEMPRE in lista admin, a prescindere dalle property.
+      var _isSuper = (typeof OC_SUPER_ADMIN_EMAIL !== 'undefined' && email === String(OC_SUPER_ADMIN_EMAIL).toLowerCase().trim());
+      isInAdminList  = (adminArr.indexOf(email) >= 0) || _isSuper;
+      isInEditorList = editorArr.indexOf(email) >= 0;
+      isAdminEmail   = isInAdminList || isInEditorList;
+    } catch(_){}
+
+    // Fail-closed: login pubblico disabilitato blocca solo utenti NON admin/editor
+    if (!isPublicLoginEnabled_() && !isAdminEmail) {
+      return { ok:false, error:'login_disabilitato', message:'Il login pubblico non e ancora attivo. Contatta l\'amministratore.' };
+    }
+
+    // v4.20 — Admin/editor senza riga in Utenti: crea automaticamente
+    if (!utente && isAdminEmail) {
+      utente = { email: email, nome: email.split('@')[0], ruolo: 'admin', stato: 'attivo' };
+      Logger.log('[AUTH] Auto-creato utente admin: ' + email);
+    }
+    if (!utente) return { ok:false, error:'email_non_registrata' };
+    if (utente.stato !== 'attivo' && !isAdminEmail) return { ok:false, error:'account_non_attivo', stato: utente.stato };
+
+    // Crea o riusa sessione
+    var sh = _getOrCreateSessioniSheet_();
+    var existing = _findSessioneByEmail_(sh, email);
+    var token, livello;
+
+    // Livello dal ruolo utente
+    if (utente.ruolo === 'admin') livello = 3;
+    else if (utente.ruolo === 'editor') livello = 2;
+    else livello = 1;
+    // v4.23 FIX — l'appartenenza alle liste admin/editor (e il super-admin) PREVALE su un ruolo
+    // errato/obsoleto nel foglio Utenti. Senza questo, un super-admin con riga "lettore" otteneva
+    // livello 1 -> solo magic-link via email invece del login diretto (= "non mi fa loggare").
+    if (isInAdminList) livello = 3;
+    else if (isInEditorList && livello < 2) livello = 2;
+
+    if (existing && !existing.revoked) {
+      // Sessione esistente: aggiorna last_seen e livello
+      token = existing.token;
+      sh.getRange(existing._row, 4).setValue(livello);
+      sh.getRange(existing._row, 9).setValue(new Date());
+    } else {
+      // Crea sessione nuova
+      var id = 'S' + Date.now() + Math.random().toString(36).substring(2, 6);
+      token = _generaToken_();
+      sh.appendRow([
+        id, email, token, livello, '', 'login',
+        !!utente.optIn && utente.optIn.matrix,
+        new Date(), new Date(), false
+      ]);
+    }
+
+    // v4.22 — Admin/editor: login diretto (token restituito). Utenti normali: solo magic link email.
+    if (livello >= 2) {
+      // Admin/editor: accesso diretto senza magic link
+      Logger.log('[AUTH] loginConEmail DIRETTO (admin/editor): ' + email + ' livello=' + livello);
+      return {
+        ok: true,
+        token: token,
+        livello: livello,
+        email: email,
+        nome: utente.nome || email.split('@')[0],
+        ruolo: utente.ruolo || 'admin',
+        permanente: true,
+        matrixCompletato: !!(existing && existing.matrix_completato),
+        directLogin: true
+      };
+    }
+    // Utenti normali: magic link via email (token NON restituito)
+    var magicUrl = _buildMagicLink_(token);
+    _sendMagicLinkEmail_(email, magicUrl, 'login', true, null);
+    Logger.log('[AUTH] loginConEmail magic-link inviato: ' + email);
+    return {
+      ok: true,
+      email: email,
+      nome: utente.nome || email.split('@')[0],
+      message: 'magic_link_inviato'
+    };
+  } catch(e) {
+    Logger.log('loginConEmail errore: ' + e.message);
+    return { ok:false, error: e.message };
   }
 }
 
@@ -183,14 +448,22 @@ function invalidaSessione(token) {
 /**
  * Upgrade sessione esistente a permanente (chiamata quando l'utente completa Matrix).
  * Se non esiste, crea una nuova sessione permanente.
+ * v4.22 SEC — Richiede che l'email abbia gia una sessione valida (no upgrade arbitrario).
  *
  * @param {string} email
- * @return {Object} {ok, upgraded, newSession?, token, magicLink}
+ * @return {Object} {ok, upgraded, newSession?, magicLink}
  */
 function upgradeAPermanente(email) {
   try {
     if (!email) return { ok:false, error:'email_mancante' };
     email = String(email).trim().toLowerCase();
+
+    // v4.22 SEC — Verifica che l'email esista nel foglio Utenti (no upgrade di email arbitrarie)
+    var utente = (typeof getUtenteByEmail_ === 'function') ? getUtenteByEmail_(email) : null;
+    if (!utente) {
+      return { ok:false, error:'utente_non_registrato' };
+    }
+
     var sh = _getOrCreateSessioniSheet_();
     var sess = _findSessioneByEmail_(sh, email);
     if (sess && !sess.revoked) {
@@ -198,11 +471,12 @@ function upgradeAPermanente(email) {
       sh.getRange(sess._row, 7).setValue(true);          // matrix_completato
       sh.getRange(sess._row, 9).setValue(new Date());    // last_seen
       Logger.log('upgradeAPermanente: ' + email + ' → permanente');
-      return { ok:true, upgraded:true, token:sess.token, magicLink:_buildMagicLink_(sess.token) };
+      // v4.22 SEC — Non restituire token nel return (solo magicLink per uso interno)
+      return { ok:true, upgraded:true, magicLink:_buildMagicLink_(sess.token) };
     }
     // Non esiste: crea nuova sessione permanente con source='matrix'
     var r = createSessione(email, 'matrix');
-    return { ok:r.ok, upgraded:false, newSession:true, token:r.token, magicLink:r.magicLink };
+    return { ok:r.ok, upgraded:false, newSession:true, magicLink:r.magicLink };
   } catch(e) { return { ok:false, error: e.message }; }
 }
 
@@ -216,29 +490,14 @@ function upgradeAPermanente(email) {
  * @return {Object} { ok, profilo, bandiSalvati, matrixResponse, prenotazioni, micCompliance }
  */
 function getUserWorkspaceData(token) {
-  // Supporta token sessione O email diretta (per admin senza magic-link)
+  // v4.22 SEC — Solo token sessione valido (rimosso bypass email-come-token)
   var email = '';
   try {
-    if (token && token.indexOf('@') >= 0) {
-      // E' un'email, non un token: verifica che sia admin
-      var admins = {};
-      try {
-        var csv = PropertiesService.getScriptProperties().getProperty('OC_ADMIN_EMAILS') || '';
-        csv.toLowerCase().split(',').forEach(function(e){ var t = e.trim(); if (t) admins[t] = true; });
-      } catch(_){}
-      if (admins[token.toLowerCase().trim()]) {
-        email = token.toLowerCase().trim();
-      } else {
-        return { ok:false, error:'accesso non autorizzato' };
-      }
-    } else if (token) {
-      var sh = _getOrCreateSessioniSheet_();
-      var sess = _findSessioneByToken_(sh, token);
-      if (!sess || sess.revoked) return { ok:false, error:'sessione non valida' };
-      email = sess.email;
-    } else {
-      return { ok:false, error:'token mancante' };
-    }
+    if (!token) return { ok:false, error:'token mancante' };
+    var sh = _getOrCreateSessioniSheet_();
+    var sess = _findSessioneByToken_(sh, token);
+    if (!sess || sess.revoked) return { ok:false, error:'sessione non valida' };
+    email = sess.email;
   } catch(e) { return { ok:false, error:e.message }; }
   try {
 
@@ -529,6 +788,13 @@ function getUserWorkspaceData(token) {
       }
     } catch(eD) { Logger.log('workspace digest: ' + eD.message); }
 
+    // v4.24 — Ambiti di interesse correnti (per prompt + chip nell'area)
+    try {
+      out.profilo = out.profilo || {};
+      var _ai = (typeof getAmbitiInteresse === 'function') ? getAmbitiInteresse(token) : null;
+      out.profilo.ambitiInteresse = (_ai && _ai.ok) ? _ai.ambiti : [];
+    } catch(eAI) { if (out.profilo) out.profilo.ambitiInteresse = []; }
+
     return out;
   } catch(e) {
     Logger.log('getUserWorkspaceData errore: ' + e.message);
@@ -643,19 +909,35 @@ function cleanupSessioniScadute() {
   try {
     var sh = _getOrCreateSessioniSheet_();
     var vals = sh.getDataRange().getValues();
-    if (vals.length < 2) return { ok:true, scadute:0, totali:0 };
+    if (vals.length < 2) return { ok:true, revocate:0, totali:0 };
     var now = new Date();
-    var scadute = 0, totali = 0;
-    for (var r = 1; r < vals.length; r++) {
+    var ttlDays = 0;
+    try { ttlDays = parseInt(PropertiesService.getScriptProperties().getProperty('OC_SESSION_TTL_DAYS') || '0'); } catch(_){}
+    var revocate = 0, totali = 0;
+    // Colonna 10 (index 9) = revoked
+    for (var r = vals.length - 1; r >= 1; r--) {
       if (!vals[r][2]) continue; // no token
+      if (vals[r][9] === true) continue; // già revocata
       totali++;
-      var scad = vals[r][4]; // scadenza
-      if (!scad) continue; // permanente
-      var d = (scad instanceof Date) ? scad : new Date(scad);
-      if (!isNaN(d.getTime()) && d < now) scadute++;
+      var scaduta = false;
+      // Check scadenza esplicita (colonna 5)
+      var scad = vals[r][4];
+      if (scad) {
+        var d = (scad instanceof Date) ? scad : new Date(scad);
+        if (!isNaN(d.getTime()) && d < now) scaduta = true;
+      }
+      // Check TTL per inattività (colonna 9 = last_seen)
+      if (!scaduta && ttlDays > 0 && vals[r][8]) {
+        var lastSeen = new Date(vals[r][8]);
+        if (!isNaN(lastSeen.getTime()) && (now.getTime() - lastSeen.getTime()) > ttlDays * 86400000) scaduta = true;
+      }
+      if (scaduta) {
+        sh.getRange(r + 1, 10).setValue(true); // revoca effettiva
+        revocate++;
+      }
     }
-    Logger.log('cleanupSessioniScadute: ' + scadute + ' scadute su ' + totali + ' totali');
-    return { ok:true, scadute:scadute, totali:totali };
+    Logger.log('cleanupSessioniScadute: ' + revocate + ' revocate su ' + totali + ' totali (TTL=' + ttlDays + 'gg)');
+    return { ok:true, revocate:revocate, totali:totali };
   } catch(e) { return { ok:false, error: e.message }; }
 }
 
@@ -702,8 +984,8 @@ function setupSessioniSheet() {
  *   - cleanup   : revoca sessione test alla fine (default true)
  * @return {Object} report con esiti step-by-step
  */
-function testMagicLinkE2E(opts) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_()) {
+function testMagicLinkE2E(opts, token) {
+  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token || (opts && opts.token))) {
     return { ok:false, error:'forbidden' };
   }
   opts = opts || {};
@@ -1003,6 +1285,14 @@ function _sendMagicLinkEmail_(email, magicUrl, source, permanente, scadenza) {
       + '</td></tr></table>'
       + '</body></html>';
 
+    // v4.23 PRODUZIONE — guardia quota: evita il throw silenzioso a quota esaurita
+    // (account Gmail consumer = 100 email/giorno). Se < 3 rimaste, non inviare.
+    try {
+      if (MailApp.getRemainingDailyQuota() < 3) {
+        Logger.log('_sendMagicLinkEmail_: quota email quasi esaurita, invio saltato per ' + email);
+        return { ok: false, error: 'quota_email' };
+      }
+    } catch(eQ) {}
     MailApp.sendEmail({
       to: email,
       subject: subj,

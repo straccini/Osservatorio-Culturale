@@ -36,21 +36,11 @@ function _renderApproveNewsletterPage_(draftId, token) {
             '.ok{background:#E8F5EE;color:#1B7A3E;padding:12px 14px;border-radius:8px;}' +
             '.meta{font-size:12px;color:#8A8A8E;margin-top:14px;}';
 
-  // Verifica admin
-  var admins;
-  try { admins = _getAdminSet_(); } catch(e) { admins = { 's.straccini@gmail.com': true }; }
-  var isAdmin = email && (admins[email.toLowerCase()] === true);
-
-  if (!email) {
-    return _approvePage_(css,
-      '<h1>Accesso richiesto</h1>' +
-      '<p>Per autorizzare l\'invio della newsletter devi essere connesso con un account Google amministratore.</p>');
-  }
-  if (!isAdmin) {
-    return _approvePage_(css,
-      '<h1>Permesso negato</h1>' +
-      '<div class="err">L\'utente <b>' + _hEsc_(email) + '</b> non è amministratore dell\'Osservatorio Culturale.</div>');
-  }
+  // v4.24.8 — NIENTE gate su Session.getActiveUser(): su deploy ANONIMO e' SEMPRE vuoto
+  // e bloccava chiunque ("Accesso richiesto"), admin compreso. L'autorizzazione e' il
+  // possesso dell'authToken segreto per-bozza (inviato solo in chat Telegram admin),
+  // verificato sotto — stesso pattern magic-link del resto dell'app.
+  // email resta solo a scopo display ("Approvato da"), se per caso disponibile.
 
   // Carica draft
   var draft = null;
@@ -74,6 +64,22 @@ function _renderApproveNewsletterPage_(draftId, token) {
       '<div class="ok">Questa newsletter è già stata inviata a ' + (draft.sentTo||0) + ' destinatari.</div>');
   }
 
+  // v4.24.13 FIX — Il vecchio <form action=""> faceva submit all'URL transitorio
+  // dell'iframe googleusercontent: confirm=1 NON tornava mai a doGet, l'invio non
+  // partiva e lo stato restava "in_attesa_approvazione" (= "si blocca").
+  // Un LINK ASSOLUTO con target="_top" naviga il top frame su /exec (consentito
+  // dalla sandbox con user-activation — stesso pattern del magic-link).
+  var _webUrl = '';
+  try {
+    // QA 19/08 — stesso difetto: il pulsante ricostruiva /dev.
+    _webUrl = (typeof ADMTK_PROD_URL === 'string' && ADMTK_PROD_URL)
+            ? ADMTK_PROD_URL
+            : (ScriptApp.getService().getUrl() || '');
+  } catch(eU) { _webUrl = ''; }
+  var _confirmUrl = _webUrl + '?approveNl=' + encodeURIComponent(draftId) +
+                    '&t=' + encodeURIComponent(token) + '&confirm=1';
+  var _confirmLink = '<a class="btn" target="_top" rel="noopener" href="' + _hEsc_(_confirmUrl) + '">✉️ Invia adesso</a>';
+
   // Pagina di conferma: richiede click per confermare (evita invio per preview)
   var cnf = (draft.bandiUrgenti||[]).length + (draft.bandiRecenti||[]).length;
   var body =
@@ -86,17 +92,9 @@ function _renderApproveNewsletterPage_(draftId, token) {
         ((draft.podcast||[]).length) + ' podcast' +
     '</div>' +
     '<p>Stai per autorizzare l\'invio della newsletter a tutti gli iscritti attivi della MailingList.</p>' +
-    '<p class="meta">Richiesto da: ' + _hEsc_(draft.autore||'—') + ' · Approvato da: ' + _hEsc_(email) + '</p>' +
-    '<form method="get" action="">' +
-      '<input type="hidden" name="approveNl" value="' + _hEsc_(draftId) + '">' +
-      '<input type="hidden" name="t" value="' + _hEsc_(token) + '">' +
-      '<input type="hidden" name="confirm" value="1">' +
-      '<button type="submit" class="btn">✉️ Invia adesso</button>' +
-    '</form>';
+    '<p class="meta">Richiesto da: ' + _hEsc_(draft.autore||'—') + ' · Approvato da: ' + _hEsc_(email || 'link Telegram autorizzato') + '</p>' +
+    _confirmLink;
 
-  // Se confirm=1, esegui invio
-  var e = { parameter: { approveNl: draftId, t: token, confirm: '' } };
-  // NB: il parametro confirm viene letto dal chiamante; qui fungiamo solo da renderer.
   return _approvePage_(css, body);
 }
 
@@ -112,6 +110,19 @@ function _executeApproveNewsletter_(draftId, token) {
             '.err{background:#FBECEC;color:#8B1E1E;padding:12px 14px;border-radius:8px;font-size:14px;}';
 
   var res = adminConfirmSendWithToken(draftId, token);
+  // v4.24.14 — Gia inviata (doppio caricamento del link): pagina amichevole, nessun nuovo invio
+  if (res && res.ok && res.alreadySent) {
+    return _approvePage_(css,
+      '<h1>Già inviata ✓</h1>' +
+      '<div class="ok">Questa newsletter risulta già inviata a <b>' + (res.sent || 0) + '</b> destinatari' +
+      (res.sentAt ? ' il ' + _hEsc_(String(res.sentAt).substring(0, 16).replace('T', ' ')) : '') +
+      '. Nessun nuovo invio è stato eseguito.</div>');
+  }
+  if (res && res.error === 'invio_in_corso') {
+    return _approvePage_(css,
+      '<h1>Invio in corso…</h1>' +
+      '<div class="box">La conferma è già stata ricevuta e l\'invio sta procedendo. Controlla lo Storico invii tra qualche istante.</div>');
+  }
   if (!res || !res.ok) {
     return _approvePage_(css,
       '<h1>Errore invio</h1>' +
@@ -121,7 +132,11 @@ function _executeApproveNewsletter_(draftId, token) {
   if (res.errors && res.errors.length) {
     msg += ' (' + res.errors.length + ' errori — vedi log)';
   }
-  return _approvePage_(css, '<h1>Invio completato</h1><div class="ok">' + msg + '</div>');
+  // v4.24.14 — Warning di persistenza visibili (invio riuscito, stato da sistemare)
+  var warnHtml = (res.warn && res.warn.length)
+    ? '<div class="err" style="margin-top:10px">⚠️ Nota: ' + _hEsc_(res.warn.join(' · ')) + '</div>'
+    : '';
+  return _approvePage_(css, '<h1>Invio completato</h1><div class="ok">' + msg + '</div>' + warnHtml);
 }
 
 function _approvePage_(css, inner) {

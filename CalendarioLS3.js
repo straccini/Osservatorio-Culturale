@@ -3,7 +3,7 @@
  *  CalendarioLS3.js — Candidature Speciali: outreach proattivo
  * ============================================================================
  *  v4.18.60 (2026-05-16)
- *  Autore: Silvano Straccini / Duemilamusei
+ *  Autore: Silvano Straccini / Sinopia
  *
  *  SCOPO
  *  -----
@@ -360,8 +360,8 @@ function approveLS3Batch(opts) {
         to: email,
         subject: subject,
         body: body,
-        name: 'Silvano Straccini — Duemilamusei',
-        replyTo: 's.straccini@gmail.com'
+        name: 'Sinopia Consulting',
+        replyTo: 'sinopiaconsulting@gmail.com'
       });
       shO.getRange(r + 1, iStato + 1).setValue('sent');
       shO.getRange(r + 1, iDataInvio + 1).setValue(new Date().toISOString());
