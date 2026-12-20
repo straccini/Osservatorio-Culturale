@@ -251,6 +251,7 @@ function lavoroCulturaMonitor() {
     MailApp.sendEmail({ to: dest, subject: '[OC] Lavoro Cultura — ' + rep.nuovi + ' nuovi concorsi salvati', htmlBody: html });
     rep.emailInviata = dest;
   } catch (e) { rep.emailErrore = e.message; }
+  if (typeof ingestChiudi === 'function') ingestChiudi('FAS', { ok: true, lavoroNuovi: Number(rep.nuovi) || 0 }); // v4.31.0 (GU 4ª serie passa da _fasSaveBando_)
   return rep;
 }
 

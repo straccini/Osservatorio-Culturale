@@ -278,13 +278,16 @@ function _ffReadFromFeed_(tipo) {
  * @param {string} tipo  'rss' | 'podcast' | 'video'
  * @return {Array} oggetti _ffShape_ (con alias news + podcast)
  */
-function getFeedSources(tipo) {
+function getFeedSources(tipo, opts) {
   tipo = String(tipo || 'rss').toLowerCase();
+  // v4.62.1 — opts.ignoraRegistro: legge la sorgente precedente al registro
+  // SENZA toccare la property USE_REGISTRO_FONTI (serve solo a rfConfronto).
+  var ignoraRegistro = !!(opts && opts.ignoraRegistro);
 
   // v4.28.0 — REGISTRO UNICO: se il flag USE_REGISTRO_FONTI è acceso, tutte
   // le categorie non-bandi si leggono da RegistroFonti. FontiFeed resta il
   // fallback finché la migrazione non è verificata (piano 2026-08-02).
-  if (typeof isRegistroFontiEnabled_ === 'function' && isRegistroFontiEnabled_()) {
+  if (!ignoraRegistro && typeof isRegistroFontiEnabled_ === 'function' && isRegistroFontiEnabled_()) {
     var categoria = (tipo === 'rss') ? 'news' : tipo;
     var daRegistro = rfLeggi(categoria);
     if (daRegistro.length) return daRegistro;
@@ -472,7 +475,7 @@ function verificaFontiNews() {
     else {
       try {
         var resp = UrlFetchApp.fetch(url, {
-          muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: false, deadline: 10,
+          muteHttpExceptions: true, followRedirects: true, validateHttpsCertificates: true, deadline: 10,
           headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SinopiaBot/1.0)' }
         });
         var code = resp.getResponseCode();

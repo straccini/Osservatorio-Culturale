@@ -14,7 +14,7 @@
  *  manualmente dall'utente nella sua area personale.
  *
  *  Funzioni pubbliche (frontend google.script.run):
- *    getUserIdentity(email)                — legge mappa identita
+ *    getUserIdentity(email, token)         — legge mappa identita (solo la propria)
  *    updateUserIdentity(email, mapJson)    — aggiorna mappa identita
  *    generateIdentityFromMatrix(email)     — genera mappa dai risultati Matrix
  *    getFilteredContent(email, tipo, limit)— bandi/news filtrati per identita
@@ -90,9 +90,18 @@ var IDENT_DIM_NAMES = {
 
 /**
  * Legge la mappa identita di un utente.
- * Chiamata dal frontend: google.script.run.getUserIdentity(email)
+ * Chiamata dal frontend: google.script.run.getUserIdentity(email, token)
  */
-function getUserIdentity(email) {
+function getUserIdentity(email, token) {
+  // v4.55.0 PRIVACY — prima chiunque leggeva interessi e regione di qualsiasi email.
+  // Ora: solo la propria (email dalla sessione) oppure admin/proprietario.
+  var _em = String(email || '').toLowerCase().trim();
+  var _mia = (typeof _ocEmailDaSessione_ === 'function') ? _ocEmailDaSessione_(token) : '';
+  if (!(_mia && _mia === _em) && !_ocSoloInterno_(token)) return { ok: false, error: 'forbidden' };
+  return _getUserIdentity_(email);
+}
+
+function _getUserIdentity_(email) {
   if (!email) return { ok: false, error: 'email mancante' };
   email = String(email).toLowerCase().trim();
 
@@ -138,9 +147,12 @@ function getUserIdentity(email) {
  * Aggiorna la mappa identita.
  * mapJson = { dims: {D1:true,...}, ambito:'locale', regione:'Puglia', notifyOnlyMatches:false }
  */
-function updateUserIdentity(email, mapJson) {
+function updateUserIdentity(email, mapJson, token) {
   if (!email) return { ok: false, error: 'email mancante' };
   email = String(email).toLowerCase().trim();
+  // v4.28.64 SEC — si modifica solo il PROPRIO profilo (email della sessione),
+  // o qualsiasi profilo se admin. Prima bastava passare l'email di un altro.
+  if (_ocEmailDaSessione_(token) !== email && !_ocSoloInterno_(token)) return _ocVietato_('updateUserIdentity');
 
   try {
     var sh = _identGetUtentiSheet_();
@@ -173,9 +185,10 @@ function updateUserIdentity(email, mapJson) {
  * Genera mappa identita automaticamente dai risultati Matrix.
  * Attiva le dimensioni dove il punteggio e >= 3 (su scala 1-5).
  */
-function generateIdentityFromMatrix(email) {
+function generateIdentityFromMatrix(email, token) {
   if (!email) return { ok: false, error: 'email mancante' };
   email = String(email).toLowerCase().trim();
+  if (_ocEmailDaSessione_(token) !== email && !_ocSoloInterno_(token)) return _ocVietato_('generateIdentityFromMatrix'); // v4.28.64 SEC — solo il proprio profilo
 
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
@@ -272,7 +285,7 @@ function getFilteredContent(email, tipo, limit) {
   limit = limit || 100;
   if (!email) return { ok: false, error: 'email mancante' };
 
-  var identResult = getUserIdentity(email);
+  var identResult = _getUserIdentity_(email);
   if (!identResult.ok || !identResult.identity._hasIdentity) {
     // Nessuna identita attiva: restituisci tutto (default)
     return { ok: true, filtered: false, reason: 'no_identity' };
@@ -336,7 +349,7 @@ function getFilteredContent(email, tipo, limit) {
 function getIdentityAmbitiForUser(email) {
   if (!email) return [];
   try {
-    var result = getUserIdentity(email);
+    var result = _getUserIdentity_(email);
     if (result.ok && result.identity._hasIdentity) {
       return result.identity._activeAmbiti;
     }
@@ -351,7 +364,7 @@ function getIdentityAmbitiForUser(email) {
 function getIdentityRegioneForUser(email) {
   if (!email) return '';
   try {
-    var result = getUserIdentity(email);
+    var result = _getUserIdentity_(email);
     if (result.ok && result.identity.ambito === 'locale' && result.identity.regione) {
       return result.identity.regione;
     }

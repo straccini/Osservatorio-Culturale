@@ -239,7 +239,7 @@ function invitaUtenteSendEmail(body) {
       '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1A1815;max-width:600px">' +
       '<p>Gentile ' + escapeHtml_(nome) + ',</p>' +
       '<p>ti invito ad accedere come <strong>' + escapeHtml_(ruolo) + '</strong> all Osservatorio Culturale Sinopia, ' +
-      'la piattaforma che monitora bandi, news e podcast del settore museale italiano e supporta l autovalutazione MuseMu Matrix.</p>' +
+      'la piattaforma che monitora news, bandi e podcast del settore museale italiano e supporta l autovalutazione MuseMu Matrix.</p>' +
       '<p style="margin:24px 0"><a href="' + inviteUrl + '" style="background:#1A1815;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:600">Accetta l invito</a></p>' +
       '<p style="font-size:12px;color:#6E6A62">Link valido 7 giorni. Se non hai richiesto questo invito, puoi ignorare il messaggio.</p>' +
       '<p>Buon lavoro,<br>Silvano Straccini<br>Sinopia</p>' +

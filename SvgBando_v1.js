@@ -19,15 +19,15 @@
  */
 
 // ============================================================================
-// COLORI AMBITI (allineati a Constants.js OC_AMBITI)
+// COLORI AMBITI (allineati a Constants.js OC_AMBITI) — palette v5 Graticcio (19/10/2026)
 // ============================================================================
 
 var SVG_BANDO_COLORS = {
-  1: { main: '#6B5C9A', soft: '#EDE8F4', label: 'Identita' },
-  2: { main: '#3F7A5E', soft: '#E5EFE7', label: 'Inclusione' },
-  3: { main: '#3C6A95', soft: '#E4ECF3', label: 'Programma' },
-  4: { main: '#9C6A36', soft: '#F1E7DA', label: 'Comunita' },
-  5: { main: '#4A7884', soft: '#E5EDEF', label: 'Digital & Gov' }
+  1: { main: '#5B3BC4', soft: '#EFEAFB', label: 'Identita' },
+  2: { main: '#1F7A5E', soft: '#E6F4EE', label: 'Inclusione' },
+  3: { main: '#2653B8', soft: '#E8EDF9', label: 'Programma' },
+  4: { main: '#8F5212', soft: '#F8EEE2', label: 'Comunita' },
+  5: { main: '#236D84', soft: '#E5F0F4', label: 'Digital & Gov' }
 };
 
 // ============================================================================

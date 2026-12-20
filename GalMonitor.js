@@ -62,7 +62,9 @@ function galRunOggi() {
   var gals = _galGetBatch_(sheet, GAL_BATCH_SIZE);
   if (!gals.length) return { ok: true, skip: 'nessun GAL attivo' };
 
-  return _galScanBatch_(gals, sheet);
+  var _repGal = _galScanBatch_(gals, sheet);
+  if (typeof ingestChiudi === 'function') ingestChiudi('GAL', { ok: !!(_repGal && _repGal.ok !== false), nuovi: Number(_repGal && _repGal.nuovi) || 0 }); // v4.31.0
+  return _repGal;
 }
 
 /**
@@ -344,7 +346,7 @@ function _galFetch_(url) {
     var resp = UrlFetchApp.fetch(url, {
       muteHttpExceptions: true,
       followRedirects: true,
-      validateHttpsCertificates: false,
+      validateHttpsCertificates: true,
       deadline: 10,
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; SinopiaGALBot/1.0)',
@@ -362,25 +364,17 @@ function _galSaveBando_(b) {
     var sh = ss.getSheetByName('Bandi_v5');
     if (!sh) { sh = ss.getSheetByName('RADAR BANDI'); }
     if (!sh) return;
-    var id = 'GL' + Date.now() + Math.random().toString(36).substring(2, 4);
-    sh.appendRow([
-      id, '', new Date(),
-      String(b.titolo || '').substring(0, 300),
-      String(b.ente || ''),
-      'Locale', // livello
-      String(b.regione || ''),
-      'Bandi GAL', // settore (col 8 = Settore)
-      // v5.4 FIX — allineamento colonne: Soggetti(9), Importo(10), Cofin(11), Scadenza(12).
-      // Prima la scadenza finiva in Soggetti(9) e la colonna Scadenza restava vuota → "Data n.d.".
-      '', '', '', b.scadenza || '',
-      'GAL', // scanner (col 13 = FonteID)
-      String(b.fonteNome || ''),
-      String(b.urlBando || ''),
-      '', '', '',
-      String(b.sommario || '').substring(0, 500),
-      b.ambito || 1, // ambito (classificato da _galIsCulturale_)
-      '', 'nuovo_da_triage', 'attivo', false, false, ''
-    ]);
+    // v4.28.73 — riga per nome di colonna: il "fix v5.4" posizionale ignorava TipoBando
+    // (col 9), quindi la scadenza finiva in Cofin e "GAL" nella colonna Scadenza.
+    if (sh.getName() !== 'Bandi_v5') return; // il RADAR legacy non si scrive più
+    var _rigaG = _bandoRigaV5_({
+      id: 'GL' + Date.now() + Math.random().toString(36).substring(2, 4),
+      titolo: String(b.titolo || '').substring(0, 300), ente: b.ente, livello: 'Locale', regione: b.regione,
+      settore: 'Bandi GAL', scadenza: b.scadenza || '', fonteId: 'GAL', fonteNome: b.fonteNome, urlBando: b.urlBando,
+      sommario: String(b.sommario || '').substring(0, 500), ambito: b.ambito || 1
+    }, sh);
+    if (typeof ingestAppendRiga === 'function') ingestAppendRiga(sh, _rigaG, { canale: 'GAL', fonteId: 'GAL', fonteNome: b.fonteNome }); // v4.31.0 ingresso unico
+    else sh.appendRow(_rigaG);
   } catch (e) { Logger.log('[GAL] save: ' + e.message); }
 }
 
@@ -534,7 +528,7 @@ function galVerificaUrl() {
     try {
       var resp = UrlFetchApp.fetch(url, {
         muteHttpExceptions: true, followRedirects: true,
-        validateHttpsCertificates: false, deadline: 10,
+        validateHttpsCertificates: true, deadline: 10,
         headers: { 'User-Agent': 'SinopiaGALBot/1.0' }
       });
       var code = resp.getResponseCode();

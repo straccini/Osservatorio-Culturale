@@ -49,6 +49,13 @@ function _prossimoLunedi_(rifDate) {
  */
 function buildNewsletterHtml_(draft) {
   draft = draft || {};
+  // v4.44.0 — veste grafica v5 (NewsletterV5.js). Ritorno al modello qui sotto
+  // con la ScriptProperty OC_NL_V5 = 'off'.
+  if (typeof buildNewsletterHtmlV5_ === 'function') {
+    var _nlV5 = '';
+    try { _nlV5 = PropertiesService.getScriptProperties().getProperty('OC_NL_V5') || ''; } catch (_) {}
+    if (_nlV5 !== 'off') return buildNewsletterHtmlV5_(draft);
+  }
   var data = _prossimoLunedi_(draft.createdAt);
 
   var webUrl = '';
@@ -103,7 +110,7 @@ function buildNewsletterHtml_(draft) {
   } else {
     // Intro generica (fallback se nessun editoriale approvato)
     parts.push('<tr><td style="padding:20px 28px 4px 28px;">');
-    parts.push('<p style="margin:0;font-size:14px;line-height:1.55;color:#3A3A3C;">Una selezione dei bandi in scadenza, delle ultime notizie e dei podcast piu recenti del settore culturale e creativo. Clicca su ogni elemento per approfondire.</p>');
+    parts.push('<p style="margin:0;font-size:14px;line-height:1.55;color:#3A3A3C;">Una selezione delle ultime notizie, dei bandi in scadenza e dei podcast piu recenti del settore culturale e creativo. Clicca su ogni elemento per approfondire.</p>');
     parts.push('</td></tr>');
   }
 
@@ -154,6 +161,13 @@ function buildNewsletterHtml_(draft) {
     return exactDedup;
   }
 
+  // News — v4.45.0: prima delle sezioni bandi (focus editoriale)
+  var news = _nlDedup(draft.news, function(n){ return n.titolo||n.Titolo; });
+  if (news.length) {
+    parts.push(_nlSectionHeader_('Ultime notizie'));
+    news.forEach(function(n){ parts.push(_nlNewsCard_(n)); });
+  }
+
   // Bandi urgenti
   var urg = _nlDedup(draft.bandiUrgenti, function(b){ return b.titolo||b.Titolo; });
   if (urg.length) {
@@ -166,13 +180,6 @@ function buildNewsletterHtml_(draft) {
   if (rec.length) {
     parts.push(_nlSectionHeader_('Ultimi bandi monitorati'));
     rec.forEach(function(b){ parts.push(_nlBandoCard_(b, /*urgent=*/false)); });
-  }
-
-  // News (dedup vs bandi)
-  var news = _nlDedup(draft.news, function(n){ return n.titolo||n.Titolo; });
-  if (news.length) {
-    parts.push(_nlSectionHeader_('Ultime notizie'));
-    news.forEach(function(n){ parts.push(_nlNewsCard_(n)); });
   }
 
   // Podcast (dedup vs tutto)
@@ -236,15 +243,6 @@ function buildNewsletterHtml_(draft) {
       parts.push('</td></tr>');
     });
   }
-
-  // v4.38 — BOX "PROFILATI" (richiesta Silvano 25/09): invito additivo a scegliere
-  // gli ambiti per ricevere news e bandi tematici. Racchiuso tra i marcatori
-  // OC_PROFBOX_START/END: in anteprima e per gli iscritti NON profilati resta;
-  // all'invio, per chi è già profilato, sendNewsletterEmail_ lo toglie. Non
-  // sostituisce l'invio generalista.
-  try {
-    if (typeof _ocProfilazioneBoxRow_ === 'function') parts.push(_ocProfilazioneBoxRow_(webUrl, 28));
-  } catch(_pbErr) { Logger.log('[newsletter] box profilati: ' + _pbErr.message); }
 
   // CTA
   if (webUrl) {
@@ -331,8 +329,8 @@ function sendNewsletterEmail_(subject, html, opts) {
   var errors = [];
   var destinatari = [];
   try {
-    if (typeof getUtentiPerOptIn === 'function') {
-      var utentiOptIn = getUtentiPerOptIn('digest');
+    if (typeof _getUtentiPerOptIn_ === 'function') {
+      var utentiOptIn = _getUtentiPerOptIn_('digest');
       if (utentiOptIn && utentiOptIn.length) {
         destinatari = utentiOptIn.map(function(u){ return u.email; });
       }
@@ -345,11 +343,16 @@ function sendNewsletterEmail_(subject, html, opts) {
       var sh = ss.getSheetByName(OC_ML_SHEET_);
       if (sh) {
         var vals = sh.getDataRange().getValues();
+        // v4.28.65 — colonne per NOME: lo schema MailingList è ID,Nome,Email,Ruolo,
+        // Attivo,… (prima si leggeva r[0]=ID come email e r[5]=DataIscrizione come Attivo)
+        var hML = vals[0].map(function(x){ return String(x || '').trim(); });
+        var iEmML = hML.indexOf('Email'), iAtML = hML.indexOf('Attivo');
+        if (iEmML < 0 || iAtML < 0) throw new Error('MailingList senza colonne Email/Attivo');
         for (var i = 1; i < vals.length; i++) {
           var r = vals[i];
-          var em = String(r[0] || '').trim();
+          var em = String(r[iEmML] || '').trim();
           if (!em) continue;
-          var attivo = r[5];
+          var attivo = r[iAtML];
           var isActive = (attivo === true || attivo === 1 || String(attivo).toLowerCase() === 'true');
           if (isActive) destinatari.push(em);
         }
@@ -359,6 +362,11 @@ function sendNewsletterEmail_(subject, html, opts) {
   if (!destinatari.length) return { count:0, errors: errors.concat([{source:'all', err:'nessun destinatario'}]) };
 
   destinatari = Array.from(new Set(destinatari.map(function(e){ return String(e).toLowerCase().trim(); })));
+  // v4.28.65 GDPR — ultima barriera: mai inviare a chi si è disiscritto
+  if (typeof _ocEDisiscritto_ === 'function') destinatari = destinatari.filter(function(e){ return !_ocEDisiscritto_(e); });
+  // v4.55.0 PRIVACY — rispetta le scelte espresse nella pagina preferenze
+  if (typeof _ocNegaNewsletter_ === 'function') destinatari = destinatari.filter(function(e){ return !_ocNegaNewsletter_(e); });
+  if (!destinatari.length) return { count:0, errors: errors.concat([{source:'all', err:'nessun destinatario'}]) };
 
   // QA 20/08/2026 — INVIO A TRONCONI.
   // MailApp ha un tetto giornaliero (100 per un account Gmail normale) e la lista
@@ -386,20 +394,22 @@ function sendNewsletterEmail_(subject, html, opts) {
              restanti: restanti, inviatiOra: [], completato: false, quotaResidua: quota };
   }
 
-  // v4.38 — chi è GIÀ profilato non vede il box "Profilati" (letto una sola volta).
-  var _profiledSet = {};
-  try { if (typeof _ocProfiledEmailsSet_ === 'function') _profiledSet = _ocProfiledEmailsSet_(); } catch(_ps){}
-
   var inviatiOra = [];
   lotto.forEach(function(email) {
     try {
       // v4.23 GDPR — link di disiscrizione firmato per-destinatario (come i digest)
       var htmlDest = html;
-      // v4.38 — box "Profilati" solo agli iscritti NON profilati
-      try {
-        if (_profiledSet[email] && typeof _ocStripProfBox_ === 'function') htmlDest = _ocStripProfBox_(htmlDest);
-      } catch(_pb){}
-      try { if (typeof _digestUnsubFooter_ === 'function') htmlDest = htmlDest.replace('</body>', _digestUnsubFooter_(email) + '</body>'); } catch(_uf){}
+      // v4.44.0 — la newsletter v5 ha un segnaposto nel piede: il link va lì, leggibile
+      if (html.indexOf('<!--NL5_UNSUB-->') >= 0 && typeof _buildUnsubscribeUrl_ === 'function') {
+        try {
+          htmlDest = html.replace('<!--NL5_UNSUB-->', '<br>Non vuoi più riceverla? <a href="' + _h_(_buildUnsubscribeUrl_(email)) +
+            '" style="color:#3A3A3C;text-decoration:underline;">Disiscriviti</a>.');
+        } catch(_u5) {}
+      } else {
+        try { if (typeof _digestUnsubFooter_ === 'function') htmlDest = html.replace('</body>', _digestUnsubFooter_(email, { speciale: false }) + '</body>'); } catch(_uf){}
+      }
+      // v4.56.0 — comunicazione speciale in fondo, personalizzata per destinatario
+      try { if (typeof _ocInserisciComSpeciale_ === 'function') htmlDest = _ocInserisciComSpeciale_(htmlDest, email, 'newsletter'); } catch(_cs){}
       if (aliasOk) {
         GmailApp.sendEmail(email, subject, 'Apri questa email in un client che supporta l\'HTML.', {
           htmlBody: htmlDest, name: senderName, from: OC_MITTENTE_UFFICIALE, replyTo: OC_MITTENTE_UFFICIALE
@@ -412,11 +422,6 @@ function sendNewsletterEmail_(subject, html, opts) {
       }
       sent++;
       inviatiOra.push(email);
-      // v4.37 — registra nel registro anti-duplicato condiviso (DigestSentLog):
-      // così l'invio automatico del martedì (Coorte B) salta chi ha già ricevuto
-      // la generalista del lunedì (finestra OC_DIGEST_DEDUP_DAYS). Prima l'invio
-      // manuale non registrava nulla → possibile doppio invio agli iscritti.
-      try { if (typeof _digestMarkSent_ === 'function') _digestMarkSent_(email, 'generalista'); } catch(_dm){}
     } catch(e) {
       errors.push({ email:email, err:e.message });
     }

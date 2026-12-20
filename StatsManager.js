@@ -223,20 +223,8 @@ function getWeeklyNewCounts() {
       }
     }
   } catch(e) {}
-  // RADAR legacy: ADDITIVO (v4.27.39). Le due popolazioni sono disgiunte:
-  // lo scanner RSS scrive su RADAR, TED/SEDIA (FAS) su Bandi_v5 — il vecchio
-  // fallback "solo se v5=0" nascondeva tutti i bandi RSS della settimana
-  // (verificato via ?diag=contatori: v5 aveva 1 nuovo e RADAR non veniva letto).
-  try {
-    var bandi = getBandiRadar();
-    bandi.forEach(function(b) {
-      if (b.statoRecord === 'archiviato') return;
-      // i concorsi lavoro (mirror da v5) sono gia' contati in counts.lavoro
-      if (/concorso pubblico/i.test(String(b.settore || ''))) return;
-      var d = _wkParseData_(b.data);
-      if (d && d >= lunedi) counts.bandi++;
-    });
-  } catch(e) {}
+  // v4.30.0 I3 — rimosso il conteggio ADDITIVO via getBandiRadar(): dal v4.27.73
+  // getSheetRadar() restituisce Bandi_v5, quindi lo stesso foglio veniva contato due volte.
 
   // Podcast + Video (Podcast sheet — DataRilevamento)
   try {

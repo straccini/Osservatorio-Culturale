@@ -437,73 +437,136 @@ function scSettimanale() {
 }
 
 /**
- * Applica le decisioni prese sul foglio: approvata → RegistroFonti in
- * quarantena; scartata → sigillata (memoria permanente). Idempotente.
+ * Applica le decisioni prese sul foglio FontiCandidate.
+ * v2 (13/12/2026) — idempotente anche se la data di decisione non resta scritta.
+ *
+ * Cosa cambia rispetto alla v1:
+ *  1. Prima di scrivere nel RegistroFonti controlla se l'indirizzo del feed c'è
+ *     già (confronto normalizzato). Se c'è, non scrive: segna solo la riga.
+ *     Ferma i doppioni notturni (234 righe dal 01/12 al 13/12/2026).
+ *  2. «Decisa» e «importata» sono separate: colonna nuova `Importata`
+ *     (creata in coda se manca). Una data di decisione compilata a mano non fa
+ *     più saltare l'importazione (24 fonti approvate il 03/11 mai importate).
+ *  3. Le fonti di categoria Bandi-* non finiscono nel RegistroFonti: se il loro
+ *     indirizzo non è già in FontiBandi_v5 vanno in `daGestireManualmente`.
+ *  4. Dopo le scritture: flush e rilettura. Se una data o un segno non è
+ *     rimasto, avviso Telegram immediato (è un problema, non routine).
  */
 function scApplicaDecisioni() {
   var sh = _scSheet_(false);
   if (!sh || sh.getLastRow() < 2) return { ok: true, applicate: 0 };
-  var v = sh.getDataRange().getValues();
-  var h = v[0].map(function (x) { return String(x || '').trim(); });
-  function c(n) { return h.indexOf(n); }
+
+  // colonna Importata: si crea in coda se manca
+  var hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim(); });
+  if (hdr.indexOf('Importata') < 0) {
+    sh.getRange(1, hdr.length + 1).setValue('Importata').setFontWeight('bold');
+    hdr.push('Importata');
+  }
+  var v = sh.getRange(1, 1, sh.getLastRow(), hdr.length).getValues();
+  function c(n) { return hdr.indexOf(n); }
   var iStato = c('Stato'), iDec = c('DataDecisione'), iNome = c('Nome'), iFeed = c('FeedRilevato'),
-      iUrlP = c('URLPagina'), iMet = c('Metodo'), iCat = c('CategoriaProposta'), iDa = c('TrovataDa'), iNote = c('Note');
-  var approvate = 0, scartate = 0, senzaFeed = [], nonApplicate = [];
+      iUrlP = c('URLPagina'), iMet = c('Metodo'), iCat = c('CategoriaProposta'), iDa = c('TrovataDa'),
+      iNote = c('Note'), iImp = c('Importata');
+  if (iStato < 0 || iDec < 0) throw new Error('FontiCandidate: colonne Stato/DataDecisione non trovate');
+
+  var norm = function (u) {
+    if (typeof _rfNorm_ === 'function') return _rfNorm_(u);
+    return String(u || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
+  };
+  var ss = getMainSS();
+
+  // indice degli indirizzi già presenti (RegistroFonti: URL_Feed + URL_Sito; FontiBandi_v5: URL)
+  function indice(nomeFoglio, colonne) {
+    var out = {}, s = ss.getSheetByName(nomeFoglio);
+    if (!s || s.getLastRow() < 2) return out;
+    var h = s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim(); });
+    colonne.forEach(function (nomeCol) {
+      var k = h.indexOf(nomeCol);
+      if (k < 0) return;
+      s.getRange(2, k + 1, s.getLastRow() - 1, 1).getValues().forEach(function (r) {
+        var n = norm(r[0]); if (n) out[n] = true;
+      });
+    });
+    return out;
+  }
+  var shR = (typeof _rfSheet_ === 'function') ? _rfSheet_(true) : ss.getSheetByName('RegistroFonti');
+  var idxRF = indice((typeof RF_SHEET !== 'undefined') ? RF_SHEET : 'RegistroFonti', ['URL_Feed', 'URL_Sito']);
+  var idxFB = indice('FontiBandi_v5', ['URL']);
+  var hr = shR ? shR.getRange(1, 1, 1, shR.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim(); }) : [];
+
+  var approvate = 0, scartate = 0, giaPresenti = 0, senzaFeed = [], nonApplicate = [], toccate = [];
+  var oggi = new Date();
 
   for (var r = 1; r < v.length; r++) {
     var stato = String(v[r][iStato] || '').toLowerCase().trim();
-    if (v[r][iDec]) continue;                       // già processata
     if (stato !== 'approvata' && stato !== 'scartata') continue;
+    if (v[r][iImp]) continue;                                   // già chiusa dalla v2
 
-    if (stato === 'approvata') {
-      var metodo = String(v[r][iMet] || 'nessuno');
-      var urlFeed = String(v[r][iFeed] || '');
-      var scritta = false;
-      if (metodo === 'rss' && urlFeed) {
-        // nel registro unico, in QUARANTENA (contenuti non esposti finché
-        // la fonte non dimostra 2 settimane di produzione pulita)
-        // v4.28.7 (code review C4) — il registro si CREA se manca: prima, con
-        // il foglio assente la fonte approvata non veniva scritta da nessuna
-        // parte MA veniva sigillata, e il dominio in memoria permanente la
-        // rendeva irriproponibile. Perdita silenziosa e irreversibile.
-        var shR = (typeof _rfSheet_ === 'function') ? _rfSheet_(true)
-                                                    : getMainSS().getSheetByName('RegistroFonti');
-        if (shR && typeof RF_HEADERS !== 'undefined') {
-          var hr = shR.getRange(1, 1, 1, shR.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim(); });
-          // v4.28.6 SICUREZZA: ri-sanifica alla copia — il foglio candidate è
-          // editabile a mano, quindi non si assume che il contenuto sia pulito
-          var riga = _rfRiga_(hr, {
-            id: 'RFSC_' + Date.now() + '_' + r,
-            categoria: String(v[r][iCat] || 'news'), nome: _scSafe_(String(v[r][iNome] || '')),
-            urlFeed: _scSafe_(urlFeed), urlSito: _scSafe_(String(v[r][iUrlP] || '')),
-            formato: 'rss', stato: 'quarantena',
-            origine: 'scout:' + String(v[r][iDa] || ''),
-            approvataDa: 'admin (foglio FontiCandidate)',
-            note: _scSafe_(String(v[r][iNote] || ''))
-          });
-          shR.getRange(shR.getLastRow() + 1, 1, 1, hr.length).setValues([riga]);
-          scritta = true;
-        }
-        if (!scritta) {
-          // niente scrittura riuscita: NON sigillare, così il prossimo run
-          // riprova invece di perdere la fonte per sempre
-          nonApplicate.push(String(v[r][iNome] || '') + ' → registro non scrivibile, riprovare');
-          continue;
-        }
-      } else if (metodo === 'newsletter') {
-        senzaFeed.push(String(v[r][iNome] || '') + ' → iscrizione manuale: ' + String(v[r][iNote] || ''));
-      } else {
-        senzaFeed.push(String(v[r][iNome] || '') + ' → nessun canale rilevato, servirà verifica manuale');
-      }
-      approvate++;
-    } else {
-      scartate++;   // resta nel foglio: memoria permanente anti-riproposta
+    if (stato === 'scartata') {
+      if (!v[r][iDec]) { sh.getRange(r + 1, iDec + 1).setValue(oggi); toccate.push({ riga: r + 1, col: iDec + 1 }); scartate++; }
+      sh.getRange(r + 1, iImp + 1).setValue('no (scartata)'); toccate.push({ riga: r + 1, col: iImp + 1 });
+      continue;
     }
-    sh.getRange(r + 1, iDec + 1).setValue(new Date());
+
+    // approvata
+    var metodo = String(v[r][iMet] || 'nessuno').toLowerCase();
+    var urlFeed = String(v[r][iFeed] || '').trim();
+    var cat = String(v[r][iCat] || 'news');
+    var nome = String(v[r][iNome] || '');
+    var esito = '';
+
+    if (metodo === 'rss' && urlFeed) {
+      var k = norm(urlFeed);
+      if (/^bandi/i.test(cat)) {
+        if (idxFB[k]) { esito = 'già in FontiBandi_v5'; giaPresenti++; }
+        else { senzaFeed.push(nome + ' → fonte bandi: aggiungere a FontiBandi_v5 (' + urlFeed + ')'); esito = 'da aggiungere a FontiBandi_v5'; }
+      } else if (idxRF[k]) {
+        esito = 'già nel RegistroFonti'; giaPresenti++;
+      } else if (shR && hr.length && typeof _rfRiga_ === 'function') {
+        var riga = _rfRiga_(hr, {
+          id: 'RFSC_' + Date.now() + '_' + r,
+          categoria: cat, nome: _scSafe_(nome),
+          urlFeed: _scSafe_(urlFeed), urlSito: _scSafe_(String(v[r][iUrlP] || '')),
+          formato: 'rss', stato: 'quarantena',
+          origine: 'scout:' + String(v[r][iDa] || ''),
+          approvataDa: 'admin (foglio FontiCandidate)',
+          note: _scSafe_(String(v[r][iNote] || ''))
+        });
+        shR.getRange(shR.getLastRow() + 1, 1, 1, hr.length).setValues([riga]);
+        idxRF[k] = true;                                         // niente doppioni nello stesso giro
+        esito = 'importata in quarantena';
+        approvate++;
+      } else {
+        nonApplicate.push(nome + ' → registro non scrivibile, riprovare');
+        continue;                                                // non chiudere: si riprova
+      }
+    } else if (metodo === 'newsletter') {
+      senzaFeed.push(nome + ' → iscrizione manuale: ' + String(v[r][iNote] || ''));
+      esito = 'newsletter: manuale';
+    } else {
+      senzaFeed.push(nome + ' → nessun canale rilevato, servirà verifica manuale');
+      esito = 'nessun feed: manuale';
+    }
+
+    if (!v[r][iDec]) { sh.getRange(r + 1, iDec + 1).setValue(oggi); toccate.push({ riga: r + 1, col: iDec + 1 }); }
+    sh.getRange(r + 1, iImp + 1).setValue(esito + ' · ' + Utilities.formatDate(oggi, 'Europe/Rome', 'dd/MM/yyyy'));
+    toccate.push({ riga: r + 1, col: iImp + 1 });
   }
-  var rep = { ok: nonApplicate.length === 0, approvate: approvate, scartate: scartate,
+
+  // rilettura: ciò che è stato scritto deve esserci davvero
+  SpreadsheetApp.flush();
+  var perse = toccate.filter(function (t) { return !sh.getRange(t.riga, t.col).getValue(); });
+  if (perse.length) {
+    var msg = '⚠️ Scout fonti: ' + perse.length + ' scritture su FontiCandidate non sono rimaste (righe ' +
+              perse.slice(0, 10).map(function (t) { return t.riga; }).join(', ') + '). Controllare filtri o protezioni del foglio.';
+    try { if (typeof _tgSend_ === 'function') _tgSend_(msg); } catch (e) {}
+    Logger.log(msg);
+  }
+
+  var rep = { ok: nonApplicate.length === 0 && perse.length === 0, approvate: approvate, scartate: scartate,
+              giaPresenti: giaPresenti, scrittureNonRimaste: perse.length,
               daGestireManualmente: senzaFeed, nonApplicate: nonApplicate };
-  Logger.log('[scApplicaDecisioni] ' + JSON.stringify(rep));
+  Logger.log('[scApplicaDecisioni v2] ' + JSON.stringify(rep));
   return rep;
 }
 
@@ -603,111 +666,6 @@ function scDumpPerSkill() {
   for (var p = 0; p < json.length; p += 4000) Logger.log(json.substring(p, p + 4000));
   Logger.log('=== SCOUT DUMP FINE ===');
   return { ok: true, chars: json.length, candidate: out.candidate.length, registro: out.registro.length };
-}
-
-// ---------------------------------------------------------------------------
-// Triage automatico — v4.35
-// ---------------------------------------------------------------------------
-// Classifica le candidate in_valutazione con logica deterministica:
-//   1. SCARTA   domini che oggi sarebbero fermati dalle blacklist (infra, CDN,
-//               tracker, sottodomini servizio) — entrati prima dell'aggiornamento
-//   2. SCARTA   domini off-topic (fuori scope geografico/tematico)
-//   3. APPROVA  domini chiaramente pertinenti (cultura, musei, arte, turismo,
-//               università seed, testate di settore note)
-//   4. LASCIA   in_valutazione tutto il resto (revisione manuale)
-// Non tocca righe già decise (DataDecisione non vuota).
-
-var SC_TRIAGE_APPROVA_RE = /(muse[io]|galleri[ae]|cultur|patrimoni|heritage|archeolog|monumenti|restaur|beni\s*cultural|allestiment|access|turism|touris|festival|teatr|opera\b|liric|sinfonic|conservator|accademia|fondazion|soprintend|unesco|icom|icomos|biennale|triennale|mostr[ae]|exhibit|curator|mediac|bibliote|archivi|editoria|pubblica[zt]ion|concert|orchestra|danz|coreograf|scultur|pittur|affresc|ceramica|artigian|borghi|gastronomia|enogastronom|sagr[ae]|fiest[ae]|carneval|folklore|tradizion|impresa\s*cultural|industri[ae]\s*creativ|design|architettur|urbanistic|paesaggi|giardini\s*storic|parchi\s*cultural|digital\s*humanit|DH\b|bando|avviso|grant|fund|finanzia|PNRR|FESR|Creative\s*Europe|Horizon|interreg|cohesion)/i;
-
-// Domini off-topic: fuori scope geografico o settoriale
-var SC_TRIAGE_SCARTA_OFFTOPIC_RE = /(reune\.com\.co|rcicolombia\.org|redunete\.net|ascunretos\.com|unimagdalena|\.co\.co\b|\.com\.co\b|\.com\.br\b|\.com\.mx\b|casino|betting|gambling|forex|crypto\s*trading|slot\s*machine|poker\s*online)/i;
-
-// Testate/portali arte-cultura italiani noti — approvazione diretta
-var SC_TRIAGE_FONTI_NOTE_RE = /(finestresullarte|artribune|exibart|ilgiornaledellar|arslife|artemagazine|arteconomy|luxuryandtourism|borsaturismoarcheologico|patrimoniosos|beniculturali|archeome|giornaledi[sp]icilia|fabrianostorica|museionline|rivistasegno|julietartmagazine|flashartonline|platformaarte|domusweb|abitare|designboom|architettura|archiportale|inexhibit|klat|doppiozero|chefarte|che-fare\.com|labsus|vita\.it|secondowelfare|percorsid|istitutoitalianodiarchitettura)/i;
-
-function scTriageAutomatico(opzioni) {
-  opzioni = opzioni || {};
-  var dryRun = !!opzioni.dryRun;
-  var sh = _scSheet_(false);
-  if (!sh || sh.getLastRow() < 2) return { ok: true, messaggio: 'nessuna candidata' };
-  var v = sh.getDataRange().getValues();
-  var h = v[0].map(function (x) { return String(x || '').trim(); });
-  function c(n) { return h.indexOf(n); }
-  var iStato = c('Stato'), iDec = c('DataDecisione'), iDom = c('Dominio'),
-      iNome = c('Nome'), iMet = c('Metodo'), iFeed = c('FeedRilevato'),
-      iUrl = c('URLPagina'), iDa = c('TrovataDa'), iCat = c('CategoriaProposta'),
-      iProv = c('Provenienza'), iNote = c('Note');
-
-  var approvate = 0, scartate = 0, invariate = 0, dettaglio = [];
-
-  // domini dei seed universitari → approvazione diretta
-  var domUni = {};
-  SC_UNIVERSITA.forEach(function (u) { domUni[_scDominio_(u.url)] = true; });
-
-  for (var r = 1; r < v.length; r++) {
-    var stato = String(v[r][iStato] || '').toLowerCase().trim();
-    if (stato !== 'in_valutazione') continue;
-    if (v[r][iDec]) continue;
-
-    var dominio = String(v[r][iDom] || '').toLowerCase().trim();
-    var nome    = String(v[r][iNome] || '');
-    var metodo  = String(v[r][iMet] || '');
-    var feed    = String(v[r][iFeed] || '');
-    var url     = String(v[r][iUrl] || '');
-    var trovataDa = String(v[r][iDa] || '');
-    var prov    = String(v[r][iProv] || '');
-    var nota    = String(v[r][iNote] || '');
-    var testo   = [nome, dominio, url, prov, nota].join(' ');
-    var decisione = null;
-    var motivo  = '';
-
-    // ── SCARTA: blacklist infrastruttura ──────────────────────────────────
-    if (SC_BLACKLIST_RE.test(dominio) || SC_BLACKLIST_INFRA_RE.test(dominio)) {
-      decisione = 'scartata'; motivo = 'blacklist infra/piattaforma';
-    }
-    // ── SCARTA: sottodominio di servizio (shop., docs., cdn., adv., ...) ─
-    else if (SC_SOTTODOM_SERVIZIO_RE.test(dominio)) {
-      decisione = 'scartata'; motivo = 'sottodominio servizio';
-    }
-    // ── SCARTA: off-topic geografico/tematico ────────────────────────────
-    else if (SC_TRIAGE_SCARTA_OFFTOPIC_RE.test(dominio) || SC_TRIAGE_SCARTA_OFFTOPIC_RE.test(testo)) {
-      decisione = 'scartata'; motivo = 'off-topic';
-    }
-    // ── APPROVA: università seed ─────────────────────────────────────────
-    else if (domUni[dominio] || trovataDa === 'universita') {
-      decisione = 'approvata'; motivo = 'università seed';
-    }
-    // ── APPROVA: testata/portale arte-cultura noto ───────────────────────
-    else if (SC_TRIAGE_FONTI_NOTE_RE.test(dominio)) {
-      decisione = 'approvata'; motivo = 'fonte cultura nota';
-    }
-    // ── APPROVA: contenuto chiaramente pertinente + ha feed ──────────────
-    else if (SC_TRIAGE_APPROVA_RE.test(testo) && metodo === 'rss' && feed) {
-      decisione = 'approvata'; motivo = 'pertinente con feed';
-    }
-    // ── LASCIA: dubbio, serve revisione umana ────────────────────────────
-    else {
-      invariate++;
-      continue;
-    }
-
-    dettaglio.push({ riga: r + 1, dominio: dominio, nome: nome, decisione: decisione, motivo: motivo });
-
-    if (!dryRun) {
-      sh.getRange(r + 1, iStato + 1).setValue(decisione);
-    }
-    if (decisione === 'approvata') approvate++;
-    else scartate++;
-  }
-
-  var rep = {
-    ok: true, dryRun: dryRun,
-    approvate: approvate, scartate: scartate, invariate: invariate,
-    totale: approvate + scartate + invariate,
-    dettaglio: dettaglio
-  };
-  Logger.log('[scTriageAutomatico] ' + JSON.stringify(rep));
-  return rep;
 }
 
 function scSelfTest() {

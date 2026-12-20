@@ -54,7 +54,7 @@ var OC_UTENTI_HEADERS = [
   'DataIscrizione','DataApprovazione','AggiuntoDa','Note'
 ];
 var OC_UTENTI_RUOLI = ['admin','editor','lettore','ospite'];
-var OC_UTENTI_STATI = ['pending','attivo','sospeso','rifiutato'];
+var OC_UTENTI_STATI = ['pending','attivo','sospeso','rifiutato','scollegato']; // v4.58.0 scollegato = privacy non confermata dopo 2 solleciti
 
 // Email admin "fondatori" sempre attivi (fallback se Utenti vuoto)
 var OC_ADMIN_EMAILS = ['s.straccini@gmail.com'];
@@ -286,10 +286,12 @@ function requireAuth(rolesAllowed) {
  */
 /** Wrapper pubblico per il frontend (google.script.run non vede funzioni con _) */
 function registraUtente(email, nome, source) {
-  return _autoRegisterUser_(email, nome, source);
+  // v4.55.0 PRIVACY — la registrazione NON iscrive più in automatico a newsletter/bandi:
+  // la newsletter richiede la casella dedicata (saveMailing + doppio opt-in).
+  return _autoRegisterUser_(email, nome, source, { newsletter: false });
 }
 
-function _autoRegisterUser_(email, nome, source) {
+function _autoRegisterUser_(email, nome, source, consensi) {
   email = String(email || '').toLowerCase().trim();
   if (!email || email.indexOf('@') < 0) return { ok: false, error: 'email non valida' };
 
@@ -332,15 +334,24 @@ function _autoRegisterUser_(email, nome, source) {
     // Nuovo utente: lettore attivo
     var id = 'U' + Date.now() + Math.floor(Math.random() * 1000);
     var nowIso = new Date().toISOString();
+    // v4.55.0 PRIVACY — opt-in NON più impostati a vero di default (consenso implicito non valido).
+    // OptInDigest/OptInBandi diventano veri solo con consenso esplicito (doppio opt-in o pagina preferenze).
+    // Gli utenti già registrati non vengono toccati.
+    var _optNl = !!(consensi && consensi.newsletter === true);
     sh.appendRow([
       id, email, nome || '', 'lettore', 'attivo',
-      true, true, false,
+      _optNl, _optNl, false,
       nowIso, nowIso, source || 'auto', 'Registrazione via ' + (source || 'auto')
     ]);
     Logger.log('[AUTH] Registrato: ' + email + ' via ' + (source || 'auto'));
     try { if (typeof _logConsenso_ === 'function') _logConsenso_(email, source || 'registrazione'); } catch(_){} // v4.23 consenso
     // v4.20 — Welcome email post-registrazione
-    try { if (typeof sendWelcomeEmail === 'function') sendWelcomeEmail(email, nome || ''); } catch(_){}
+    // v4.55.0 — benvenuto solo per registrazioni vere: chi si iscrive alla sola newsletter riceve
+    // già l'email di conferma (doppio opt-in) e non deve ricevere altro prima di confermare.
+    // v4.57.4 — noWelcome: dall'ingresso unico parte già il link di accesso (una email sola, risparmia quota)
+    if (source !== 'newsletter' && !(consensi && consensi.noWelcome)) {
+      try { if (typeof _sendWelcomeRegistrazione_ === 'function') _sendWelcomeRegistrazione_(email, nome || '', !!(consensi && consensi.newsletter === true)); } catch(_){}
+    }
     return { ok: true, action: 'created' };
   } catch(e) {
     Logger.log('[AUTH] _autoRegisterUser_ err: ' + e.message);
@@ -380,7 +391,7 @@ function requestAccess(body) {
     if (reg.error === 'account_sospeso')   return { error:'Account sospeso. Contatta l amministratore.' };
     if (!reg.ok) return { error: reg.error || 'registrazione fallita' };
     // accesso immediato: sessione + magic-link via email
-    try { if (typeof createSessione === 'function') createSessione(email, 'registrazione'); } catch(eS) { Logger.log('requestAccess createSessione: ' + eS.message); }
+    try { if (typeof _createSessione_ === 'function') _createSessione_(email, 'registrazione'); } catch(eS) { Logger.log('requestAccess _createSessione_: ' + eS.message); }
     return { ok:true, registered:true, email:email, message:'Registrato! Ti abbiamo inviato un link di accesso via email.' };
   } catch(e) {
     Logger.log('requestAccess errore: ' + e.message);
@@ -393,9 +404,10 @@ function _notifyAdminNewAccessRequest_(email, nome, motivo) {
   try {
     if (typeof sendTelegram === 'function') {
       var msg = '*Nuova richiesta accesso OC*\n\n' +
-                'Email: `' + email + '`\n' +
-                'Nome: ' + (nome || '_(non fornito)_') + '\n' +
-                'Motivo: ' + (motivo || '_(non fornito)_') + '\n\n' +
+                // v4.55.0 PRIVACY — minimizzazione verso Telegram (fornitore extra-UE): dati completi solo nel pannello admin
+                'Email: `' + _ocMaschera_(email) + '`\n' +
+                'Nome: ' + (nome ? String(nome).split(' ')[0] : '_(non fornito)_') + '\n' +
+                'Motivo: ' + (motivo ? '_(vedi pannello admin)_' : '_(non fornito)_') + '\n\n' +
                 'Apri admin > Impostazioni > Utenti per approvare.';
       sendTelegram(msg);
     }
@@ -506,6 +518,20 @@ function getAllUtenti(opts) {
       }
       items.forEach(function(u){ u._hasProfilo = !!_profMap[String(u.Email||'').toLowerCase().trim()]; });
     } catch(_eProf){ Logger.log('_hasProfilo err: ' + (_eProf && _eProf.message)); }
+    // v4.60.3 — FIX elenco utenti vuoto: google.script.run NON consegna al
+    // browser risposte che contengono oggetti Date (il pannello riceve null e
+    // mostra «Nessun utente»). Dal 26/11 (v4.58.0-v4.58.2) il foglio Utenti ha
+    // le colonne PrivacyData e PrivacyUltimoSollecito scritte come date vere,
+    // mentre il resto di Auth.js scrive le date come testo ISO. Qui, al confine
+    // con il browser, ogni data diventa testo; _privacyOk riassume la colonna
+    // PrivacyOK per la colonna Privacy del pannello.
+    items = items.map(function (u) {
+      var o = {};
+      Object.keys(u).forEach(function (k) { o[k] = _utValorePerBrowser_(u[k]); });
+      var pv = u.PrivacyOK;
+      o._privacyOk = (pv === true || String(pv).toUpperCase() === 'TRUE' || pv === 1);
+      return o;
+    });
     var result = { ok:true, items:items, _dbg:_dbg };
     if (infoMsg) result.info = infoMsg;
     return result;
@@ -513,6 +539,18 @@ function getAllUtenti(opts) {
     Logger.log('getAllUtenti errore: ' + e.message);
     return { ok:false, error: e.message + ' | DBG: ' + JSON.stringify(_dbg), items:[] };
   }
+}
+
+/**
+ * v4.60.3 — Valore di una cella pronto per google.script.run: le date
+ * diventano testo 'yyyy-MM-dd HH:mm' (una data non valida diventa ''), il
+ * resto passa invariato. Il controllo usa toString e non instanceof, così vale
+ * anche per date create in un altro contesto.
+ */
+function _utValorePerBrowser_(v) {
+  if (Object.prototype.toString.call(v) !== '[object Date]') return v;
+  if (isNaN(v.getTime())) return '';
+  return Utilities.formatDate(v, Session.getScriptTimeZone() || 'Europe/Rome', 'yyyy-MM-dd HH:mm');
 }
 
 function _readUtentiSheet_() {
@@ -765,7 +803,7 @@ function _invitaSingoloUtente_(emailIn, nome, ruolo, auth) {
 
   // Crea sessione con magic link e invia email di invito brandizzata
   try {
-    var sessResult = (typeof createSessione === 'function') ? createSessione(email, 'invito') : null;
+    var sessResult = (typeof _createSessione_ === 'function') ? _createSessione_(email, 'invito') : null;
     if (sessResult && sessResult.ok) {
       // Invia email di invito personalizzata (non la generica magic link)
       _sendInviteEmail_(email, nome, ruolo, sessResult.magicLink || _buildMagicLink_(sessResult.token));
@@ -785,8 +823,8 @@ function _sendInviteEmail_(email, nome, ruolo, magicUrl) {
   try {
     var ruoloLabel = {
       'admin':   'Amministratore — accesso completo a tutti i contenuti e al pannello di gestione',
-      'editor':  'Redattore — puoi creare e modificare contenuti, gestire bandi e news',
-      'lettore': 'Lettore — accesso completo a bandi, news, podcast, video, libri e report',
+      'editor':  'Redattore — puoi creare e modificare contenuti, gestire news e bandi',
+      'lettore': 'Lettore — accesso completo a news, bandi, podcast, video, libri e report',
       'ospite':  'Ospite — esplora i contenuti pubblici e scopri le funzionalita'
     };
     var greeting = nome ? ('Ciao ' + nome.split(' ')[0] + ',') : 'Ciao,';
@@ -873,7 +911,9 @@ function _sendEditorPromotionEmail_(email, nome) {
     // Magic link
     var magicUrl;
     try {
-      magicUrl = createSessione(email, 'invito');
+      // v4.28.64 — prima assegnava l'OGGETTO risultato (link "[object Object]" nell'email)
+      var _sInv = _createSessione_(email, 'invito');
+      magicUrl = (_sInv && _sInv.magicLink) || ScriptApp.getService().getUrl();
     } catch(eMl) {
       magicUrl = ScriptApp.getService().getUrl();
     }
@@ -1129,7 +1169,7 @@ function _sendWelcomeEmail_(email, ruolo) {
  * @param {string} optInKey 'digest' | 'bandi' | 'matrix'
  * @return {Array<{email,nome,ruolo}>}
  */
-function getUtentiPerOptIn(optInKey) {
+function _getUtentiPerOptIn_(optInKey) {
   try {
     var sh = _getOrCreateUtentiSheet_();
     if (sh.getLastRow() < 2) return [];
@@ -1146,6 +1186,11 @@ function getUtentiPerOptIn(optInKey) {
       if (String(r[iStato]) !== 'attivo') return;
       var optVal = r[iOpt];
       if (!(optVal === true || optVal === 'TRUE' || optVal === 1)) return;
+      // v4.28.65 GDPR — escludi sempre chi ha chiesto la disiscrizione
+      if (typeof _ocEDisiscritto_ === 'function' && _ocEDisiscritto_(r[iEmail])) return;
+      // v4.55.0 PRIVACY — scelte espresse nella pagina preferenze
+      if (optInKey === 'digest' && typeof _ocNegaNewsletter_ === 'function' && _ocNegaNewsletter_(r[iEmail])) return;
+      if (optInKey === 'matrix' && typeof _ocPrefLeggi_ === 'function') { var _pfM = _ocPrefLeggi_(r[iEmail]); if (_pfM && _pfM.profilazione === false) return; }
       out.push({
         email: String(r[iEmail] || '').toLowerCase().trim(),
         nome: String(r[iNome] || ''),
@@ -1154,7 +1199,7 @@ function getUtentiPerOptIn(optInKey) {
     });
     return out;
   } catch(e) {
-    Logger.log('getUtentiPerOptIn errore: ' + e.message);
+    Logger.log('_getUtentiPerOptIn_ errore: ' + e.message);
     return [];
   }
 }
@@ -1282,7 +1327,8 @@ function testAuthSystem() {
   return auth;
 }
 
-function inspectUtenti() {
+function inspectUtenti(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('inspectUtenti'); // v4.55.0 PRIVACY — prima restituiva tutto il foglio Utenti a chiunque
   Logger.log('=== INSPECT UTENTI ===');
   var res = { fogliEsiste: false, count: 0, items: [] };
   try {
@@ -1298,7 +1344,7 @@ function inspectUtenti() {
         var emObj = {};
         headers.forEach(function(h, j){ emObj[h] = r[j]; });
         res.items.push(emObj);
-        Logger.log('  ' + (i+1) + '. ' + emObj.Email + ' · ' + emObj.Ruolo + ' · ' + emObj.Stato);
+        Logger.log('  ' + (i+1) + '. ' + _ocMaschera_(emObj.Email) + ' · ' + emObj.Ruolo + ' · ' + emObj.Stato);
       });
     }
   } catch(e) {
@@ -1314,7 +1360,8 @@ function inspectUtenti() {
 // auditUtentiSchema() / fixUtentiSchema() / dedupUtentiByEmail() / runFixUtentiCompleto()
 // ============================================================================
 
-function auditUtentiSchema() {
+function auditUtentiSchema(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('auditUtentiSchema'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('================================================================');
   Logger.log('AUDIT SCHEMA UTENTI');
   Logger.log('================================================================');
@@ -1388,7 +1435,8 @@ function auditUtentiSchema() {
   return report;
 }
 
-function fixUtentiSchema() {
+function fixUtentiSchema(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('fixUtentiSchema'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('================================================================');
   Logger.log('FIX SCHEMA UTENTI - riallineamento automatico');
   Logger.log('================================================================');
@@ -1494,7 +1542,8 @@ function fixUtentiSchema() {
   return report;
 }
 
-function dedupUtentiByEmail() {
+function dedupUtentiByEmail(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('dedupUtentiByEmail'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('================================================================');
   Logger.log('DEDUP UTENTI per email');
   Logger.log('================================================================');
@@ -1557,7 +1606,8 @@ function dedupUtentiByEmail() {
   return report;
 }
 
-function runFixUtentiCompleto() {
+function runFixUtentiCompleto(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('runFixUtentiCompleto'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('################################################################');
   Logger.log('RUNNER FIX UTENTI - audit + fix schema + dedup');
   Logger.log('################################################################');
@@ -1584,13 +1634,15 @@ function runFixUtentiCompleto() {
 
 /**
  * v4.15 (2026-05-09) — Alias frontend-compatibility.
- * Wrapper di getUtentiPerOptIn('matrix') che restituisce la lista utenti
+ * Wrapper di _getUtentiPerOptIn_('matrix') che restituisce la lista utenti
  * opt-in al follow-up consulenziale. Usato da admin tab Utenti.
  */
-function getUtentiList() {
+function getUtentiList(token) {
+  // v4.28.65 SEC — elenco email degli iscritti: solo admin (prima pubblico)
+  if (!_ocSoloInterno_(token)) return _ocVietato_('getUtentiList');
   try {
-    if (typeof getUtentiPerOptIn !== 'function') return { ok: false, error: 'getUtentiPerOptIn non disponibile' };
-    var list = getUtentiPerOptIn('matrix') || [];
+    if (typeof _getUtentiPerOptIn_ !== 'function') return { ok: false, error: '_getUtentiPerOptIn_ non disponibile' };
+    var list = _getUtentiPerOptIn_('matrix') || [];
     return { ok: true, utenti: list, totale: list.length };
   } catch(e) {
     Logger.log('getUtentiList errore: ' + e.message);

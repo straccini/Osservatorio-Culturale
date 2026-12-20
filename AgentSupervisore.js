@@ -55,16 +55,6 @@ var SAS_SOGLIE = {
   DEDUP_THRESHOLD: 50              // warn se >50 duplicati trovati
 };
 
-// v4.35 (18/09/2026) — DECISIONE: gli agenti tematici AG1-AG5 sono DISMESSI in
-// via definitiva. Sospesi dal 02/08 (Fase 3), la loro funzione di scouting fonti
-// e contenuti e' stata sostituita dal sistema Scout fonti (miner + ciclo
-// settimanale), che e' operativo. Con questo flag a true il supervisore tratta
-// "0/5 agenti" come stato ATTESO (non un guasto): niente piu' penalita' health
-// score, niente piu' allarme rosso "reinnestarlo o dismetterlo". Per riattivarli
-// un domani: rimettere questo flag a false E impostare OC_AGENTI_ATTIVI='true'.
-var SAS_AGENTI_DISMESSI = true;
-
-
 // ============================================================================
 // SETUP
 // ============================================================================
@@ -534,17 +524,11 @@ function maScopertaFonti() {
     }
   } catch(e) { result.dettagli.push({ azione: 'seas_reclassify', errore: e.message }); }
 
-  // 3. v4.38 — AUTO-APPROVAZIONE col GATE ALTA CONFIDENZA (super-agente fonti):
-  // non più solo score>=80, ma score alto E tier A/B E ambito pertinente; il resto
-  // resta in coda di revisione. (esplora:false: scoperta+riclassifica già fatte sopra.)
+  // 3. Auto-approva score >= 80
   try {
-    if (typeof superAgenteFonti === 'function') {
-      var r3 = superAgenteFonti({ esplora: false });
-      result.approvate = (r3 && r3.autoApprovate) || 0;
-      result.inRevisione = (r3 && r3.inRevisione) || 0;
-    } else if (typeof seasApproveBatch === 'function') {
-      var r3b = seasApproveBatch(80);
-      result.approvate = (r3b && r3b.approvate) || 0;
+    if (typeof seasApproveBatch === 'function') {
+      var r3 = seasApproveBatch(80);
+      result.approvate = (r3 && r3.approvate) || 0;
     }
   } catch(e) { result.dettagli.push({ azione: 'seas_approve', errore: e.message }); }
 
@@ -702,9 +686,7 @@ function _sasCalcolaHealthScore_(mon) {
   // il bonus mancato: il report diceva 95/100 con 0/5 attivi da settimane, e
   // nessuno se n'e' accorto. Un sottosistema spento e' un guasto, non un
   // dettaglio: -10.
-  // v4.35 — ma se gli agenti sono DISMESSI (scelta, non guasto), 0/5 e' lo stato
-  // atteso: nessuna penalita'.
-  if (mon.agentiAttivi === 0 && !SAS_AGENTI_DISMESSI) score -= 10;
+  if (mon.agentiAttivi === 0) score -= 10;
   return Math.max(0, Math.min(100, score));
 }
 
@@ -837,10 +819,7 @@ function _sasElaboraStrategia_(kpi, trend) {
   }
 
   // Agenti
-  if (SAS_AGENTI_DISMESSI) {
-    // v4.35 — agenti dismessi: stato deciso, non un problema. Nessuna
-    // raccomandazione (lo scouting fonti e' coperto dal sistema Scout).
-  } else if (kpi.agentiAttivi === 0) {
+  if (kpi.agentiAttivi === 0) {
     // QA 24/08/2026 — 0/5 non e' "solo": e' il sistema fermo. Con priorita'
     // bassa (pallino verde) questo stato e' passato inosservato per settimane.
     strategia.push({
@@ -897,7 +876,7 @@ function _sasInviaReportSettimanale_(report) {
     msg += '*Bandi nuovi:* ' + (kpi.bandiNuovi7gg || 0) + ' | *News:* ' + (kpi.newsNuove7gg || 0) + '\n';
     msg += '*Fonti attive:* ' + (kpi.fontiAttive || 0) + ' | *Silenti:* ' + (kpi.fontiSilenti || 0) + '\n';
     msg += '*Utenti:* ' + (kpi.sessioniTotali || 0) + ' (+' + (kpi.sessioniNuove7gg || 0) + ' nuovi)\n';
-    msg += '*Agenti:* ' + (SAS_AGENTI_DISMESSI ? 'dismessi (sostituiti dallo Scout fonti)' : ((kpi.agentiAttivi || 0) + '/5 attivi')) + '\n\n';
+    msg += '*Agenti:* ' + (kpi.agentiAttivi || 0) + '/5 attivi\n\n';
 
     if (report.strategia && report.strategia.length > 0) {
       msg += '*Raccomandazioni:*\n';

@@ -109,16 +109,19 @@ function generateDigestForUser(email, responseId, opts) {
       // v4.27.48 — anti-ripetizione coorte 'matrix' + coerenza tipologica bandi
       if (typeof ddTipoCoerente === 'function') rawBandi = rawBandi.filter(function(b){ return ddTipoCoerente('bando', b); });
       if (typeof ddFilterNotSent === 'function') rawBandi = ddFilterNotSent('matrix', 'bando', rawBandi);
+      if (typeof _pertControllaDigest_ === 'function') rawBandi = _pertControllaDigest_(rawBandi, 'matrix', dim + ' bandi'); // v4.28.68 supervisione
       _allBandiAccum = _allBandiAccum.concat(rawBandi);
       bandiByDim[dim] = rawBandi.slice(0, 4);
 
       var rawNews = _queryContenutiPerDim_('items', dim, 5).filter(function(n) { return _crossDedupExact(n, _seenNews); });
       if (typeof ddFilterNotSent === 'function') rawNews = ddFilterNotSent('matrix', 'news', rawNews);
+      if (typeof _pertControllaDigest_ === 'function') rawNews = _pertControllaDigest_(rawNews, 'matrix', dim + ' news'); // v4.28.68
       _allNewsAccum = _allNewsAccum.concat(rawNews);
       newsByDim[dim] = rawNews.slice(0, 3);
 
       var rawPod = _queryContenutiPerDim_('podcast', dim, 4).filter(function(p) { return _crossDedupExact(p, _seenPodcast); });
       if (typeof ddFilterNotSent === 'function') rawPod = ddFilterNotSent('matrix', 'podcast', rawPod);
+      if (typeof _pertControllaDigest_ === 'function') rawPod = _pertControllaDigest_(rawPod, 'matrix', dim + ' podcast'); // v4.28.68
       _allPodAccum = _allPodAccum.concat(rawPod);
       podcastByDim[dim] = rawPod.slice(0, 2);
     });
@@ -157,7 +160,16 @@ function generateDigestForUser(email, responseId, opts) {
         agentItems = (typeof _dedupAgentVsMatrix_ === 'function')
           ? _dedupAgentVsMatrix_(agentData.allItems, matrixTitles)
           : agentData.allItems;
+        // v4.28.68 — supervisione: anche i contenuti degli agenti passano dal controllo
+        if (typeof _pertControllaDigest_ === 'function') agentItems = _pertControllaDigest_(agentItems, 'matrix', 'agenti');
       }
+    }
+
+    // v4.28.68 — modalità "solo contenuti" per il supercontrollo (nessun HTML, nessun invio, nessuna registrazione)
+    if (opts.soloContenuti) {
+      var _tutti = [];
+      topDims.forEach(function(dim) { _tutti = _tutti.concat(bandiByDim[dim] || [], newsByDim[dim] || [], podcastByDim[dim] || []); });
+      return { ok: true, contenuti: _tutti.concat(agentItems || []), dimensioni: topDims };
     }
 
     // Compone HTML
@@ -243,6 +255,7 @@ function generateDigestQueueAll(opts) {
   var headers = contactsSh.getRange(1,1,1,contactsSh.getLastColumn()).getValues()[0];
   var iEmail = headers.indexOf('email');
   var iRid   = headers.indexOf('response_id');
+  var iCts   = headers.indexOf('consent_timestamp');   // v4.55.0 — data di ingresso (regole consenso)
   if (iEmail < 0 || iRid < 0) return { error:'colonne email/response_id mancanti in ContactsMatrix' };
 
   var rows = contactsSh.getRange(2, 1, contactsSh.getLastRow()-1, headers.length).getValues();
@@ -251,8 +264,8 @@ function generateDigestQueueAll(opts) {
   // Sprint 1.4 (2026-05-01): filtro tramite OptInMatrix in Utenti
   var optInMap = {};
   try {
-    if (typeof getUtentiPerOptIn === 'function') {
-      var utentiOptIn = getUtentiPerOptIn('matrix');
+    if (typeof _getUtentiPerOptIn_ === 'function') {
+      var utentiOptIn = _getUtentiPerOptIn_('matrix');
       utentiOptIn.forEach(function(u){ optInMap[u.email] = true; });
       Logger.log('Utenti con OptInMatrix=true: ' + utentiOptIn.length);
     }
@@ -267,6 +280,18 @@ function generateDigestQueueAll(opts) {
     var rid   = String(rows[i][iRid] || '').trim();
     if (!email || !rid) continue;
     totale++;
+    // v4.28.65 GDPR — i disiscritti escono sempre (anche se Utenti non ha opt-in)
+    if (typeof _ocEDisiscritto_ === 'function' && _ocEDisiscritto_(email)) {
+      optedOut++;
+      dettagli.push({email:email, status:'opted_out (disiscritto)'});
+      continue;
+    }
+    // v4.55.0 PRIVACY — contenuti profilati solo con consenso (storici invariati fino a regolarizzazione)
+    if (typeof _ocAmmessoProfilato_ === 'function' && !_ocAmmessoProfilato_(email, iCts >= 0 ? rows[i][iCts] : null)) {
+      optedOut++;
+      dettagli.push({email:_ocMaschera_(email), status:'opted_out (consenso profilazione assente)'});
+      continue;
+    }
     if (hasUtentiTable && !optInMap[email]) {
       optedOut++;
       dettagli.push({email:email, status:'opted_out (no OptInMatrix in Utenti)'});
@@ -310,6 +335,19 @@ function sendQueuedDigest(queueId) {
       var stato = String(rows[r][iStatus] || '');
       if (stato === 'sent') return { error:'gia inviato il ' + rows[r][iSent] };
       if (!email || !html)  return { error:'email o html mancanti nella riga ' + queueId };
+      // v4.28.65 GDPR — bozza generata prima della disiscrizione: non inviare
+      if (typeof _ocEDisiscritto_ === 'function' && _ocEDisiscritto_(email)) {
+        sh.getRange(r+1, iStatus+1).setValue('skipped_disiscritto');
+        return { error:'destinatario disiscritto: ' + email };
+      }
+      // v4.55.0 PRIVACY — consenso alla profilazione revocato dopo la generazione della bozza
+      if (typeof _ocPrefLeggi_ === 'function') {
+        var _pf = _ocPrefLeggi_(email);
+        if (_pf && _pf.profilazione === false) {
+          sh.getRange(r+1, iStatus+1).setValue('skipped_consenso');
+          return { error:'consenso profilazione revocato' };
+        }
+      }
 
       if (typeof _digestWasRecentlySent_ === 'function' && _digestWasRecentlySent_(email)) {
         Logger.log('[DIGEST] Skip (dedup): ' + email);
@@ -380,6 +418,12 @@ function sendAllPendingDigest(token) {
  */
 function adminGetDigestQueue(opts) {
   opts = opts || {};
+  if (!_ocSoloInterno_(opts.token)) return _ocVietato_('adminGetDigestQueue'); // v4.55.0 PRIVACY — esponeva email della coda digest
+  return _adminGetDigestQueue_(opts);
+}
+
+function _adminGetDigestQueue_(opts) {
+  opts = opts || {};
   var filt = opts.statusFilter || 'all';
   var sh = _getDigestQueueSheet_();
   if (sh.getLastRow() < 2) return { items: [] };
@@ -435,10 +479,35 @@ function _queryContenutiPerDim_(target, dim, limit) {
     var iAmbito = _mdFindCol_(headers, ['Ambito','ambito','AmbitoId']);
 
     var rows = sh.getRange(2, 1, sh.getLastRow()-1, headers.length).getValues();
+    // v4.28.67 — FILTRI DI ESPOSIZIONE: prima il digest Matrix (martedì) leggeva le
+    // righe più recenti SENZA controllare archiviazione, scadenza né il filtro finale
+    // → potevano arrivare bandi archiviati, scaduti o spazzatura. Ora valgono le stesse
+    // regole dell'app: niente archiviati, esiti, concorsi, scaduti; cancello di pubblicazione.
+    var iArchM  = _mdFindCol_(headers, ['Archiviato', 'archiviato']);
+    var iStatoM = _mdFindCol_(headers, ['StatoRecord', 'Stato_Record']);
+    var iStatusM = _mdFindCol_(headers, ['Status']);
+    var iTipoM  = _mdFindCol_(headers, ['TipoBando']);
+    var iScadM  = (target === 'bandi') ? _mdFindCol_(headers, ['Scadenza']) : -1;
+    var iRevM   = (typeof _gateColonna_ === 'function') ? _gateColonna_(headers.map(function(h){ return String(h || '').trim(); })) : -1;
+    var oggiM = new Date(); oggiM.setHours(0, 0, 0, 0);
+    var _esponibile = function (row) {
+      if (iArchM >= 0 && (row[iArchM] === true || String(row[iArchM]).toLowerCase() === 'true')) return false;
+      if (iStatoM >= 0 && String(row[iStatoM] || '').toLowerCase() === 'archiviato') return false;
+      if (target === 'bandi') {
+        if (iStatusM >= 0 && String(row[iStatusM] || '').toLowerCase() === 'esito') return false;
+        if (iTipoM >= 0 && String(row[iTipoM] || '') === 'lavoro') return false;
+        var sc = iScadM >= 0 ? row[iScadM] : '';
+        var dS = (sc instanceof Date) ? sc : (sc ? new Date(sc) : null);
+        if (!dS || isNaN(dS.getTime()) || dS.getTime() < oggiM.getTime()) return false; // scaduti o senza scadenza
+      }
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(iRevM >= 0 ? row[iRevM] : '', false)) return false;
+      return true;
+    };
     // v4.24 — Raccogli con margine per dedup fuzzy
     var rawLimit = limit * 2;
     var out = [];
     for (var i = rows.length - 1; i >= 0 && out.length < rawLimit; i--) { // dal piu recente
+      if (!_esponibile(rows[i])) continue;
       var dims = (iDim >= 0) ? String(rows[i][iDim] || '').trim() : '';
       var match = false;
       if (dims) {
@@ -536,6 +605,12 @@ function _getRecentDraftsByEmail_(daysBack) {
 // ============================================================================
 
 function _buildDigestSegmentatoHtml_(report, top3, bandiByDim, newsByDim, podcastByDim, email, agentItems) {
+  // v4.44.0 — veste grafica v5 (DigestV5.js); OC_NL_V5 = 'off' torna a questo modello
+  if (typeof buildDigestMatrixHtmlV5_ === 'function') {
+    var _v5 = '';
+    try { _v5 = PropertiesService.getScriptProperties().getProperty('OC_NL_V5') || ''; } catch (_) {}
+    if (_v5 !== 'off') return buildDigestMatrixHtmlV5_(report, top3, bandiByDim, newsByDim, podcastByDim, email, agentItems);
+  }
   var museumName = report.museumName || 'la tua struttura';
   var profile = report.profileAssigned || '';
   var score = report.syntheticScore || 0;
@@ -561,7 +636,7 @@ function _buildDigestSegmentatoHtml_(report, top3, bandiByDim, newsByDim, podcas
   // Box "Cosa trovi qui"
   parts.push('<tr><td style="padding:18px 28px 6px 28px;">');
   parts.push('<div style="background:#F5F0E1;border-left:3px solid #B8902A;padding:14px 16px;border-radius:6px;font-size:13px;line-height:1.6;color:#6B5418">');
-  parts.push('Una selezione settimanale di <b>bandi, news e podcast</b> filtrati specificamente sulle <b>3 dimensioni MuseMu Matrix</b> dove il tuo museo ha maggior margine di crescita. Niente rumore generico: solo contenuti pertinenti alle priorita emerse dal tuo report.');
+  parts.push('Una selezione settimanale di <b>news, bandi e podcast</b> filtrati specificamente sulle <b>3 dimensioni MuseMu Matrix</b> dove il tuo museo ha maggior margine di crescita. Niente rumore generico: solo contenuti pertinenti alle priorita emerse dal tuo report.');
   parts.push('</div></td></tr>');
 
   // Box top 3 dimensioni
@@ -826,13 +901,8 @@ function testDigestMatrixForEmail(email, token) {
 // ============================================================================
 
 var OC_DIGEST_TRIGGER_HANDLER = 'cronGenerateDigestWeekly';
-// NOTA (v4.35): la pianificazione AUTORITATIVA di cronGenerateDigestWeekly è in
-// SetupMaster.js — DOMENICA 18:00 (genera le bozze da rivedere lunedì). Le
-// costanti sottostanti servono solo alla funzione legacy setupMatrixDigestTrigger()
-// (installa un trigger martedì 06:00) che NON è più il percorso in uso: usare
-// setupMasterTriggers(). Lasciate per compatibilità/diagnostica.
 var OC_DIGEST_TRIGGER_DAY = ScriptApp.WeekDay.TUESDAY;
-var OC_DIGEST_TRIGGER_HOUR = 6; // legacy setupMatrixDigestTrigger (non in uso)
+var OC_DIGEST_TRIGGER_HOUR = 6; // martedi 06:00
 var OC_DIGEST_LAST_RUN_PROP = 'OC_DIGEST_LAST_RUN';
 var OC_DIGEST_LAST_RESULT_PROP = 'OC_DIGEST_LAST_RESULT';
 
@@ -896,7 +966,7 @@ function cronGenerateDigestWeekly() {
     var msg = '*Digest weekly · bozza generalista pronta*\n\n' +
               '_' + Utilities.formatDate(startedAt, Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm') + '_\n\n' +
               '*Generalista:* ' + (report.generalista && report.generalista.ok ? '1 bozza pronta per la revisione' : 'errore') + '\n' +
-              '*Profilati Matrix:* invio automatico diretto martedì (nessuna bozza da rivedere)\n\n' +
+              '*Profilati Matrix:* invio automatico diretto giovedì alle 8 (nessuna bozza da rivedere)\n\n' +
               'Apri il pannello admin per revisione e invio della generalista.';
     try {
       if (typeof sendTelegram === 'function') {

@@ -44,8 +44,25 @@ var _RSS_SCAN_LOG_PREFIX_ = '[ScannerRSS] ';
 function bandiRssScanRotazione(opts) {
   opts = opts || {};
   var max = Number(opts.maxFonti) || 45;
-  var rep = scanFontiUnifiedRss({ maxFonti: max, dryRun: !!opts.dryRun, ordinaPerVecchie: true });
+  // v4.31.1 — sotto lock di script: dispatcher (06/18) e comando admin rssBandiScan non si sovrappongono
+  var rep;
+  if (opts.dryRun) rep = scanFontiUnifiedRss({ maxFonti: max, dryRun: true, ordinaPerVecchie: true });
+  else {
+    var _lock = LockService.getScriptLock(), _preso = false;
+    try { _preso = _lock.tryLock(30000); } catch (eL) { _preso = false; }
+    if (!_preso) {
+      Logger.log('[bandiRssScanRotazione] lock occupato: corsa saltata');
+      if (typeof _ocPipelineLog_ === 'function') _ocPipelineLog_('ingest:RSS', { ok: false, saltato: 'lock occupato' });
+      return { ok: false, saltato: 'lock occupato' };
+    }
+    try { rep = scanFontiUnifiedRss({ maxFonti: max, dryRun: false, ordinaPerVecchie: true }); }
+    finally { try { _lock.releaseLock(); } catch (eR) {} }
+  }
   Logger.log('[bandiRssScanRotazione] fonti=' + (rep && rep.fontiProcessate) + ' nuovi=' + (rep && rep.nuoviBandi) + ' errori=' + (rep && rep.errori));
+  // v4.31.0 — chiusura della corsa nel PipelineLog (contatori dell'ingresso unico + cifre dello scanner)
+  if (!opts.dryRun && typeof ingestChiudi === 'function') {
+    ingestChiudi('RSS', { ok: !!(rep && rep.ok), fontiProcessate: rep && rep.fontiProcessate, nuoviBandi: rep && rep.nuoviBandi, errori: rep && rep.errori, skipDuplicati: rep && rep.skipDuplicati, fontiDisabilitate: rep && rep.fontiDisabilitate });
+  }
   return rep;
 }
 
@@ -101,7 +118,9 @@ function scanFontiUnifiedRss(opts) {
     // 3. Itera fonti (isolate in try/catch)
     var count = 0;
     report.saltateNews = 0;
+    var _t0Rss = Date.now(), _budgetRss = Number(opts.budgetMs) || 240000; // v4.31.1 — limite di tempo (prima assente: 45 fonti x 10 s)
     for (var i = 0; i < fontiRss.length && count < maxFonti; i++) {
+      if (Date.now() - _t0Rss > _budgetRss) { Logger.log(_RSS_SCAN_LOG_PREFIX_ + 'budget tempo esaurito: le fonti restanti alla prossima corsa'); report.budgetEsaurito = true; break; }
       var fonte = fontiRss[i];
       // v4.27.84 — CANALI SEPARATI: le testate (Finestre sull'Arte, Doppiozero,
       // Tafter, The Art Newspaper...) alimentano la sezione News, non i bandi.
@@ -316,8 +335,10 @@ function _scanSingleRssFeed_(fonte, existingUrls, dryRun) {
         _riga[COL_B.STATO_RECORD - 1]     = 'attivo';
         _riga[COL_B.LETTO - 1]            = false;
         _riga[COL_B.SALVATO - 1]          = false;
-        bandiSheet.appendRow(_riga);
+        // v4.31.0 — ingresso unico (Ingest.js): gate di contenuto + dedup per URL/impronta su tutti i canali
+        var _ing = (typeof ingestAppendRiga === 'function') ? ingestAppendRiga(bandiSheet, _riga, { canale: 'RSS', fonteId: fonte.id, fonteNome: fonte.nome }) : (bandiSheet.appendRow(_riga), { ok: true });
         existingUrls[link.toLowerCase()] = true; // aggiorna dedup intra-scan
+        if (!_ing.ok) { result.scartati = (result.scartati || 0) + 1; continue; }
       }
       result.nuovi++;
     } catch(eItem) {
@@ -542,12 +563,29 @@ function _pulisciHtml_(html) {
  * Aggiorna stato fonte dopo scan (UltimaScan, UltimoEsito, contatori).
  * @private
  */
+/**
+ * v4.30.0 R1 — riga di FontiBandi_v5 della fonte: usa _row se presente, altrimenti
+ * la cerca per ID (le fonti lette via getFontiUnified non la portavano: lo stato
+ * fonte non veniva MAI scritto dal canale schedulato, UltimaScan ferma al 31/07).
+ */
+function _rssRigaFonte_(sh, fonte) {
+  if (fonte._row) return Number(fonte._row);
+  if (!fonte.id || sh.getLastRow() < 2) return 0;
+  var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]) === String(fonte.id)) { fonte._row = i + 2; return fonte._row; }
+  }
+  Logger.log(_RSS_SCAN_LOG_PREFIX_ + 'fonte senza riga nel registro: ' + fonte.nome + ' (' + fonte.id + ')');
+  return 0;
+}
+
 function _aggiornaStatoFonte_(fonte, result) {
-  if (!fonte._row) return;
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName('FontiBandi_v5');
     if (!sh) return;
+    var row = _rssRigaFonte_(sh, fonte); // v4.30.0 R1
+    if (!row) return;
     var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
     var iScan = head.indexOf('UltimaScan');
     var iEsito = head.indexOf('UltimoEsito');
@@ -557,7 +595,6 @@ function _aggiornaStatoFonte_(fonte, result) {
     var iAtt = head.indexOf('Attiva');
     var iErr = head.indexOf('UltimoErrore');
 
-    var row = fonte._row;
     // v4.28.36: batch read+write — 1 getValues + 1 setValues anziché 5-8 chiamate singole
     var lastCol = sh.getLastColumn();
     var rowData = sh.getRange(row, 1, 1, lastCol).getValues()[0];
@@ -590,25 +627,26 @@ function _aggiornaStatoFonte_(fonte, result) {
  * @private
  */
 function _incrementFailFonte_(fonte) {
-  if (!fonte._row) return;
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName('FontiBandi_v5');
     if (!sh) return;
+    var rowF = _rssRigaFonte_(sh, fonte); // v4.30.0 R1
+    if (!rowF) return;
     var lastCol = sh.getLastColumn();
     var head = sh.getRange(1, 1, 1, lastCol).getValues()[0];
     var iFail = head.indexOf('FailConsecutivi');
     var iAtt = head.indexOf('Attiva');
     if (iFail >= 0) {
       // v4.28.36: batch read+write anziché getValue/setValue singoli
-      var rowData = sh.getRange(fonte._row, 1, 1, lastCol).getValues()[0];
+      var rowData = sh.getRange(rowF, 1, 1, lastCol).getValues()[0];
       var fc = Number(rowData[iFail] || 0) + 1;
       rowData[iFail] = fc;
       if (fc >= 3 && iAtt >= 0) {
         rowData[iAtt] = false;
         Logger.log(_RSS_SCAN_LOG_PREFIX_ + 'DISABILITATA (crash): ' + fonte.nome);
       }
-      sh.getRange(fonte._row, 1, 1, lastCol).setValues([rowData]);
+      sh.getRange(rowF, 1, 1, lastCol).setValues([rowData]);
     }
   } catch(_){}
 }

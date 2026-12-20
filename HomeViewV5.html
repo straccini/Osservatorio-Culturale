@@ -1,0 +1,553 @@
+<!-- ============================================================================
+  HomeViewV5.html — Home "Graticcio" v3 (solo OC_UI_V5_USERS)
+  Layout: editoriale a fascia longitudinale (titolo+incipit sopra la foto),
+  quattro porte in due colonne (Bandi/News/Segnalazioni/Libri), numeri in fondo.
+  Si innesta sulle stesse funzioni dati della home classica tramite window.HV5,
+  richiamato dai guard in renderHome / renderUltimiBandiHome / renderLibriHome.
+  Nessuna foto o logo nei bandi (geo-chip rimosso in home su richiesta).
+============================================================================ -->
+<section class="page active hv5" id="page-home">
+<div id="hv5Root">
+  <!-- NUMERI dell'osservatorio — prima riga in alto -->
+  <section class="hv5-numeri" aria-label="Numeri dell'osservatorio">
+    <div class="hv5-cell"><div class="hv5-v" id="statFonti">&mdash;</div><div class="hv5-l">Fonti</div></div>
+    <div class="hv5-cell"><div class="hv5-v" id="statNews">&mdash;</div><div class="hv5-l">News</div></div>
+    <div class="hv5-cell"><div class="hv5-v" id="statBandi">&mdash;</div><div class="hv5-l">Bandi</div></div>
+    <div class="hv5-cell hot"><div class="hv5-v" id="statUrgenti">&mdash;</div><div class="hv5-l">Urgenti</div></div>
+    <div class="hv5-cell"><div class="hv5-v" id="statNuoviOggi">&mdash;</div><div class="hv5-l">Nuovi oggi</div></div>
+  </section>
+
+  <!-- EDITORIALE — fascia longitudinale -->
+  <section class="hv5-edito is-load" id="homeEditoriale" aria-busy="true">
+    <div class="hv5-edito-bg" id="hv5EditoBg"></div>
+    <div class="hv5-edito-spk"></div>
+    <div class="hv5-edito-shade"></div>
+    <div class="hv5-edito-txt">
+      <div class="hv5-k">L&rsquo;editoriale della settimana</div>
+      <h1 class="hv5-edito-h1" id="homeEditTitolo">&nbsp;</h1>
+      <div class="hv5-edito-inc" id="homeEditTesto"></div>
+      <div class="hv5-sig" role="link" tabindex="0" onclick="try{HV5.apriEditoriale()}catch(e){}">Leggi l&rsquo;editoriale &rarr;</div>
+    </div>
+  </section>
+
+  <!-- NOTIZIA DELLA SETTIMANA (trend in evidenza) -->
+  <section class="hv5-trend is-load" id="hv5Trend" aria-busy="true">
+    <div class="hv5-trend-img" id="hv5TrendImg" aria-hidden="true"></div>
+    <div class="hv5-trend-body">
+      <div class="hv5-trend-k">La notizia della settimana</div>
+      <h2 class="hv5-trend-t" id="hv5TrendTit"></h2>
+      <div class="hv5-trend-meta" id="hv5TrendMeta"></div>
+      <a class="hv5-trend-cta" id="hv5TrendLink" href="#" target="_blank" rel="noopener">Leggi la notizia &rarr;</a>
+    </div>
+  </section>
+
+  <!-- CAROSELLO In evidenza (sotto la notizia della settimana) -->
+  <section class="hv5-car" id="hv5Car" aria-label="In evidenza">
+    <!-- v4.64.0 — la rivista OCS news. Parte con un testo che vale sempre; OC_GIO.init la completa
+         con la copertina dell'ultimo numero, o la toglie se la rivista è spenta (HV5.ocs). -->
+    <div class="hv5-car-slide hv5-car-ocs" id="hv5CarOcs">
+      <div class="hv5-car-main">
+        <div class="hv5-car-w">OCS <em>news</em></div>
+        <div class="hv5-car-t" id="hv5OcsT">La rivista della settimana</div>
+        <p class="hv5-car-p" id="hv5OcsP">Le notizie di cultura scelte fra quelle degli ultimi sette giorni, ordinate per asse tematico. Esce ogni luned&igrave;, da sfogliare o in PDF.</p>
+        <a class="hv5-car-cta" role="link" tabindex="0" onclick="try{OC.go('giornale')}catch(e){}">Sfoglia il numero &rarr;</a>
+      </div>
+      <div class="hv5-car-side"><div class="hv5-ocs-cop" id="hv5OcsCop" aria-hidden="true"><b>OCS <em>news</em></b><span id="hv5OcsC">Notizie della settimana</span></div><ul class="hv5-ocs-l" id="hv5OcsL"></ul></div>
+    </div>
+    <div class="hv5-car-slide" data-i="0" hidden>
+      <div class="hv5-car-main">
+        <div class="hv5-car-k">MuseMu Matrix &middot; Strumento gratuito</div>
+        <div class="hv5-car-t">Valuta il tuo museo. Cresci con dati.</div>
+        <p class="hv5-car-p">Autovalutazione su 10 dimensioni in 5-10 minuti. Ricevi un report grafico con il profilo del museo e le 3 opportunit&agrave; prioritarie.</p>
+        <a class="hv5-car-cta" role="link" tabindex="0" onclick="try{OC.go('matrix')}catch(e){}">Inizia la valutazione &rarr;</a>
+      </div>
+      <div class="hv5-car-side">
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-3)"></span><span class="ft"><b>Diagnosi 10 dimensioni</b><span>Modello Henkel + Musei Sensibili</span></span></div>
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-2)"></span><span class="ft"><b>Report grafico + PDF</b><span>Radar chart + benchmark settore</span></span></div>
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-4)"></span><span class="ft"><b>3 opportunit&agrave; prioritarie</b><span>Servizi Sinopia pertinenti</span></span></div>
+      </div>
+    </div>
+    <div class="hv5-car-slide" data-i="1" hidden>
+      <div class="hv5-car-main">
+        <div class="hv5-car-k">Consulenza strategica &middot; PSPP</div>
+        <div class="hv5-car-t">Partenariato Speciale Pubblico Privato</div>
+        <p class="hv5-car-p">Lo strumento amministrativo che consente a Comuni, fondazioni e privati di co-gestire luoghi della cultura e sistemi di sviluppo a base culturale e turistica.</p>
+        <a class="hv5-car-cta" role="link" tabindex="0" onclick="try{OC.prenotaConsulenza(event,'pspp')}catch(e){}">Prenota una consulenza &rarr;</a>
+      </div>
+      <div class="hv5-car-side">
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-3)"></span><span class="ft"><b>Art. 151 Codice Contratti</b><span>Framework normativo e procedure</span></span></div>
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-5)"></span><span class="ft"><b>Governance condivisa</b><span>Modelli di co-gestione culturale</span></span></div>
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-4)"></span><span class="ft"><b>Analisi di fattibilit&agrave;</b><span>Consulenza gratuita</span></span></div>
+      </div>
+    </div>
+    <div class="hv5-car-slide" data-i="2" hidden>
+      <div class="hv5-car-main">
+        <div class="hv5-car-k">Sinopia &middot; Per chi gestisce la cultura</div>
+        <div class="hv5-car-t">Consulenza gratuita per il tuo museo</div>
+        <p class="hv5-car-p">Prenota una call di 30 minuti con i nostri consulenti. Analizziamo insieme bandi disponibili, strategie di sviluppo, accessibilit&agrave; e innovazione digitale.</p>
+        <a class="hv5-car-cta" role="link" tabindex="0" onclick="try{OC.prenotaConsulenza(event,'generica')}catch(e){}">Prenota la tua call gratuita &rarr;</a>
+      </div>
+      <div class="hv5-car-side">
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-2)"></span><span class="ft"><b>30 minuti gratuiti</b><span>Nessun impegno, nessun costo</span></span></div>
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-1)"></span><span class="ft"><b>Analisi personalizzata</b><span>Bandi, strategie, innovazione</span></span></div>
+        <div class="hv5-car-feat"><span class="d" style="background:var(--amb-5)"></span><span class="ft"><b>Team multidisciplinare</b><span>Progettisti, museologi, digitale</span></span></div>
+      </div>
+    </div>
+    <div class="hv5-car-dots" id="hv5CarDots">
+      <button type="button" id="hv5CarPlay" onclick="try{HV5.carPausa()}catch(e){}" aria-label="Ferma lo scorrimento"></button>
+      <button type="button" data-go="0" class="on" onclick="try{HV5.carGo(this)}catch(e){}" aria-label="OCS news"></button>
+      <button type="button" data-go="1" onclick="try{HV5.carGo(this)}catch(e){}" aria-label="MuseMu Matrix"></button>
+      <button type="button" data-go="2" onclick="try{HV5.carGo(this)}catch(e){}" aria-label="PSPP"></button>
+      <button type="button" data-go="3" onclick="try{HV5.carGo(this)}catch(e){}" aria-label="Consulenza"></button>
+    </div>
+  </section>
+
+  <section class="hv5-social" id="hv5Social" hidden aria-label="Social Wall">
+    <div class="hv5-social-head">
+      <h2 class="hv5-social-t">Social Wall</h2>
+      <a class="hv5-social-all" role="link" tabindex="0" onclick="try{OC.go('social')}catch(e){}">Tutti &rarr;</a>
+    </div>
+    <div class="sw-car">
+      <button class="sw-car-arrow prev" onclick="OC_swScroll('hv5SocialTrack',-1)" aria-label="Precedenti">&lsaquo;</button>
+      <div class="sw-car-track" id="hv5SocialTrack"></div>
+      <button class="sw-car-arrow next" onclick="OC_swScroll('hv5SocialTrack',1)" aria-label="Successivi">&rsaquo;</button>
+    </div>
+  </section>
+
+  <!-- QUATTRO PORTE — due colonne -->
+  <section class="hv5-porte">
+    <div class="hv5-porta r1">
+      <div class="hv5-ph"><span class="hv5-nm">News</span><span class="hv5-all" role="link" tabindex="0" onclick="try{OC.go('news')}catch(e){}">Tutte &rarr;</span></div>
+      <div id="homeNewsList" class="hv5-rows"><div class="hv5-sk" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <p class="hv5-empty" id="homeNewsEmpty" hidden>Nessuna news.</p>
+
+      <!-- v4.51.3 — OCS news: rimando al numero della settimana.
+           OC_GIO.init lo nasconde se l'interruttore e' spento per l'utente. -->
+      <a class="hv5-gio" id="gioHomeBox" data-page="giornale" href="#"
+         onclick="try{OC.go('giornale')}catch(e){} return false;"
+         title="Sfoglia il numero della settimana e scaricalo in PDF">
+        <span class="hv5-gio-tx">
+          <span class="hv5-gio-w">OCS <em>news</em></span>
+          <span class="hv5-gio-s">La rivista della settimana, da sfogliare o in PDF. Le notizie non sono riscritte: vale sempre la fonte.</span>
+          <span class="hv5-gio-cta">Sfoglia il numero &rarr;</span>
+        </span>
+      </a>
+    </div>
+    <div class="hv5-porta r1">
+      <div class="hv5-ph"><span class="hv5-nm">Bandi</span><span class="hv5-all" role="link" tabindex="0" onclick="try{OC.go('bandi')}catch(e){}">Radar &rarr;</span></div>
+      <div id="homeUltimiBandi" class="hv5-rows"><div class="hv5-sk" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <p class="hv5-empty" id="homeUltimiBandiEmpty" hidden>Nessun bando in evidenza.</p>
+    </div>
+    <div class="hv5-porta">
+      <div class="hv5-ph"><span class="hv5-nm">Segnalazioni</span><span class="hv5-all" role="link" tabindex="0" onclick="try{OC.go('segnalazioni')}catch(e){}">Tutte &rarr;</span></div>
+      <div id="hv5SegnList" class="hv5-rows"><div class="hv5-sk" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <p class="hv5-empty" id="hv5SegnEmpty" hidden>Nessuna segnalazione.</p>
+    </div>
+    <div class="hv5-porta">
+      <div class="hv5-ph"><span class="hv5-nm">Libri e studi</span><span class="hv5-all" role="link" tabindex="0" onclick="try{OC.go('libri')}catch(e){}">Tutti &rarr;</span></div>
+      <div id="homeLibriList" class="hv5-rows"><div class="hv5-sk" aria-hidden="true"><i></i><i></i><i></i></div></div>
+      <p class="hv5-empty" id="homeLibriEmpty" hidden>Nessuna pubblicazione.</p>
+    </div>
+  </section>
+
+</div>
+</section>
+
+<style>
+.hv5{ --hv5-maxw:1180px; }
+.hv5 #hv5Root{ max-width:var(--hv5-maxw); padding:36px 44px 48px; margin:0 auto; }
+/* --- editoriale longitudinale --- */
+.hv5-edito{ position:relative; margin-top:30px; height:clamp(260px,34vw,360px); overflow:hidden; border:1px solid var(--rule-2); border-radius:var(--r-md); }
+.hv5-edito-bg{ position:absolute; inset:0; background:radial-gradient(130% 110% at 78% 35%, #c2451f, #7a1f0e 55%, #3f1207 100%); background-size:cover; background-position:center; }
+.hv5-edito-spk{ position:absolute; inset:0; opacity:.6; background:
+  radial-gradient(3px 3px at 62% 48%,#efe0d0 45%,transparent 47%),
+  radial-gradient(2px 2px at 72% 62%,#e2cfbd 45%,transparent 47%),
+  radial-gradient(4px 4px at 83% 40%,#f3e8da 45%,transparent 47%),
+  radial-gradient(2px 2px at 90% 58%,#efe0d0 45%,transparent 47%); }
+.hv5-edito-shade{ position:absolute; inset:0; background:linear-gradient(90deg,rgba(20,10,6,.88) 0%,rgba(20,10,6,.55) 44%,rgba(20,10,6,0) 70%); }
+.hv5-edito-txt{ position:absolute; left:0; top:0; height:100%; width:64%; min-width:min(100%,520px); padding:clamp(24px,3.4vw,42px); display:flex; flex-direction:column; justify-content:center; color:#fff; }
+.hv5-k{ font:600 11px/1 var(--font-ui); letter-spacing:.18em; text-transform:uppercase; color:#f2c4b6; margin-bottom:16px; }
+.hv5-edito-h1{ font-family:var(--font-serif); font-weight:500; font-size:clamp(26px,3.3vw,40px); line-height:1.08; letter-spacing:-.4px; margin:0; color:#fff; }
+.hv5-edito-inc{ margin-top:15px; font:400 clamp(13px,1.3vw,14.5px)/1.6 var(--font-ui); color:rgba(255,255,255,.88); max-width:32em; }
+.hv5-sig{ margin-top:18px; font:600 11px/1 var(--font-ui); letter-spacing:.12em; text-transform:uppercase; color:#f2c4b6; cursor:pointer; }
+.hv5-sig:hover{ color:#fff; }
+/* --- quattro porte, due colonne --- */
+.hv5-porte{ display:grid; grid-template-columns:1fr 1fr; gap:0 48px; margin-top:40px; }
+.hv5-social{ margin-top:40px; border-top:1px solid var(--rule); padding-top:22px; }
+/* --- OCS news: rimando nella colonna News (v4.51.3) --- */
+.hv5-gio{ display:flex; gap:14px; align-items:flex-start; margin-top:16px; padding:16px 18px;
+  border:1px solid var(--rule); border-radius:var(--r-md); background:var(--paper); text-decoration:none; color:var(--ink);
+  transition:border-color .16s ease; }
+.hv5-gio:hover{ border-color:var(--accent); }
+.hv5-gio:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+.hv5-gio-tx{ flex:1; min-width:0; }
+.hv5-gio-w{ display:block; font-family:var(--font-display); font-weight:800;
+  font-size:20px; line-height:1; letter-spacing:-.03em; color:var(--ink); transition:color .16s ease; }
+.hv5-gio-w em{ font-style:normal; color:var(--accent); }
+.hv5-gio:hover .hv5-gio-w{ color:var(--accent); }
+.hv5-gio-s{ display:block; margin-top:6px; max-width:40em;
+  font:12px/1.45 var(--font-ui); color:var(--ink-3); }
+.hv5-gio-cta{ display:inline-block; margin-top:8px; font:700 12.5px var(--font-ui); color:var(--accent); }
+.hv5-gio:hover .hv5-gio-cta{ text-decoration:underline; }
+
+.hv5-social-head{ display:flex; align-items:baseline; justify-content:space-between; margin-bottom:10px; }
+.hv5-social-t{ font-family:var(--font-serif); font-size:1.3rem; font-weight:500; margin:0; color:var(--ink); }
+.hv5-social-all{ font:600 12px var(--font-ui); color:var(--accent); text-decoration:none; cursor:pointer; letter-spacing:.02em; }
+.hv5-porta{ padding:26px 0 8px; border-top:1px solid var(--rule); min-width:0; }
+.hv5-porta.r1{ border-top:2px solid var(--ink); }
+.hv5-ph{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:12px; }
+.hv5-nm{ font-family:var(--font-serif); font-weight:500; font-size:22px; color:var(--ink); }
+.hv5-all{ font:600 11px/1 var(--font-ui); letter-spacing:.08em; text-transform:uppercase; color:var(--accent); cursor:pointer; }
+.hv5-all:hover{ text-decoration:underline; }
+#hv5Root [role="link"]:focus-visible{ outline:2px solid var(--accent); outline-offset:3px; }
+.hv5-row{ display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 14px; padding:13px 0; border-top:1px solid var(--rule); cursor:pointer; }
+.hv5-row:hover .hv5-title{ color:var(--accent); }
+.hv5-row-main{ grid-column:1; min-width:0; }
+.hv5-kick{ font:600 11px/1.3 var(--font-ui); letter-spacing:.06em; text-transform:uppercase; color:var(--amb,var(--ink-3)); display:flex; align-items:center; gap:6px; margin-bottom:5px; }
+.hv5-kick::before{ content:""; width:6px; height:6px; border-radius:50%; background:var(--amb,var(--ink-4)); flex:none; }
+.hv5-title{ font:500 14px/1.32 var(--font-ui); color:var(--ink); transition:color .12s; }
+.hv5-meta{ font:400 11.5px/1.3 var(--font-ui); color:var(--ink-3); margin-top:3px; }
+.hv5-scad{ grid-column:2; align-self:center; font-family:var(--font-serif); font-weight:600; font-size:17px; color:var(--ink-4); text-align:right; white-space:nowrap; }
+.hv5-scad.urg{ color:var(--accent); }
+.hv5-empty{ padding:14px 0; font:400 12.5px/1.4 var(--font-ui); color:var(--ink-3); border-top:1px solid var(--rule); }
+/* --- numeri in fondo --- */
+.hv5-numeri{ margin-top:0; border-top:1px solid var(--rule); border-bottom:1px solid var(--rule); display:grid; grid-template-columns:repeat(5,1fr); }
+.hv5-cell{ padding:11px 16px 12px; border-left:1px solid var(--rule); }
+.hv5-cell:first-child{ border-left:0; padding-left:0; }
+.hv5-cell.hot .hv5-v{ color:var(--accent); }
+.hv5-v{ font-family:var(--font-serif); font-weight:600; font-size:clamp(18px,1.9vw,23px); line-height:1; font-variant-numeric:tabular-nums; color:var(--ink); }
+.hv5-l{ margin-top:5px; font:600 11px/1.2 var(--font-ui); letter-spacing:.05em; text-transform:uppercase; color:var(--ink-3); }
+/* --- responsive --- */
+@media (max-width:820px){
+  .hv5 #hv5Root{ padding:22px 18px 32px; }
+  .hv5-porte{ grid-template-columns:1fr; gap:0; }
+  .hv5-edito-txt{ width:100%; min-width:0; }
+  .hv5-edito-shade{ background:linear-gradient(180deg,rgba(20,10,6,.5) 0%,rgba(20,10,6,.82) 100%); }
+  .hv5-numeri{ grid-template-columns:repeat(2,1fr); }
+  .hv5-cell{ border-left:1px solid var(--rule); border-top:1px solid var(--rule); }
+  .hv5-cell:nth-child(odd){ border-left:0; padding-left:0; }
+}
+
+/* NOTIZIA DELLA SETTIMANA — blocco full-width sotto l'editoriale */
+.hv5-trend{ display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); margin-top:32px; border:1px solid var(--rule-2); border-radius:var(--r-md); overflow:hidden; }
+.hv5-trend-img{ position:relative; min-height:230px; background:radial-gradient(120% 120% at 70% 30%, #c2451f, #7a1f0e 55%, #3f1207 100%); background-size:cover; background-position:center; }
+.hv5-trend-body{ padding:clamp(22px,2.6vw,38px); display:flex; flex-direction:column; justify-content:center; }
+.hv5-trend-k{ font:600 11px/1 var(--font-ui); letter-spacing:.18em; text-transform:uppercase; color:var(--accent); margin-bottom:14px; }
+.hv5-trend-t{ font-family:var(--font-serif); font-weight:500; font-size:clamp(22px,2.6vw,31px); line-height:1.18; letter-spacing:-.3px; color:var(--ink); margin:0; }
+.hv5-trend-meta{ margin-top:12px; font:400 12.5px/1.4 var(--font-ui); color:var(--ink-3); }
+.hv5-trend-cta{ margin-top:18px; align-self:flex-start; font:600 12px/1 var(--font-ui); letter-spacing:.04em; color:var(--accent); text-decoration:none; }
+.hv5-trend-cta:hover{ text-decoration:underline; }
+@media (max-width:820px){ .hv5-trend{ grid-template-columns:1fr; } .hv5-trend-img{ min-height:160px; } }
+
+/* CAROSELLO In evidenza */
+/* le schede stanno tutte nella stessa cella: l'altezza è quella della più alta e girando non salta nulla */
+.hv5-car{ position:relative; display:grid; margin-top:30px; border:1px solid var(--rule-2); border-radius:var(--r-md); overflow:hidden; background-color:var(--paper); }
+.hv5-car-slide{ grid-area:1/1; display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,.9fr); min-height:158px; }
+.hv5-car-slide[hidden]{ display:grid; visibility:hidden; }
+.hv5-car-slide[data-off], .hv5-car-dots button[data-off]{ display:none; }
+.hv5-car-main{ padding:26px 34px; display:flex; flex-direction:column; justify-content:center; background:transparent; position:relative; z-index:1; }
+.hv5-car-k{ font:600 11px/1 var(--font-ui); letter-spacing:.18em; text-transform:uppercase; color:var(--accent); margin-bottom:11px; }
+.hv5-car-t{ font-family:var(--font-serif); font-weight:500; font-size:25px; line-height:1.1; letter-spacing:-.2px; color:var(--ink); }
+.hv5-car-p{ margin-top:9px; font:400 13px/1.55 var(--font-ui); color:var(--ink-3); max-width:44em; }
+.hv5-car-cta{ margin-top:15px; align-self:flex-start; font:600 12px/1 var(--font-ui); letter-spacing:.03em; color:var(--accent); text-decoration:none; cursor:pointer; }
+.hv5-car-cta:hover{ text-decoration:underline; }
+.hv5-car-side{ background:transparent; border-left:1px solid var(--rule); padding:22px 26px; display:flex; flex-direction:column; justify-content:center; gap:11px; position:relative; z-index:1; }
+/* tinte per slide (ambiti tenui, coordinate) */
+.hv5-car-slide[data-i="0"]{ background:color-mix(in srgb, var(--amb-1) 6%, var(--paper)); }
+.hv5-car-slide[data-i="1"]{ background:color-mix(in srgb, var(--amb-2) 6%, var(--paper)); }
+.hv5-car-slide[data-i="2"]{ background:color-mix(in srgb, var(--amb-4) 6%, var(--paper)); }
+.hv5-car-slide[data-i="0"] .hv5-car-side{ background:color-mix(in srgb, var(--amb-1) 12%, var(--paper)); }
+.hv5-car-slide[data-i="1"] .hv5-car-side{ background:color-mix(in srgb, var(--amb-2) 12%, var(--paper)); }
+.hv5-car-slide[data-i="2"] .hv5-car-side{ background:color-mix(in srgb, var(--amb-4) 12%, var(--paper)); }
+/* OCS news: carta bianca e copertina in miniatura, la rivista si presenta da sola */
+.hv5-car-w{ font:800 34px/1 var(--font-display); letter-spacing:-.04em; word-spacing:.08em; color:var(--ink); margin-bottom:10px; }
+.hv5-car-w em, .hv5-ocs-cop em{ font-style:normal; color:var(--accent); }
+.hv5-car-ocs .hv5-car-side{ flex-direction:row; align-items:center; justify-content:flex-start; gap:20px; }
+.hv5-ocs-cop{ flex:none; width:122px; height:164px; display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--ink); background:var(--paper); color:var(--ink); }
+.hv5-ocs-cop b{ padding:9px 9px 8px; font:800 19px/1 var(--font-display); letter-spacing:-.04em; }
+.hv5-ocs-cop img{ flex:1 1 0; min-height:0; width:100%; object-fit:cover; display:block; }
+.hv5-ocs-cop span{ padding:7px 9px 9px; margin-top:auto; font:500 11px/1.2 var(--font-serif); }
+.hv5-ocs-l{ list-style:none; margin:0; padding:0; min-width:0; display:grid; gap:9px; }
+.hv5-ocs-l li{ font:500 14px/1.25 var(--font-serif); color:var(--ink); }
+.hv5-ocs-l:empty{ display:none; }
+.hv5-car-feat{ display:flex; gap:10px; align-items:flex-start; }
+.hv5-car-feat .d{ width:7px; height:7px; border-radius:50%; flex:none; margin-top:4px; }
+.hv5-car-feat .ft{ font:400 12px/1.3 var(--font-ui); }
+.hv5-car-feat .ft b{ display:block; font-weight:600; color:var(--ink); }
+.hv5-car-feat .ft span{ color:var(--ink-3); font-size:11px; }
+.hv5-car-dots{ position:absolute; bottom:6px; right:18px; display:flex; align-items:center; z-index:2; }
+/* area di tocco 24px (WCAG 2.5.8), segno visibile piccolo */
+.hv5-car-dots button{ width:24px; height:24px; border:none; padding:0; cursor:pointer; background:none; color:var(--ink-3); display:inline-flex; align-items:center; justify-content:center; }
+.hv5-car-dots button[data-go]::before{ content:""; width:14px; height:2px; background:var(--ink-3); }
+.hv5-car-dots button[data-go].on::before{ height:4px; background:var(--accent); }
+.hv5-car-dots button:hover{ color:var(--ink); }
+.hv5-car-dots svg{ width:12px; height:12px; display:block; }
+.hv5-car-side{ padding-bottom:38px; }
+/* telefono: il riquadro cresce col testo, altrimenti taglia etichetta e link */
+@media (max-width:820px){ .hv5-edito{ height:auto; min-height:260px; } .hv5-edito .hv5-edito-txt{ position:relative; inset:auto; height:auto; padding-top:26px; padding-bottom:26px; } }
+/* CARICAMENTO — finche' il server non risponde: carta neutra e righe grigie */
+.hv5-trend[hidden], .hv5-edito[hidden]{ display:none; }
+.hv5-edito.is-load, .hv5-trend.is-load{ border-color:var(--rule); }
+.hv5-edito.is-load .hv5-edito-bg, .hv5-trend.is-load .hv5-trend-img{ background:var(--rule); }
+.hv5-edito.is-load .hv5-edito-spk, .hv5-edito.is-load .hv5-edito-shade{ display:none; }
+.hv5-edito.is-load .hv5-k, .hv5-trend.is-load .hv5-trend-k{ color:var(--ink-2); }
+.hv5-edito.is-load .hv5-sig, .hv5-trend.is-load .hv5-trend-cta{ visibility:hidden; }
+.hv5-edito.is-load .hv5-edito-h1, .hv5-edito.is-load .hv5-edito-inc, .hv5-trend.is-load .hv5-trend-t, .hv5-trend.is-load .hv5-trend-meta{ background:var(--rule-2); color:transparent; }
+.hv5-edito.is-load .hv5-edito-h1, .hv5-trend.is-load .hv5-trend-t{ height:34px; width:80%; }
+.hv5-edito.is-load .hv5-edito-inc, .hv5-trend.is-load .hv5-trend-meta{ height:14px; width:55%; }
+.hv5-sk{ border-top:1px solid var(--rule); padding:18px 0; display:grid; gap:16px; }
+.hv5-sk i{ display:block; height:14px; background:var(--rule); }
+.hv5-sk i:nth-child(2){ width:86%; } .hv5-sk i:nth-child(3){ width:62%; }
+@media (max-width:820px){ .hv5-car-slide{ grid-template-columns:1fr; } .hv5-car-side{ border-left:0; border-top:1px solid var(--rule); } }
+</style>
+
+<script>
+(function(){
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+  function cap(s){ s=String(s||'').trim(); return s ? s.charAt(0).toUpperCase()+s.slice(1).toLowerCase() : ''; }
+  function ambN(v){ var n=parseInt(v,10); return (n>=1&&n<=5)?n:0; }
+  function ambStyle(n){ return n ? '--amb:var(--amb-'+n+')' : ''; }
+  function openUrl(u){ try{ if(u) OC.openUrl(u); }catch(e){} }
+  function el(id){ return document.getElementById(id); }
+  function setN(id,v){ var e=el(id); if(e) e.textContent=(v!=null&&v!=='')?v:'—'; }
+
+  // ---- riga leggera generica ----
+  function rowHtml(opts){
+    var amb = opts.amb||0;
+    var scad = opts.scad||'';
+    return '<div class="hv5-row" role="link" tabindex="0" onclick="'+(opts.onclick||'')+'">'
+      + '<div class="hv5-row-main">'
+      +   (opts.kick ? '<div class="hv5-kick" style="'+ambStyle(amb)+'">'+esc(opts.kick)+'</div>' : '')
+      +   '<div class="hv5-title">'+esc(opts.titolo||'(senza titolo)')+'</div>'
+      +   (opts.meta ? '<div class="hv5-meta">'+esc(opts.meta)+'</div>' : '')
+      + '</div>'
+      + (scad ? '<div class="hv5-scad'+(opts.urg?' urg':'')+'">'+esc(scad)+'</div>' : '')
+      + '</div>';
+  }
+
+  // stesse etichette del Radar Bandi (_brRowHtml_ in Index.html)
+  var TIPI = { finanziamento:'Finanziamento', servizio_fornitura:'Servizi e forniture', servizio:'Servizio', fornitura:'Fornitura', lavori:'Lavori', lavoro:'Concorso' };
+
+  // ---- BANDI (da getUltimiBandiV5: tipoBando, settore, ente, giorni, scadenza, ambito, link, id) ----
+  function renderBandi(list){
+    var wrap = el('homeUltimiBandi'), em = el('homeUltimiBandiEmpty');
+    if (!wrap) return;
+    list = (list||[]).slice(0,3);
+    if (!list.length){ wrap.innerHTML=''; if(em) em.hidden=false; return; }
+    if (em) em.hidden=true;
+    wrap.innerHTML = list.map(function(b){
+      var g = (b.giorni!=null) ? parseInt(b.giorni,10) : null;
+      var urg = (g!=null && g>=0 && g<=7);
+      var scad = (g!=null && g>=0) ? (g===0?'Oggi':g+' gg') : '—';
+      var tipo = TIPI[b.tipoBando] || cap(String(b.tipoBando||'').replace(/_/g,' '));
+      var sett = String(b.settore||'').trim();
+      if (/^Appalt[oi] (pubblici )?cultura\b/i.test(sett)) sett = ''; // settore generico: non dice nulla
+      var kick = [tipo, sett].filter(Boolean).join(' · ') || 'Bando';
+      var url = b.link||b.url||'';
+      var onclick = url ? ("OC.openUrl('"+String(url).replace(/'/g,"\\'")+"')") : ("OC.openBando('"+String(b.id||'').replace(/'/g,"\\'")+"')");
+      return rowHtml({ amb:ambN(b.ambito), kick:kick, titolo:b.titolo, meta:b.ente||'', scad:scad, urg:urg, onclick:onclick });
+    }).join('');
+  }
+
+  // ---- NEWS (da d.news: titolo, fonte, link, ambito) ----
+  function renderNews(list){
+    var wrap = el('homeNewsList'), em = el('homeNewsEmpty');
+    if (!wrap) return;
+    list = (list||[]).slice(0,3);
+    if (!list.length){ wrap.innerHTML=''; if(em) em.hidden=false; return; }
+    if (em) em.hidden=true;
+    wrap.innerHTML = list.map(function(n){
+      var url = n.link||n.url||n.URL||'';
+      var onclick = url ? ("OC.openUrl('"+String(url).replace(/'/g,"\\'")+"')") : ("OC.openNews('"+String(n.id||'').replace(/'/g,"\\'")+"')");
+      return rowHtml({ amb:ambN(n.ambito), kick:n.fonte||'News', titolo:n.titolo, meta:'', onclick:onclick });
+    }).join('');
+  }
+
+  // ---- LIBRI (da getLibriListV42: titolo, autore, editore, anno, link, ambito/tematica) ----
+  function renderLibri(list){
+    var wrap = el('homeLibriList'), em = el('homeLibriEmpty');
+    if (!wrap) return;
+    list = (list||[]).slice(0,2);
+    if (!list.length){ wrap.innerHTML=''; if(em) em.hidden=false; return; }
+    if (em) em.hidden=true;
+    wrap.innerHTML = list.map(function(b){
+      var url = b.link||'';
+      var onclick = url ? ("OC.openUrl('"+String(url).replace(/'/g,"\\'")+"')") : ("OC.go('libri')");
+      var kick = b.tipo || b.editore || 'Pubblicazione';
+      return rowHtml({ amb:ambN(b.ambito)||ambN(b.tematica), kick:kick, titolo:b.titolo, meta:b.autore||'', scad:(b.anno?String(b.anno):''), onclick:onclick });
+    }).join('');
+  }
+
+  // ---- SEGNALAZIONI (server getSegnalazioniPubblicate) ----
+  function loadSegnalazioni(){
+    var wrap = el('hv5SegnList'), em = el('hv5SegnEmpty');
+    if (!wrap || typeof google==='undefined' || !google.script) return;
+    google.script.run.withSuccessHandler(function(r){
+      if (!r || !r.ok || !r.segnalazioni || !r.segnalazioni.length){ wrap.innerHTML=''; if(em) em.hidden=false; return; }
+      if (em) em.hidden=true;
+      wrap.innerHTML = r.segnalazioni.slice(0,4).map(function(s){
+        var url = String(s.url||'').trim();
+        var onclick = url ? ("OC.openUrl('"+url.replace(/'/g,"\\'")+"')") : "";
+        var meta = [s.nome_autore||'Community', s.area_geografica||''].filter(Boolean).join(' · ');
+        return rowHtml({ amb:2, kick:s.tipo||'Segnalazione', titolo:s.titolo, meta:meta, onclick:onclick });
+      }).join('');
+    }).withFailureHandler(function(){ wrap.innerHTML=''; if(em) em.hidden=false; }).getSegnalazioniPubblicate(5);
+  }
+
+  // Invio da tastiera su tutto cio' che in Home si comporta da link
+  (function(){
+    var r=document.getElementById('hv5Root'); if(!r) return;
+    r.addEventListener('keydown',function(e){
+      if(e.key==='Enter' && e.target.getAttribute && e.target.getAttribute('role')==='link' && !e.target.getAttribute('href')){ e.preventDefault(); e.target.click(); }
+    });
+  })();
+
+  function _pronto(box){ box.hidden=false; box.classList.remove('is-load'); box.removeAttribute('aria-busy'); }
+
+  // ---- EDITORIALE (banner) ----
+  function loadEditoriale(){
+    var box = el('homeEditoriale'); if (!box) return;
+    if (typeof google==='undefined' || !google.script) return;
+    google.script.run.withSuccessHandler(function(ed){
+      if (!ed || !ed.titolo){ box.hidden = true; return; } // niente riquadro vuoto
+      _pronto(box);
+      var tit = el('homeEditTitolo'), txt = el('homeEditTesto'), bg = el('hv5EditoBg');
+      if (tit && ed.titolo) tit.textContent = ed.titolo;
+      var full = String(ed.testo||'');
+      var trunc = full.length>240 ? full.substring(0,240).replace(/\s+\S*$/,'')+'…' : full;
+      if (txt) txt.textContent = trunc;
+      if (bg && ed.foto){ bg.style.backgroundImage = 'url("'+String(ed.foto).replace(/"/g,'&quot;')+'")'; bg.style.backgroundColor='#2a0d05'; }
+      window._approfondimentoData = { titolo: ed.titolo, testo: full };
+      if (window._edApriBoot){ window._edApriBoot=false; setTimeout(function(){ try{OC._apriApprofondimento();}catch(e){} },350); }
+    }).withFailureHandler(function(e){ console.warn('HV5 editoriale', e); box.hidden = true; }).getEditorialeCorrente();
+  }
+
+  // ---- NUMERI ----
+  function renderNumeri(d){
+    d = d||{};
+    var b = d.badges||{}, s = d.scanner||{}, no = d.nuoviOggi||{};
+    setN('statUrgenti', b.bandiUrgenti!=null ? b.bandiUrgenti : null);
+    // prima il conteggio del Radar Bandi (stessa fonte di «Urgenti»), poi quello storico
+    setN('statBandi',   b.bandi!=null ? b.bandi : (s.bandiAttivi!=null?s.bandiAttivi:null));
+    setN('statNuoviOggi', no.totale!=null ? no.totale : null);
+    setN('statNews',    b.news!=null ? b.news : null);
+    setN('statFonti',   s.fonti!=null ? s.fonti : null);
+  }
+
+  // ---- NOTIZIA DELLA SETTIMANA (trend in evidenza) ----
+  function loadTrend(){
+    var box = el('hv5Trend');
+    if (!box || typeof google==='undefined' || !google.script) return;
+    google.script.run.withSuccessHandler(function(ev){
+      if (!ev || !ev.titolo){ box.hidden = true; return; }
+      var tit=el('hv5TrendTit'), meta=el('hv5TrendMeta'), lnk=el('hv5TrendLink'), img=el('hv5TrendImg');
+      if (tit) tit.textContent = ev.titolo;
+      if (meta){
+        var bits=[]; if(ev.fonte) bits.push(ev.fonte);
+        try{ if(ev.dataPubblicazione){ var dd=new Date(ev.dataPubblicazione); if(!isNaN(dd.getTime())) bits.push(dd.toLocaleDateString('it-IT',{day:'numeric',month:'long'})); } }catch(_){}
+        meta.textContent = bits.join(' \u00b7 ');
+      }
+      if (lnk){ if(ev.url){ lnk.href=ev.url; lnk.style.display=''; } else { lnk.style.display='none'; } }
+      if (img && ev.ogImage){ img.style.backgroundImage='url("'+String(ev.ogImage).replace(/"/g,'&quot;')+'")'; img.style.backgroundColor='#2a0d05'; }
+      _pronto(box);
+    }).withFailureHandler(function(e){ console.warn('HV5 trend', e); box.hidden=true; }).getTrendInEvidenza();
+  }
+
+  // ---- CAROSELLO in evidenza (rotazione) ----
+  var _carI=0, _carTimer=null;
+  function _carShow(i){
+    var sl=document.querySelectorAll('#hv5Car .hv5-car-slide:not([data-off])'); if(!sl.length) return;
+    _carI=((i%sl.length)+sl.length)%sl.length;
+    for(var k=0;k<sl.length;k++) sl[k].hidden=(k!==_carI);
+    var dots=document.querySelectorAll('#hv5CarDots button[data-go]:not([data-off])');
+    for(var d=0;d<dots.length;d++) { dots[d].className=(d===_carI?'on':''); dots[d].setAttribute('aria-current', d===_carI?'true':'false'); }
+  }
+  // Si ferma col pulsante, scegliendo una scheda, e mentre ci si passa sopra o dentro
+  // col mouse o la tastiera. Con «riduci movimento» parte fermo (WCAG 2.2.2).
+  function _corto(s,n){ return s.length>n ? s.slice(0,n-1).replace(/[\s,;:.]+\S*$/,'')+'\u2026' : s; }
+  var _carFermo=false, _carSopra=false, _carPronto=false;
+  function _carStop(){ if(_carTimer) clearInterval(_carTimer); _carTimer=null; }
+  function _carStart(){ _carStop(); if(!_carFermo) _carTimer=setInterval(function(){ if(!_carSopra) _carShow(_carI+1); },8000); }
+  function _carSet(fermo){
+    _carFermo=!!fermo; if(_carFermo) _carStop(); else _carStart();
+    var b=el('hv5CarPlay'); if(!b) return;
+    b.setAttribute('aria-label', _carFermo ? 'Avvia lo scorrimento' : 'Ferma lo scorrimento');
+    b.title=b.getAttribute('aria-label');
+    b.innerHTML = _carFermo
+      ? '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1l8 5-8 5z" fill="currentColor"/></svg>'
+      : '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1h3v10H2zM7 1h3v10H7z" fill="currentColor"/></svg>';
+  }
+  function _carInit(){
+    var box=el('hv5Car'); if(!box) return;
+    if(!_carPronto){
+      _carPronto=true;
+      box.addEventListener('mouseenter',function(){ _carSopra=true; });
+      box.addEventListener('mouseleave',function(){ _carSopra=false; });
+      box.addEventListener('focusin',function(){ _carSopra=true; });
+      box.addEventListener('focusout',function(){ _carSopra=false; });
+      try { if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) _carFermo=true; } catch(e){}
+    }
+    _carShow(0); _carSet(_carFermo);
+  }
+
+  // ---- entrypoint principale (chiamato da renderHome) ----
+  window.HV5 = {
+    main: function(d){
+      try { loadEditoriale(); } catch(e){ console.warn('HV5 edit', e); }
+      try { loadTrend(); } catch(e){ console.warn('HV5 trend', e); }
+      try { renderNumeri(d); } catch(e){ console.warn('HV5 num', e); }
+      try { renderNews((d&&d.news)||[]); } catch(e){ console.warn('HV5 news', e); }
+      try { loadSegnalazioni(); } catch(e){ console.warn('HV5 segn', e); }
+      try { _carInit(); } catch(e){ console.warn('HV5 car', e); }
+      try { if(window.OC_swCarosello) OC_swCarosello('hv5SocialTrack', true, el('hv5Social')); } catch(e){ console.warn('HV5 social', e); }
+      // bandi e libri arrivano dai rispettivi guard (HV5.bandi / HV5.libri)
+    },
+    carGo: function(b){
+      var d=[].slice.call(document.querySelectorAll('#hv5CarDots button[data-go]:not([data-off])'));
+      _carShow(Math.max(0, d.indexOf(b))); _carSet(true);
+    },
+    /** Slide di OCS news: accesa con la copertina dell'ultimo numero, oppure tolta dalla rotazione. */
+    ocs: function(su, c){
+      var s=el('hv5CarOcs'), p=document.querySelector('#hv5CarDots button[data-go="0"]'); if(!s||!p) return;
+      var era=!s.hasAttribute('data-off');
+      if(!su){ if(era){ s.setAttribute('data-off',''); p.setAttribute('data-off',''); _carShow(Math.max(0,_carI-1)); } return; }
+      if(!era){ s.removeAttribute('data-off'); p.removeAttribute('data-off'); _carShow(0); }
+      if(!c||!c.data) return;
+      el('hv5OcsT').textContent='Il numero del '+c.dataEstesa;
+      if(c.titolo){
+        el('hv5OcsP').textContent=(c.editoriale?'L\u2019editoriale: ':'In evidenza: ')+c.titolo.replace(/\.$/,'')+'. Le notizie della settimana, ordinate per asse tematico, da sfogliare o in PDF.';
+        el('hv5OcsC').textContent=_corto(c.titolo,58);
+      }
+      var cop=el('hv5OcsCop'), v=cop.querySelector('img'); if(v) v.remove();
+      if(/^https?:/i.test(c.foto||'')){
+        var im=new Image(); im.alt=''; im.referrerPolicy='no-referrer';
+        im.onload=function(){ if(!cop.querySelector('img')) cop.insertBefore(im, el('hv5OcsC')); };
+        im.src=c.foto;
+      }
+      var l=el('hv5OcsL'); l.textContent='';
+      (c.assi||[]).slice(0,3).forEach(function(a){ var li=document.createElement('li'); li.textContent=_corto(a.titolo,62); l.appendChild(li); });
+    },
+    carPausa: function(){ _carSet(!_carFermo); },
+    // caricamento della home fallito: via i segnaposto (l'avviso lo mostra Index.html)
+    errore: function(){
+      ['homeEditoriale','hv5Trend'].forEach(function(id){ var b=el(id); if(b) b.hidden=true; });
+      var sk=document.querySelectorAll('#hv5Root .hv5-sk'); for(var i=0;i<sk.length;i++) sk[i].parentNode.removeChild(sk[i]);
+    },
+    apriEditoriale: function(){
+      function show(ed){
+        var ov=document.getElementById('oc-edito-overlay');
+        if (!ed || !ed.testo){ if(window.showToast) window.showToast('Editoriale non ancora disponibile', 'info'); return; }
+        var t=document.getElementById('ocEditoTit'), m=document.getElementById('ocEditoMeta'), b=document.getElementById('ocEditoBody');
+        if(t) t.textContent = ed.titolo || 'Editoriale della settimana';
+        if(m){ var meta=[]; if(ed.firma) meta.push('di '+ed.firma); if(ed.settimana) meta.push(ed.settimana); m.textContent = meta.join('  \u00b7  '); }
+        if(b){ b.innerHTML=''; String(ed.testo).split(/\n+/).forEach(function(par){ par=par.trim(); if(par){ var p=document.createElement('p'); p.textContent=par; b.appendChild(p); } }); }
+        if(ov){ ov.hidden=false; ov.style.display='flex'; try{ ov.scrollTop=0; }catch(e){} }
+      }
+      if (typeof google==='undefined' || !google.script){ if(window._approfondimentoData) show(window._approfondimentoData); return; }
+      google.script.run.withSuccessHandler(show).withFailureHandler(function(){ if(window._approfondimentoData) show(window._approfondimentoData); }).getEditorialeCorrente();
+    },
+    bandi: function(list){ try { renderBandi(list); } catch(e){ console.warn('HV5 bandi', e); } },
+    libri: function(list){ try { renderLibri(list); } catch(e){ console.warn('HV5 libri', e); } }
+  };
+})();
+</script>

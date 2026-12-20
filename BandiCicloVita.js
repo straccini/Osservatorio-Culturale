@@ -54,6 +54,18 @@ function _bcvColDataArch_(head) {
  * Garantisce la colonna DataArchiviazione in coda al foglio. Idempotente.
  * @return {number} indice 0-based, -1 se il foglio manca
  */
+/**
+ * v4.30.0 I8 — scrive DataArchiviazione sulla riga appena archiviata (indice colonna
+ * memorizzato per esecuzione: una sola lettura dell'intestazione per batch).
+ */
+var _bcvIArchCache_ = null;
+function _bcvScriviDataArch_(sh, riga) {
+  try {
+    if (_bcvIArchCache_ === null) _bcvIArchCache_ = bcvEnsureColonnaDataArch();
+    if (_bcvIArchCache_ >= 0) sh.getRange(riga, _bcvIArchCache_ + 1).setValue(new Date());
+  } catch (e) { Logger.log('[bcv] DataArchiviazione riga ' + riga + ': ' + e.message); }
+}
+
 function bcvEnsureColonnaDataArch() {
   var sh = _bcvSheet_();
   if (!sh) return -1;
@@ -135,6 +147,7 @@ function bcvArchiviati(limit) {
  * @param {Object} [opts] { giorni:20, dryRun:false }
  */
 function bcvPurgeArchiviati(opts) {
+  if (!(opts && opts.dryRun) && !_ocSoloInterno_()) return _ocVietato_('bcvPurgeArchiviati'); // v4.28.64 SEC (anteprima libera)
   opts = opts || {};
   var gg = (opts.giorni != null) ? Number(opts.giorni) : BCV_PURGE_GIORNI;
   var dryRun = !!opts.dryRun;
@@ -155,7 +168,9 @@ function bcvPurgeArchiviati(opts) {
       if (String(row[COL_B.STATO_RECORD - 1] || '').toLowerCase() !== 'archiviato') continue;
       rep.archiviatiTotali++;
       var d = (iArch >= 0) ? _bcvData_(row[iArch]) : null;
-      if (!d) d = _bcvData_(row[COL_B.DATA_RILEVAMENTO - 1]); // archiviati prima della colonna
+      // v4.30.0 I8 — niente ripiego su DataRilevamento: un bando archiviato oggi ma
+      // rilevato >20gg fa veniva cancellato la notte stessa. Senza DataArchiviazione
+      // non si cancella (conteggiato in senzaData).
       if (!d) { rep.senzaData++; continue; }
       if (d.getTime() >= soglia) { rep.troppoRecenti++; continue; }
       if (rep.cancellati >= cap) { rep.residui++; continue; }

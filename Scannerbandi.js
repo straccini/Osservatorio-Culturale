@@ -98,12 +98,12 @@ const FONTI_RIVISTE = [
 // Sprint G (2026-05-03): fonti associazioni e reti istituzionali musei/cultura
 const FONTI_ASSOCIAZIONI = [
   { nome:'ICOM Italia - Opportunità',       url:'https://www.icom-italia.org/categoria/avvisi-e-bandi/',      livello:'Associazione', ente_default:'ICOM Italia',         url_ente:'https://www.icom-italia.org', priorita:1 },
-  { nome:'Federculture - Bandi',            url:'https://www.federculture.it/categoria/bandi/',               livello:'Associazione', ente_default:'Federculture',        url_ente:'https://www.federculture.it', priorita:1 },
-  { nome:'Fondazione Symbola - Bandi',      url:'https://symbola.net/approfondimento/bandi-e-opportunita/',   livello:'Fondazione',   ente_default:'Fondazione Symbola',  url_ente:'https://symbola.net', priorita:1 },
-  { nome:'Fondazione Symbola - Notizie',    url:'https://symbola.net/approfondimento/notizie/',               livello:'Fondazione',   ente_default:'Fondazione Symbola',  url_ente:'https://symbola.net', priorita:2 },
+  // v4.61.4 — tolte Federculture «categoria/bandi», Symbola «bandi-e-opportunita» e «notizie»:
+  // pagine inesistenti (404, verificato 08/12/2026). Federculture pubblica il Bollettino Bandi solo
+  // agli associati; Symbola non pubblica bandi. Le loro news arrivano dai feed in FontiFeed.
   { nome:'MAB Italia - Bandi',              url:'https://www.mab-italia.org/attivita/bandi-e-concorsi/',      livello:'Associazione', ente_default:'MAB Italia',          url_ente:'https://www.mab-italia.org', priorita:2 },
   { nome:'AMACI - Opportunità',             url:'https://www.amaci.org/bandi/',                               livello:'Associazione', ente_default:'AMACI',               url_ente:'https://www.amaci.org', priorita:2 },
-  { nome:'Fondazione Fitzcarraldo',         url:'https://www.fitzcarraldo.it/ricerca/bandi/',                 livello:'Fondazione',   ente_default:'Fondazione Fitzcarraldo', url_ente:'https://www.fitzcarraldo.it', priorita:2 },
+  // v4.61.4 — tolta Fondazione Fitzcarraldo «ricerca/bandi/» (404): la Fondazione non ha una pagina bandi.
   { nome:'Fondazione Compagnia di San Paolo',url:'https://www.compagniadisanpaolo.it/it/bandi-e-concorsi/',  livello:'Fondazione',   ente_default:'Compagnia di San Paolo', url_ente:'https://www.compagniadisanpaolo.it', priorita:2 },
   { nome:'NEMO - European Museum Network',  url:'https://www.ne-mo.org/agenda/calls-for-proposals.html',     livello:'EU',           ente_default:'NEMO',                url_ente:'https://www.ne-mo.org', priorita:3 },
   { nome:'MuseumNext - Opportunities',      url:'https://www.museumnext.com/opportunities/',                  livello:'Internazionale', ente_default:'MuseumNext',        url_ente:'https://www.museumnext.com', priorita:3 },
@@ -223,6 +223,7 @@ function buildPromptBandi(testo, nomeFonte, urlFonte) {
 // SCANNER PRINCIPALE BANDI
 // ==================================================================
 
+/** @deprecated v4.31.0 — RAMO MORTO: nessun trigger né chiamante attivo. L'ingresso dei bandi è Ingest.js (ingestAppendRiga). Da spostare in legacy/ alla prima pulizia. */
 function scanBandiAutomatico() {
   var apiKey = PropertiesService.getScriptProperties().getProperty(ANTHROPIC_KEY_PROP);
   if (!apiKey) {
@@ -361,7 +362,15 @@ function salvaNewBandi(sheet, bandi, fonte, titoliEsistenti) {
     var urlEnte  = b.url_ente  || fonte.url_ente || '';
     // v5.1: scrivi in formato Bandi_v5 (26 colonne)
     var id = 'SB' + Date.now() + Math.random().toString(36).substring(2, 4);
-    var riga = [
+    // v4.28.73 — riga per nome di colonna (il vecchio array sotto, 26 valori, slittava di una colonna)
+    var riga = _bandoRigaV5_({
+      id: id, titolo: b.titolo, ente: b.ente || fonte.ente_default, livello: b.livello || fonte.livello || 'Nazionale',
+      regione: b.regione || 'Tutte', settore: b.settore || 'Valorizzazione', soggetti: b.soggetti || '',
+      importo: b.importo || '', cofin: b.cofin || '', scadenza: b.scadenza ? new Date(b.scadenza) : '',
+      fonteId: 'ScannerBandi', fonteNome: fonte.nome, urlBando: urlBando, urlEnte: urlEnte, sommario: b.note || '',
+      priorita: b.priorita_regionale ? 'si' : '', status: 'Nuovo', note: '[auto:' + fonte.nome + ']'
+    }, sheet);
+    var _rigaLegacy_NON_USATA = [
       id,                          // 1: ID
       '',                          // 2: Fingerprint
       new Date(),                  // 3: DataRilevamento

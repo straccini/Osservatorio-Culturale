@@ -22,6 +22,7 @@ function adminRunTool(tool, token) {
   if (typeof _isCurrentUserAdmin_ !== 'function' || !_isCurrentUserAdmin_(token)) {
     return { ok: false, error: 'forbidden' };
   }
+  _ocSegnaFidata_(); // v4.28.64 — token admin verificato: le funzioni con guardia possono girare
   var t = String(tool || '');
   try {
     var r;
@@ -101,6 +102,25 @@ function adminRunTool(tool, token) {
       case 'rfFixCampiApply':    r = rfFixCampiOperativi({}); break;
       case 'rfArchiviaLegacyDry':  r = rfArchiviaFogliLegacy({ dryRun: true }); break;
       case 'rfArchiviaLegacy':     r = rfArchiviaFogliLegacy({}); break;
+      // ── Ambiti fonti news (v4.28.60 — fix filtro tematiche pagina News) ──
+      case 'rfAmbitiDry':          r = rfBackfillAmbiti({ dryRun: true }); break;
+      case 'rfAmbitiApply':        r = rfBackfillAmbiti({}); break;
+      // ── Ambiti news archivio (v4.28.61 — classifica le news già raccolte) ──
+      case 'newsAmbitiDry':        r = newsBackfillAmbiti({ dryRun: true }); break;
+      case 'newsAmbitiApply':      r = newsBackfillAmbiti({}); break;
+      // ── Redattore di pertinenza (v4.28.66) ──
+      case 'pertAnteprima':        r = pertAnteprimaNewsletter({}); break;
+      case 'pertDry':              r = pertBatchNotturno({ dryRun: true }); break;
+      case 'pertApply':            r = pertBatchNotturno({}); break;
+      case 'gateStato':            r = gateStato(); break;
+      case 'gateDecisioni':        r = pertApplicaDecisioni({}); break;
+      case 'nlSupercontrollo':     r = nlSupercontrollo({ senzaEmail: true }); break;
+      case 'gateSecondoParere':    r = pertSecondoParere({}); break;
+      // ── Ricalcolo ambiti (v4.28.63 — dopo fix etichetta 4 / default 1) ──
+      case 'ambitiRicalcolaDry':   r = { fonti: rfBackfillAmbiti({ dryRun: true, ricalcola: true }),
+                                         news:  newsBackfillAmbiti({ dryRun: true, ricalcola: true }) }; break;
+      case 'ambitiRicalcolaApply': r = { fonti: rfBackfillAmbiti({ ricalcola: true }),
+                                         news:  newsBackfillAmbiti({ ricalcola: true }) }; break;
       // ── Tassonomia T1-T10 (v4.28.1 — Fase 2 regia fonti) ────────────────
       case 'txBatchDry':         r = txBatchNotturno({ dryRun: true }); break;
       case 'txBatchApply':       r = txBatchNotturno({ cap: 60 }); break;
@@ -112,15 +132,8 @@ function adminRunTool(tool, token) {
       case 'scUniversitaNow':    r = scUniversitaRun({}); break;
       case 'scSettimanaleNow':   r = scSettimanale(); break;
       case 'scApplicaDecisioni': r = scApplicaDecisioni(); break;
-      case 'scTriageDry':        r = scTriageAutomatico({ dryRun: true }); break;
-      case 'scTriageApplica':    r = scTriageAutomatico({ dryRun: false }); break;
       case 'scRiparaAnci':       r = scRiparaAnci(); break;
       case 'scSelfTest':         r = scSelfTest(); break;
-      // ── Super-agente fonti (v4.38 — auto-approva solo alta confidenza) ──
-      case 'saFontiDry':         r = superAgenteFonti({ dryRun: true }); break;
-      case 'saFontiRun':         r = superAgenteFonti({}); break;
-      case 'saFontiCandidati':   r = (typeof seasGetCandidates === 'function') ? seasGetCandidates({ limit: 50 }) : { ok:false, error:'SEAS assente' }; break;
-      case 'saFontiSelfTest':    r = superAgenteFontiSelfTest(); break;
       // ── Redattore (v4.28.4 — Fase 3, politica a due livelli) ────────────
       case 'redBandiStato':      r = redBandiStato(); break;
       case 'redBandiRecuperoDry':r = redBandiRecupero({ dryRun: true }); break;
@@ -169,6 +182,12 @@ function adminRunTool(tool, token) {
       case 'normeDry':           r = normeAutoPopola({ dryRun: true, giorni: 60 }); break;
       case 'normeApply':         r = normeAutoPopola({ dryRun: false, cap: 15, giorni: 60 }); break;
       case 'normeICOM':          r = popolaNormativeICOM({ dryRun: false }); break;
+      // v4.63.0 — fonti normative dirette nel RegistroFonti (categoria «norme»)
+      case 'normeFontiDry':      r = normeFontiAggiungi({}); break;
+      case 'normeFontiApply':    r = normeFontiAggiungi({ applica: true }); break;
+      case 'micMortiDry':        r = normeFeedMicMorti({}); break;
+      case 'micMortiApply':      r = normeFeedMicMorti({ applica: true }); break;
+      case 'micMortiRipristina': r = normeFeedMicMorti({ ripristina: true }); break;
       case 'normeICOMDry':       r = popolaNormativeICOM({ dryRun: true }); break;
 
       // ── Validazione / pulizia bandi ──────────────────────────────────────

@@ -315,6 +315,11 @@ function generateLS3Outreach(opts) {
 
 function approveLS3Batch(opts) {
   opts = opts || {};
+  if (!_ocSoloInterno_(opts.token)) return _ocVietato_('approveLS3Batch');
+  // v4.55.0 PRIVACY — invii commerciali a freddo SOSPESI (art. 130 Codice Privacy: serve il
+  // consenso preventivo anche per indirizzi istituzionali). Si riattivano solo con
+  // la ScriptProperty OC_OUTBOUND_FREDDO=on, dopo verifica della base giuridica.
+  if (!_ocOutboundFreddoAttivo_()) return { ok: false, sospeso: true, error: 'Invii a freddo sospesi (OC_OUTBOUND_FREDDO non attivo)' };
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
   var shO = ss.getSheetByName(LS3_OUTREACH_SHEET);
   if (!shO || shO.getLastRow() < 2) return { ok: false, error: 'Nessun outreach da approvare' };
@@ -330,6 +335,12 @@ function approveLS3Batch(opts) {
     // Email validation
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       shO.getRange(r + 1, iStato + 1).setValue('skipped_invalid_email');
+      saltati++;
+      continue;
+    }
+    // v4.28.65 GDPR — mai a chi si è disiscritto
+    if (typeof _ocEDisiscritto_ === 'function' && _ocEDisiscritto_(email)) {
+      shO.getRange(r + 1, iStato + 1).setValue('skipped_disiscritto');
       saltati++;
       continue;
     }
@@ -369,8 +380,8 @@ function approveLS3Batch(opts) {
 
       // CRM hook
       try {
-        if (typeof crm_recordEvent === 'function') {
-          crm_recordEvent(email, 'ls3_outreach', 2, { candidatura: candidatura, comune: comune });
+        if (typeof crm_recordEvent_ === 'function') {
+          crm_recordEvent_(email, 'ls3_outreach', 2, { candidatura: candidatura, comune: comune });
         }
       } catch(_) {}
     } catch(eM) {

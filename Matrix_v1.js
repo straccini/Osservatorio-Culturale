@@ -107,15 +107,15 @@ var SURVEY_SLUG_MAP = {
 // Titoli landing per ogni sondaggio
 var SURVEY_TITLES = {
   'D7':  'Quanto e accessibile il tuo museo?',
-  'D6':  'Maturità digitale del tuo museo',
+  'D6':  'Maturita digitale del tuo museo',
   'D8':  'Il tuo museo coinvolge il pubblico?',
   'D10': 'Welfare culturale e impatto sociale',
-  'D1':  'Identità e narrazione del tuo museo',
+  'D1':  'Identita e narrazione del tuo museo',
   'D2':  'Collezioni e patrimonio',
   'D3':  'Spazi e esperienza del visitatore',
   'D4':  'Programma e offerta culturale',
   'D5':  'Servizi e accoglienza',
-  'D9':  'Governance e sostenibilità'
+  'D9':  'Governance e sostenibilita'
 };
 
 function getMatrixSurveySchema(dimCode) {
@@ -219,13 +219,13 @@ function saveMatrixResponse(data) {
 
     // v4.18.55 — Hook CRM: registra completamento Matrix per lead scoring
     try {
-      if (typeof crm_onMatrixComplete === 'function') {
-        crm_onMatrixComplete(responseId, {
+      if (typeof crm_onMatrixComplete_ === 'function') {
+        crm_onMatrixComplete_(responseId, {
           profileAssigned: scoringResult.profile,
           syntheticScore: scoringResult.syntheticScore
         });
       }
-    } catch(eCrm) { Logger.log('crm_onMatrixComplete fallito (non bloccante): ' + eCrm.message); }
+    } catch(eCrm) { Logger.log('crm_onMatrixComplete_ fallito (non bloccante): ' + eCrm.message); }
 
     // v4.18.60 — Invalida cache benchmark per includere questa risposta
     try { PropertiesService.getScriptProperties().deleteProperty('matrix_benchmark_cache_v1'); } catch(_){}
@@ -346,7 +346,7 @@ function saveMatrixContact(data) {
       email: emailLower,
       preferences_json: JSON.stringify(data.preferences || {}),
       consent_timestamp: nowIso,
-      consent_text_version: 'v1.0.2-2026-04-30'
+      consent_text_version: (typeof OC_PRIVACY_VERSION !== 'undefined' ? OC_PRIVACY_VERSION : 'v1.0.2-2026-04-30')   // v4.55.0 versione unica
     };
 
     // Dedup: cerca riga esistente per response_id o email
@@ -376,25 +376,36 @@ function saveMatrixContact(data) {
     // sblocca per sempre l'accesso a Sinopia + workspace personale.
     var sessionResult = null;
     try {
-      if (typeof upgradeAPermanente === 'function') {
-        sessionResult = upgradeAPermanente(emailLower);
+      if (typeof _upgradeAPermanente_ === 'function') {
+        sessionResult = _upgradeAPermanente_(emailLower);
       }
     } catch(eSess) { Logger.log('upgradeAPermanente fallito (non bloccante): ' + eSess.message); }
 
     // v4.18.55 — Hook CRM: registra opt-in per lead scoring (contatto + preferenze)
     try {
-      if (typeof crm_onMatrixOptIn === 'function') {
-        crm_onMatrixOptIn(data.responseId, emailLower, data.nome || '', data.preferences || {});
+      // v4.55.0 PRIVACY — punteggio commerciale solo con consenso alle proposte di servizi
+      if (data.consensoCommerciale === true && typeof crm_onMatrixOptIn_ === 'function') {
+        crm_onMatrixOptIn_(data.responseId, emailLower, data.nome || '', data.preferences || {});
       }
-    } catch(eCrm) { Logger.log('crm_onMatrixOptIn fallito (non bloccante): ' + eCrm.message); }
+    } catch(eCrm) { Logger.log('crm_onMatrixOptIn_ fallito (non bloccante): ' + eCrm.message); }
 
-    // Auto-register as lettore
-    try { if (typeof _autoRegisterUser_ === 'function') _autoRegisterUser_(emailLower, data.nome || data.museo || '', 'matrix'); } catch(e) {}
+    // v4.55.0 PRIVACY — consensi espliciti inviati dal modulo (mai preselezionati):
+    // consensoPrivacy = invio del report e dei contenuti personalizzati sulle preferenze scelte;
+    // consensoCommerciale = proposte di servizi Sinopia (casella separata e facoltativa).
+    try {
+      if (data.consensoPrivacy === true && typeof _ocPrefSalva_ === 'function') {
+        _ocPrefSalva_(emailLower, { profilazione: true, commerciale: data.consensoCommerciale === true }, 'matrix');
+      }
+    } catch(ePref) { Logger.log('pref matrix: ' + ePref.message); }
+
+    // Auto-register as lettore (senza iscrizione automatica alla newsletter)
+    try { if (typeof _autoRegisterUser_ === 'function') _autoRegisterUser_(emailLower, data.nome || data.museo || '', 'matrix', { newsletter: false }); } catch(e) {}
 
     return {
       ok: true,
       sessionUpgraded: sessionResult && sessionResult.ok,
-      magicLink: sessionResult && sessionResult.magicLink
+      // v4.28.64 SEC — solo per sessione appena creata (vedi Sondaggi_v1.js)
+      magicLink: (sessionResult && sessionResult.newSession && sessionResult.magicLink) || null
     };
   } catch(e) {
     return { ok:false, error: e.message };
@@ -1001,6 +1012,8 @@ function sendMatrixReportEmail(data) {
     if (!_matrixIsValidEmail_(data.email)) {
       return { ok:false, error:'email non valida' };
     }
+    // v4.55.0 PRIVACY — limite anti-abuso: la funzione invia un'email all'indirizzo inserito
+    if (_rateLimited_('mxreport_' + String(data.email).toLowerCase().trim().substring(0, 120), 3, 3600)) return { ok:false, error:'Troppe richieste per questo indirizzo, riprova tra un\'ora' };
 
     // 1) Genera PDF
     var pdfResult = generateMatrixReportPDF(data.responseId);
@@ -1015,7 +1028,9 @@ function sendMatrixReportEmail(data) {
       saveMatrixContact({
         responseId:  data.responseId,
         email:       data.email,
-        preferences: data.preferences
+        preferences: data.preferences,
+        consensoPrivacy: data.consensoPrivacy === true,          // v4.55.0
+        consensoCommerciale: data.consensoCommerciale === true
       });
     }
 

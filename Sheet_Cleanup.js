@@ -109,6 +109,7 @@ const TAB_ORDER = [
 // ─── FUNZIONE PRINCIPALE ──────────────────────────────────────────────────
 
 function runSheetCleanup() {
+  if (!_ocSoloInterno_()) return _ocVietato_('runSheetCleanup'); // v4.28.64 SEC
   // v4.20 — Gate rimosso: funzione di manutenzione chiamata da trigger/editor GAS.
   // I trigger schedulati non hanno contesto utente → _isCurrentUserAdmin_() falliva.
   const SS = getMainSS();
@@ -387,6 +388,7 @@ function diagnosticaFogli() {
  * @return {Object} { ok, rinominati, saltati, dettaglio }
  */
 function archiviaFogliObsoleti() {
+  if (!_ocSoloInterno_()) return _ocVietato_('archiviaFogliObsoleti'); // v4.28.64 SEC
   // v4.20 — Gate rimosso: funzione di manutenzione one-shot, eseguita da editor GAS.
   // Non esposta al frontend, non necessita gate utente.
   var ss = getMainSS();

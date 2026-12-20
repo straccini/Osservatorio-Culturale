@@ -8,7 +8,7 @@
  *  Funzioni pubbliche:
  *    computeRelevance(agenteId)    — batch: calcola score per tutti i contenuti nuovi
  *    getRelevantContent(email, agenteId, maxItems) — ritorna contenuti ordinati per score
- *    getMuseoProfile(email)        — ritorna profilo museo da ContactsMatrix + ResponsesMatrix
+ *    _getMuseoProfile_(email)        — ritorna profilo museo da ContactsMatrix + ResponsesMatrix
  *
  *  Dipendenze: AgentConfig.js, Matrix_v1.js (getMatrixReport)
  * ============================================================================
@@ -160,7 +160,7 @@ function getRelevantContent(email, agenteId, maxItems) {
     var agent = getAgentConfig(agenteId);
     if (!agent) return { ok: false, error: 'Agente non trovato' };
 
-    var museo = getMuseoProfile(email);
+    var museo = _getMuseoProfile_(email);
     var contenuti = _loadAgentContent_(agenteId);
 
     if (!museo || !museo.found) {
@@ -208,7 +208,7 @@ function getRelevantContent(email, agenteId, maxItems) {
  * @param {string} email
  * @return {Object|null} {found, email, regione, tipologia, visitatori, profilo, topGap[], prioritaSoggettive[], scoreDimensions{}}
  */
-function getMuseoProfile(email) {
+function _getMuseoProfile_(email) {
   if (!email) return null;
   email = email.toLowerCase().trim();
 
@@ -483,7 +483,7 @@ function getAllAgentContentForUser(email, maxPerAgent) {
   try {
     if (typeof OC_AGENTI === 'undefined' || !OC_AGENTI) return { ok:false, error:'OC_AGENTI non definito' };
 
-    var museo = (typeof getMuseoProfile === 'function') ? getMuseoProfile(email) : null;
+    var museo = (typeof _getMuseoProfile_ === 'function') ? _getMuseoProfile_(email) : null;
     var byAgent = {};
     var allItems = [];
 

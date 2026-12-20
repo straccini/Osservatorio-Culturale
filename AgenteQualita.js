@@ -119,7 +119,10 @@ function agenteQualitaBandi(opts) {
       if (motivo) {
         rep[motivo]++;
         if (rep.esempi[motivo].length < 10) rep.esempi[motivo].push(titolo.substring(0, 70));
-        if (!dryRun) sh.getRange(r + 1, iStat + 1).setValue('archiviato');
+        if (!dryRun) {
+          sh.getRange(r + 1, iStat + 1).setValue('archiviato');
+          if (typeof _bcvScriviDataArch_ === 'function') _bcvScriviDataArch_(sh, r + 1); // v4.30.0 I8
+        }
         continue;
       }
 

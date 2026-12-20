@@ -60,61 +60,250 @@ function seedSocialFontiV2() {
 }
 
 // ==================================================================
-// SOCIAL WALL
+// SOCIAL WALL — v4.28.77 (riscritto)
+// ------------------------------------------------------------------
+// Prima: il wall leggeva il foglio SocialFonti, svuotato quando le ~50 fonti
+// sono state migrate nel RegistroFonti (categoria "social"); in più il lettore
+// RSS scartava i post senza <title> (Mastodon, Bluesky) e il fetch avveniva
+// DURANTE la richiesta dell'utente (lento, con cache in una ScriptProperty
+// troppo piccola per 40 post). Risultato: wall vuoto.
+// Ora:
+//  - fonti = RegistroFonti (social) + eventuali righe del foglio SocialFonti;
+//  - aggiornamento in background (swAggiorna, cron ogni 3 ore) con fetch in
+//    parallelo, parser tollerante (post senza titolo, Atom, immagini);
+//  - ogni post riceve il punteggio di pertinenza (foglio PertinenzaSocial);
+//  - i post stanno nel foglio SocialWall: la pagina e la home leggono da lì,
+//    subito, senza mai aspettare i siti esterni.
 // ==================================================================
-function getSocialWall() {
-  const props = PropertiesService.getScriptProperties();
-  const cached   = props.getProperty('SW_CACHE');
-  const cachedAt = parseInt(props.getProperty('SW_CACHE_TIME') || '0');
-  const age      = Date.now() - cachedAt;
-  // Cache fresca (<6h): usa subito
-  if (cached && age < 21600000) {
-    try { return JSON.parse(cached); } catch(e) {}
-  }
-  // Cache stale (6-48h): restituisci stale per non bloccare l'UI,
-  // aggiorna in background (solo se non troppo vecchia)
-  if (cached && age < 172800000) {
-    try {
-      const stale = JSON.parse(cached);
-      // Aggiorna in background (non blocca la risposta)
-      try { fetchAndCacheSocialWall(); } catch(bg) {}
-      return stale;
-    } catch(e) {}
-  }
-  // Cache assente o >48h: fetch sincrono (prima volta)
-  return fetchAndCacheSocialWall();
+var SW_SHEET = 'SocialWall';
+var SW_HEAD = ['Chiave', 'Data', 'Fonte', 'Tipo', 'Categoria', 'Titolo', 'Estratto', 'URL', 'Immagine', 'Pertinenza', 'Motivo', 'Aggiornato'];
+var SW_GIORNI = 45;            // finestra dei post
+var SW_PER_FONTE = 6;          // post massimi per fonte a ogni aggiornamento
+var SW_SOGLIA_MIN = 35;        // sotto: fuori perimetro, mai esposto
+var SW_TIPI = { istituzione: 1, museo: 1, fondazione: 1, associazione: 1, rivista: 1, blog: 1, persona: 1, testata: 1 };
+var SW_CAT_TIPO = { istituzione: 'Istituzioni', museo: 'Musei', fondazione: 'Fondazioni', associazione: 'Associazioni', rivista: 'Riviste e media', blog: 'Blog e media' };
+
+/** Fonti del wall: RegistroFonti (categoria social, non sospese) + foglio SocialFonti. Dedup per URL. */
+function _swFonti_() {
+  var out = [], visti = {};
+  var add = function (f) {
+    var u = String(f.url || '').trim();
+    if (!/^https?:\/\//i.test(u)) return;
+    var k = u.toLowerCase().replace(/\/+$/, '');
+    if (visti[k]) return;
+    visti[k] = true; f.url = u; out.push(f);
+  };
+  var ss = getMainSS();
+  try {
+    var sh = ss.getSheetByName(typeof RF_SHEET !== 'undefined' ? RF_SHEET : 'RegistroFonti');
+    if (sh && sh.getLastRow() > 1) {
+      var v = sh.getDataRange().getValues(), h = v[0].map(function (x) { return String(x || '').trim(); });
+      var iCat = h.indexOf('Categoria'), iNome = h.indexOf('Nome'), iUrl = h.indexOf('URL_Feed'), iSito = h.indexOf('URL_Sito');
+      for (var r = 1; r < v.length; r++) {
+        var row = v[r];
+        if (String(row[iCat] || '').toLowerCase().trim() !== 'social') continue;
+        // righe migrate con blocco di colonne slittato: lo stato può stare in più colonne
+        var spenta = row.some(function (x) { return /^(sospes|disattiv|archiviat|mort|rimoss|eliminat)/i.test(String(x || '').trim()); });
+        if (spenta) continue;
+        var tipo = '';
+        row.forEach(function (x) { var t = String(x || '').toLowerCase().split(/[·,;|]/)[0].trim(); if (!tipo && SW_TIPI[t]) tipo = t; });
+        add({ nome: String(row[iNome] || ''), url: String(row[iUrl] || '') || (iSito >= 0 ? String(row[iSito] || '') : ''), tipo: tipo || 'rivista' });
+      }
+    }
+  } catch (e) { Logger.log('[SocialWall] RegistroFonti: ' + e.message); }
+  try {
+    var shS = ss.getSheetByName('SocialFonti');
+    if (shS && shS.getLastRow() > 1) {
+      _sheetToObjects('SocialFonti').forEach(function (f) {
+        if (f.Attiva === false || String(f.Attiva).toLowerCase() === 'false') return;
+        add({ nome: String(f.Nome || ''), url: String(f.URL || ''), tipo: String(f.Tipo || 'rivista').toLowerCase(), categoria: String(f.Categoria || '') });
+      });
+    }
+  } catch (e2) { Logger.log('[SocialWall] SocialFonti: ' + e2.message); }
+  return out;
 }
 
-function fetchAndCacheSocialWall() {
-  const fonti = getSocialFontiList().fonti.filter(f => f.Attiva);
-  if (!fonti.length) return {posts:[], updatedAt:new Date().toISOString()};
-  // v4.25 — Espansione: TUTTE le fonti attive (era 12), cutoff 30gg (era 14), 40 post (era 24)
-  const posts = [], cutoff = new Date(Date.now() - 30 * 86400000);
-  for (const fonte of fonti) {
+/** Testo semplice da HTML (entità comuni comprese). */
+function _swTesto_(html) {
+  return String(html || '').replace(/<br\s*\/?>/gi, ' ').replace(/<\/p>/gi, ' ').replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;|&#8217;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#8211;|&#8212;/g, '–').replace(/&#\d+;/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/** Parser tollerante RSS/Atom: accetta post senza titolo (Mastodon, Bluesky), link Atom, immagini. */
+function _swParseFeed_(xmlText) {
+  var content = String(xmlText || '');
+  if (content.indexOf('<rss') < 0 && content.indexOf('<feed') < 0 && content.indexOf('<rdf') < 0 && content.indexOf('<?xml') < 0) return [];
+  var xml = content.replace(/\x00/g, '').replace(/[\x01-\x08\x0B\x0C\x0E-\x1F]/g, '');
+  var doc; try { doc = XmlService.parse(xml); } catch (e) { return []; }
+  var root = doc.getRootElement(), ns = root.getNamespace();
+  var mediaNs = XmlService.getNamespace('media', 'http://search.yahoo.com/mrss/');
+  var dcNs = XmlService.getNamespace('dc', 'http://purl.org/dc/elements/1.1/');
+  var contentNs = XmlService.getNamespace('content', 'http://purl.org/rss/1.0/modules/content/');
+  var entries = [];
+  var channel = root.getChild('channel') || root.getChild('channel', ns);
+  if (channel) entries = channel.getChildren('item');
+  if (!entries.length) entries = root.getChildren('item', ns).concat(root.getChildren('item'));   // RDF
+  if (!entries.length) entries = root.getChildren('entry', ns);
+  var out = [];
+  entries.slice(0, SW_PER_FONTE).forEach(function (en) {
+    var get = function (tag, nsp) { try { var el = nsp ? en.getChild(tag, nsp) : (en.getChild(tag) || en.getChild(tag, ns)); return el ? el.getValue().trim() : ''; } catch (x) { return ''; } };
+    var link = get('link');
+    if (!link) {   // Atom: <link rel="alternate" href="...">
+      try {
+        var links = en.getChildren('link', ns);
+        for (var i = 0; i < links.length; i++) {
+          var rel = links[i].getAttribute('rel'), href = links[i].getAttribute('href');
+          if (href && (!rel || rel.getValue() === 'alternate')) { link = href.getValue(); break; }
+        }
+      } catch (x2) {}
+    }
+    if (!link) { var guid = get('guid') || get('id'); if (/^https?:\/\//.test(guid)) link = guid; }
+    var descHtml = get('encoded', contentNs) || get('description') || get('summary') || get('content');
+    var testo = _swTesto_(descHtml);
+    var titolo = _swTesto_(get('title'));
+    if (!titolo && testo) {   // post senza titolo: prima frase del testo
+      var m = testo.match(/^(.{20,140}?[.!?])(\s|$)/);
+      titolo = m ? m[1] : (testo.length > 120 ? testo.substring(0, 117).replace(/\s+\S*$/, '') + '…' : testo);
+    }
+    if (!titolo || !link) return;
+    var img = '';
     try {
-      const rssItems = fetchRSS(fonte.URL, {muteHttpExceptions:true, followRedirects:true}).slice(0, 5);
-      rssItems.forEach(item => {
-        if (item.data < cutoff) return;
-        posts.push({fonte:fonte.Nome, tipo:String(fonte.Tipo||'blog'), categoria:String(fonte.Categoria||''),
-          avatar:String(fonte.Avatar||(fonte.Nome||'?').charAt(0).toUpperCase()), titolo:item.titolo,
-          estratto:(item.estratto||'').substring(0,220), url:item.url, imgUrl:item.imgUrl||'',
-          dataISO:item.data instanceof Date ? item.data.toISOString() : new Date().toISOString()});
-      });
-    } catch(err) { Logger.log('[SocialWall] fetch error: ' + (err.message || err)); }
-  }
-  // Rilanci manuali curati (qualsiasi piattaforma, anche X/IG/LinkedIn)
-  try { if (typeof _sw_manualPosts_ === 'function') { _sw_manualPosts_().forEach(function(p){ posts.push(p); }); } } catch(eSw){}
-  posts.sort((a, b) => new Date(b.dataISO) - new Date(a.dataISO));
-  // Dedup per URL
-  var seen = {};
-  var deduped = posts.filter(function(p) {
-    if (!p.url || seen[p.url]) return false;
-    seen[p.url] = true;
-    return true;
+      var enc = en.getChild('enclosure') || en.getChild('enclosure', ns);
+      if (enc && enc.getAttribute('url')) { var ty = enc.getAttribute('type'); if (!ty || /^image\//.test(ty.getValue())) img = enc.getAttribute('url').getValue(); }
+    } catch (x3) {}
+    if (!img) {
+      try {
+        var me = en.getChild('thumbnail', mediaNs) || en.getChild('content', mediaNs);
+        if (!me) { var grp = en.getChild('group', mediaNs); if (grp) me = grp.getChild('thumbnail', mediaNs) || grp.getChild('content', mediaNs); }
+        if (me && me.getAttribute('url')) { var mt = me.getAttribute('medium') || me.getAttribute('type'); if (!mt || /image/.test(mt.getValue())) img = me.getAttribute('url').getValue(); }
+      } catch (x4) {}
+    }
+    if (!img && descHtml) { var im = descHtml.match(/<img[^>]+src=["']([^"']+)["']/i); if (im) img = im[1]; }
+    var pub = get('pubDate') || get('published') || get('updated') || get('date', dcNs);
+    var d = pub ? new Date(pub) : null;
+    out.push({ titolo: titolo.substring(0, 220), estratto: (testo === titolo ? '' : testo).substring(0, 280), url: link.trim(),
+               imgUrl: /^https:\/\//i.test(img) ? img : '', data: (d && !isNaN(d.getTime())) ? d : new Date() });
   });
-  const result = {posts: deduped.slice(0, 40), updatedAt: new Date().toISOString()};
-  try { const p = PropertiesService.getScriptProperties(); p.setProperty('SW_CACHE', JSON.stringify(result)); p.setProperty('SW_CACHE_TIME', Date.now().toString()); } catch(e){}
+  return out;
+}
+
+/**
+ * Aggiorna il wall (cron ogni 3 ore, o a mano): scarica in parallelo tutte le
+ * fonti, valuta la pertinenza dei post nuovi, riscrive il foglio SocialWall.
+ */
+function swAggiorna(opts) {
+  opts = opts || {};
+  if (typeof _ocSoloInterno_ === 'function' && !_ocSoloInterno_(opts.token)) return _ocVietato_('swAggiorna');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return { ok: false, motivo: 'aggiornamento già in corso' };
+  try {
+    var fonti = _swFonti_(), cutoff = Date.now() - SW_GIORNI * 86400000, posts = [], stato = { fonti: fonti.length, ok: 0, vuote: [], errori: [] };
+    for (var i = 0; i < fonti.length; i += 15) {
+      var lotto = fonti.slice(i, i + 15), risposte = [];
+      try {
+        risposte = UrlFetchApp.fetchAll(lotto.map(function (f) {
+          return { url: f.url, muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Feedfetcher/4.0; Osservatorio Culturale)' } };
+        }));
+      } catch (eF) { lotto.forEach(function (f) { stato.errori.push(f.nome + ': ' + eF.message.substring(0, 60)); }); continue; }
+      risposte.forEach(function (resp, j) {
+        var f = lotto[j];
+        if (resp.getResponseCode() !== 200) { stato.errori.push(f.nome + ': HTTP ' + resp.getResponseCode()); return; }
+        var items = _swParseFeed_(resp.getContentText('UTF-8'));
+        var recenti = items.filter(function (it) { return it.data.getTime() >= cutoff; });
+        if (!recenti.length) { stato.vuote.push(f.nome); return; }
+        stato.ok++;
+        recenti.forEach(function (it) {
+          posts.push({ fonte: f.nome, tipo: f.tipo || 'rivista', categoria: f.categoria || SW_CAT_TIPO[f.tipo] || '', titolo: it.titolo,
+                       estratto: it.estratto, url: it.url, imgUrl: it.imgUrl, dataISO: it.data.toISOString() });
+        });
+      });
+    }
+    // pertinenza (punteggio memorizzato: ogni post si valuta una volta sola)
+    var punti = (typeof _pertPunteggiSocial_ === 'function') ? _pertPunteggiSocial_(posts) : {};
+    var visti = {}, righe = [], ora = new Date();
+    posts.sort(function (a, b) { return new Date(b.dataISO) - new Date(a.dataISO); });
+    posts.forEach(function (p) {
+      var k = _pertKeyNews_(p.url, p.titolo);
+      if (visti[k]) return; visti[k] = true;
+      var e = punti[k] || {};
+      righe.push([k, p.dataISO, p.fonte, p.tipo, p.categoria, p.titolo, p.estratto, p.url, p.imgUrl,
+                  (e.p != null && !isNaN(e.p)) ? Number(e.p) : '', String(e.motivo || '').substring(0, 200), ora]);
+    });
+    var ss = getMainSS(), sh = ss.getSheetByName(SW_SHEET);
+    if (!sh) { sh = ss.insertSheet(SW_SHEET); sh.setFrozenRows(1); }
+    sh.clearContents();
+    sh.getRange(1, 1, 1, SW_HEAD.length).setValues([SW_HEAD]).setFontWeight('bold');
+    if (righe.length) sh.getRange(2, 1, righe.length, SW_HEAD.length).setValues(righe);
+    stato.post = righe.length; stato.aggiornato = ora.toISOString();
+    stato.vuote = stato.vuote.slice(0, 40); stato.errori = stato.errori.slice(0, 40);
+    try { PropertiesService.getScriptProperties().setProperty('SW_STATO', JSON.stringify({ fonti: stato.fonti, ok: stato.ok, post: stato.post, aggiornato: stato.aggiornato, nVuote: stato.vuote.length, nErrori: stato.errori.length })); } catch (eP) {}
+    try { CacheService.getScriptCache().remove('sw_v2'); } catch (eC) {}
+    return { ok: true, stato: stato };
+  } finally { lock.releaseLock(); }
+}
+
+/** Post esposti: dal foglio SocialWall (+ rilanci manuali), senza i fuori perimetro. */
+function _swLeggi_() {
+  var sh = getMainSS().getSheetByName(SW_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var v = sh.getRange(2, 1, sh.getLastRow() - 1, SW_HEAD.length).getValues();
+  var gate = (typeof _gateAttivo_ === 'function') && _gateAttivo_();
+  var soglia = gate ? (typeof PERT_SOGLIA_NEWSLETTER !== 'undefined' ? PERT_SOGLIA_NEWSLETTER : 60) : SW_SOGLIA_MIN;
+  var posts = [], agg = '';
+  v.forEach(function (r) {
+    var p = r[9] === '' ? null : Number(r[9]), motivo = String(r[10] || '');
+    var ai = typeof _pertEAI_ === 'function' ? _pertEAI_(motivo) : true;
+    if (p != null && ai && p < soglia) return;            // giudicato fuori perimetro
+    if (gate && (p == null || !ai)) return;              // a cancello attivo solo post valutati
+    if (r[11] && !agg) agg = r[11] instanceof Date ? r[11].toISOString() : String(r[11]);
+    posts.push({ fonte: String(r[2] || ''), tipo: String(r[3] || 'rivista'), categoria: String(r[4] || ''),
+                 avatar: String(r[2] || '?').charAt(0).toUpperCase(), titolo: String(r[5] || ''), estratto: String(r[6] || ''),
+                 url: String(r[7] || ''), imgUrl: String(r[8] || ''), dataISO: String(r[1] || ''), p: p });
+  });
+  return { posts: posts, updatedAt: agg };
+}
+
+function getSocialWall() {
+  try { var c = CacheService.getScriptCache().get('sw_v2'); if (c) return JSON.parse(c); } catch (e) {}
+  var base = _swLeggi_();
+  if (!base) {   // prima volta: il foglio non esiste ancora, si aggiorna subito una volta
+    try { _ocSegnaFidata_ && _ocSegnaFidata_(); } catch (eS) {}
+    try { swAggiorna(); } catch (eA) { Logger.log('[SocialWall] primo aggiornamento: ' + eA.message); }
+    base = _swLeggi_() || { posts: [], updatedAt: '' };
+  }
+  var posts = base.posts.slice();
+  try { if (typeof _sw_manualPosts_ === 'function') _sw_manualPosts_().forEach(function (p) { p.p = 100; posts.push(p); }); } catch (eM) {}
+  posts.sort(function (a, b) { return new Date(b.dataISO) - new Date(a.dataISO); });
+  var seen = {};
+  posts = posts.filter(function (p) { if (!p.url || seen[p.url]) return false; seen[p.url] = true; return true; }).slice(0, 120);
+  // IN EVIDENZA (home): ultimi 10 giorni, i più pertinenti, una sola voce per fonte, con immagine se possibile
+  var dieci = Date.now() - 10 * 86400000, perFonte = {};
+  var cand = posts.filter(function (p) { return new Date(p.dataISO).getTime() >= dieci; })
+    .sort(function (a, b) { return ((b.p || 50) + (b.imgUrl ? 8 : 0) + (b.rilancio ? 30 : 0)) - ((a.p || 50) + (a.imgUrl ? 8 : 0) + (a.rilancio ? 30 : 0)); });
+  var evidenza = [];
+  cand.forEach(function (p) { if (evidenza.length < 6 && !perFonte[p.fonte]) { perFonte[p.fonte] = 1; evidenza.push(p); } });
+  if (evidenza.length < 4) posts.forEach(function (p) { if (evidenza.length < 4 && evidenza.indexOf(p) < 0) evidenza.push(p); });
+  var nFonti = {}; posts.forEach(function (p) { nFonti[p.fonte] = 1; });
+  var result = { posts: posts, inEvidenza: evidenza, nFonti: Object.keys(nFonti).length, updatedAt: base.updatedAt || new Date().toISOString() };
+  try { var js = JSON.stringify(result); if (js.length < 95000) CacheService.getScriptCache().put('sw_v2', js, 1800); } catch (eC) {}
   return result;
+}
+
+/** Compatibilità: il vecchio nome ora esegue l'aggiornamento in background e restituisce il wall. */
+function fetchAndCacheSocialWall() {
+  try { swAggiorna(); } catch (e) { Logger.log('[SocialWall] ' + e.message); }
+  return getSocialWall();
+}
+
+/** Stato del wall (sola lettura): fonti, post, ultimo aggiornamento. */
+function swStato() {
+  var st = {}; try { st = JSON.parse(PropertiesService.getScriptProperties().getProperty('SW_STATO') || '{}'); } catch (e) {}
+  var w = _swLeggi_();
+  st.esposti = w ? w.posts.length : 0;
+  st.fontiTrovate = _swFonti_().length;
+  return st;
 }
 
 function getSocialFontiList() {
@@ -136,7 +325,7 @@ function _createSocialFontiSheet(SS) {
 }
 
 function addSocialFonte(body) {
-  var _u = getCurrentUser_v44(body && body.token); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+  var _u = getCurrentUser_v44(); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
   const SS=getMainSS();
   let sh=SS.getSheetByName('SocialFonti'); if(!sh) sh=_createSocialFontiSheet(SS);
   const id='SW'+Date.now();
@@ -145,12 +334,12 @@ function addSocialFonte(body) {
   return {ok:true,id};
 }
 
-function deleteSocialFonteById(id, token) {
-  var _u = getCurrentUser_v44(token); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+function deleteSocialFonteById(id) {
+  var _u = getCurrentUser_v44(); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
   return _deleteRowById(getMainSS().getSheetByName('SocialFonti'), id);
 }
-function toggleSocialFonteField(id, field, token) {
-  var _u = getCurrentUser_v44(token); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+function toggleSocialFonteField(id, field) {
+  var _u = getCurrentUser_v44(); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
   return _toggleField(getMainSS().getSheetByName('SocialFonti'), id, field);
 }
 
@@ -158,10 +347,7 @@ function toggleSocialFonteField(id, field, token) {
  * Seed Social Wall — 15 istituzioni fondamentali del settore cultura italiano/europeo.
  * Idempotente: salta le URL già presenti. Eseguire una sola volta dopo deploy.
  */
-function seedSocialFontiIstituzionali(token) {
-  // v4.35 SEC — era senza guard: azione di seeding riservata a editor/admin.
-  var _u = (typeof getCurrentUser_v44 === 'function') ? getCurrentUser_v44(token) : null;
-  if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+function seedSocialFontiIstituzionali() {
   const SS = getMainSS();
   let sh = SS.getSheetByName('SocialFonti');
   if (!sh) sh = _createSocialFontiSheet(SS);
@@ -345,14 +531,15 @@ function addFontiNewsNuove() {
 // (seedLibriMuseologia2026, getLibriList, addLibro — see LibriManager.js)
 
 // -- FONTI ARTICOLI -------------------------------------------------
-function addFonteArticoli(body) {
+function addFonteArticoli(body, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('addFonteArticoli'); // audit P0-3: solo admin
   const SS=getMainSS(), sh=SS.getSheetByName(SH.FONTI);
   if(!sh) return {error:'Foglio Fonti non trovato'};
   const id='FA'+Date.now(), amb=parseInt(body.ambito)||1;
   sh.appendRow([id,body.nome,body.url,body.rssurl||body.url,amb,AMBITO_LABEL[amb]||'',true,'',0]);
   return {ok:true,id};
 }
-function deleteFonteArticoli(id, token) {
-  var _u = getCurrentUser_v44(token); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+function deleteFonteArticoli(id) {
+  var _u = getCurrentUser_v44(); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
   return _deleteRowById(getMainSS().getSheetByName(SH.FONTI), id);
 }

@@ -84,8 +84,12 @@ function inviaSegnalazione(payload) {
     return { ok:false, error:'La descrizione deve avere almeno 20 caratteri.' };
   if (payload.tipo && _SEG_TIPI.indexOf(payload.tipo) === -1)
     return { ok:false, error:'Tipo non valido.' };
-  var rateCheck = _segCheckRateLimit_(user.email);
-  if (!rateCheck.ok) return rateCheck;
+  // v4.46.0 — la redazione (admin/editor, livello >= 2) non ha limite di invio
+  var redazione = (user.livello || 0) >= 2;
+  if (!redazione) {
+    var rateCheck = _segCheckRateLimit_(user.email);
+    if (!rateCheck.ok) return rateCheck;
+  }
   var dimensioni = '';
   if (payload.dimensioni) {
     if (Array.isArray(payload.dimensioni)) {
@@ -115,7 +119,137 @@ function inviaSegnalazione(payload) {
     'pending', '', '', now, '', '', ogImg];
   while (riga.length < nCol) riga.push('');
   sh.appendRow(riga.slice(0, nCol));
+
+  // v4.46.0 — inserimento diretto dalla redazione: approvata e pubblicata subito
+  if (redazione && payload.pubblicaSubito) {
+    _segTransition_(id, 'approved', user.email, 'inserita dalla redazione');
+    var pub = pubblicaSegnalazione(id, payload.token);
+    return { ok: !!(pub && pub.ok), segnalazioneId: id, pubblicata: !!(pub && pub.ok), error: pub && pub.error, immagine: !!ogImg };
+  }
+  // v4.46.0 — segnalazione di un utente (non redazione): avvisa admin ed editor
+  if (!redazione) {
+    try { _segNotificaRedazione_({ id: id, titolo: payload.titolo, tipo: payload.tipo || 'Altro', autore: user.nome || user.email, url: payload.url }); }
+    catch (eN) { Logger.log('[seg notifica] ' + eN.message); }
+  }
   return { ok:true, segnalazioneId:id, dimensioni:dimensioni, immagine: !!ogImg };
+}
+
+/**
+ * v4.46.0 — Avviso alla redazione per una nuova segnalazione da approvare:
+ * email ad admin ed editor (OC_ADMIN_EMAILS, OC_EDITOR_EMAILS e ruoli admin/editor
+ * attivi nel foglio Utenti) + messaggio Telegram. Non blocca mai l'invio.
+ */
+function _segNotificaRedazione_(sg) {
+  var dest = {};
+  try { Object.keys(_getAdminSet_()).forEach(function (e) { dest[e] = true; }); } catch (_) {}
+  try { Object.keys(_getEditorSet_()).forEach(function (e) { dest[e] = true; }); } catch (_) {}
+  try {
+    var shU = getMainSS().getSheetByName('Utenti');
+    if (shU && shU.getLastRow() > 1) {
+      var v = shU.getDataRange().getValues(), h = v[0].map(function (x) { return String(x || '').trim().toLowerCase(); });
+      var iE = h.indexOf('email'), iR = h.indexOf('ruolo'), iS = h.indexOf('stato');
+      for (var r = 1; r < v.length; r++) {
+        var ruolo = String(v[r][iR] || '').toLowerCase(), stato = iS >= 0 ? String(v[r][iS] || '').toLowerCase() : 'attivo';
+        if ((ruolo === 'admin' || ruolo === 'editor') && stato === 'attivo' && v[r][iE]) dest[String(v[r][iE]).trim().toLowerCase()] = true;
+      }
+    }
+  } catch (_) {}
+  var appUrl = '';
+  try { appUrl = (typeof ADMTK_PROD_URL === 'string' && ADMTK_PROD_URL) ? ADMTK_PROD_URL : (ScriptApp.getService().getUrl() || ''); } catch (_) {}
+  var link = appUrl ? appUrl + '?goto=segnalazioni' : '';
+  var esc = function (s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var inviati = 0;
+  Object.keys(dest).forEach(function (email) {
+    try {
+      MailApp.sendEmail({
+        to: email,
+        subject: 'Nuova segnalazione da approvare: ' + String(sg.titolo || '').substring(0, 80),
+        htmlBody: '<p style="font-family:Arial,sans-serif;font-size:14px;color:#141210">È arrivata una nuova segnalazione dalla community dell’Osservatorio.</p>' +
+          '<p style="font-family:Georgia,serif;font-size:17px;font-weight:bold;color:#141210;margin:12px 0 4px">' + esc(sg.titolo) + '</p>' +
+          '<p style="font-family:Arial,sans-serif;font-size:13px;color:#66666C;margin:0">' + esc(sg.tipo) + ' · inviata da ' + esc(sg.autore) + '</p>' +
+          (link ? '<p style="margin:18px 0"><a href="' + esc(link) + '" style="display:inline-block;background:#B8351A;color:#ffffff;text-decoration:none;padding:10px 20px;font-family:Arial,sans-serif;font-size:13px;font-weight:bold">Apri la moderazione</a></p>' : '') +
+          '<p style="font-family:Arial,sans-serif;font-size:12px;color:#66666C">Ricevi questo avviso perché sei admin o editor dell’Osservatorio Culturale Sinopia.</p>',
+        name: 'Osservatorio Culturale'
+      });
+      inviati++;
+    } catch (e) { Logger.log('[seg notifica email] ' + email + ': ' + e.message); }
+  });
+  if (typeof _tgSend_ === 'function') {
+    try { _tgSend_('📮 Nuova segnalazione da approvare\n' + String(sg.titolo || '') + '\n' + String(sg.tipo || '') + ' · da ' + _ocMaschera_(String(sg.autore || '')) + (link ? '\n' + link : '')); } catch (_) {}
+  }
+  return { inviati: inviati };
+}
+
+/**
+ * v4.46.1 — Eliminazione singola o multipla (admin + editor), stessa logica
+ * delle Norme: non cancella la riga, imposta stato = 'eliminata' (sparisce da
+ * pagina, home, coda e News) ed è recuperabile rimettendo lo stato nel foglio.
+ * Le news collegate (COMM-xxxx) vengono nascoste.
+ * @param {string[]} ids segnalazioneId (max 500)
+ */
+function eliminaSegnalazioni(ids, token) {
+  var user = _segGetUser_(2, token);
+  if (!user) return { ok:false, error:'forbidden' };
+  ids = (ids || []).map(function (s) { return String(s || '').trim(); }).filter(String).slice(0, 500);
+  if (!ids.length) return { ok:false, error:'nessuna segnalazione selezionata' };
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    var sh = getMainSS().getSheetByName(SEG_SHEET);
+    if (!sh || sh.getLastRow() < 2) return { ok:false, error:'foglio Segnalazioni vuoto' };
+    var data = sh.getDataRange().getValues(), h = data[0];
+    var iId = h.indexOf('segnalazioneId'), iSt = h.indexOf('stato'), iNo = h.indexOf('note_redazione'),
+        iEd = h.indexOf('editor_assegnato'), iDd = h.indexOf('dataDecisione');
+    var vuole = {}; ids.forEach(function (id) { vuole[id] = true; });
+    var now = new Date().toISOString(), eliminate = 0, colonne = [iSt, iNo, iEd, iDd];
+    var blocco = data.slice(1).map(function (r) { return colonne.map(function (c) { return r[c]; }); });
+    for (var r = 1; r < data.length; r++) {
+      var id = String(data[r][iId]).trim();
+      if (!vuole[id] || String(data[r][iSt]) === 'eliminata') continue;
+      blocco[r - 1] = ['eliminata', 'eliminata da ' + user.email, user.email, now];
+      _segArchiviaItem_(id);
+      eliminate++;
+    }
+    // una scrittura per colonna (le 4 colonne non sono contigue)
+    if (eliminate) colonne.forEach(function (c, k) {
+      sh.getRange(2, c + 1, blocco.length, 1).setValues(blocco.map(function (x) { return [x[k]]; }));
+    });
+    Logger.log('[eliminaSegnalazioni] ' + eliminate + '/' + ids.length + ' da ' + user.email);
+    return { ok:true, eliminate: eliminate, richieste: ids.length };
+  } catch (e) {
+    return { ok:false, error: e.message };
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
+}
+
+/** v4.46.0 — Approva e pubblica in un solo passaggio (moderazione). */
+function approvaEPubblicaSegnalazione(id, token) {
+  var user = _segGetUser_(2, token);
+  if (!user) return { ok:false, error:'Non autorizzato.' };
+  var t = _segTransition_(id, 'approved', user.email, '');
+  if (!t.ok) return t;
+  return pubblicaSegnalazione(id, token);
+}
+
+/**
+ * v4.46.0 — Quando una segnalazione pubblicata viene ritirata o cancellata, anche
+ * la news collegata (Items, ID COMM-xxxx) va nascosta: Archiviato = TRUE.
+ */
+function _segArchiviaItem_(id) {
+  try {
+    var sh = getMainSS().getSheetByName('Items');
+    if (!sh || sh.getLastRow() < 2) return false;
+    var key = 'COMM-' + String(id).replace('SEG-', '');
+    var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim(); });
+    var iArc = head.indexOf('Archiviato');
+    if (iArc < 0) return false;
+    var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+    for (var r = ids.length - 1; r >= 0; r--) {
+      if (String(ids[r][0]) === key) { sh.getRange(r + 2, iArc + 1).setValue(true); return true; }
+    }
+  } catch (e) { Logger.log('[_segArchiviaItem_] ' + e.message); }
+  return false;
 }
 
 /** v4.27.22 — Carica su Drive l'immagine (data URL) di una segnalazione e ritorna l'URL thumbnail. */
@@ -178,8 +312,10 @@ function getSegnalazioniPubblicate(limit) {
   var headers = data[0];
   var iStato = headers.indexOf('stato');
   var pubblicati = [];
+  var NO_STATI = { 'eliminata':1, 'pending':1, 'rejected':1, 'rifiutato':1, 'scartato':1, 'spam':1, 'bozza':1, 'draft':1, 'in_revisione':1, 'in_attesa':1, 'in attesa':1, 'da_valutare':1 };
   for (var r=1; r<data.length; r++) {
-    if (String(data[r][iStato]).trim() === 'published') {
+    var _st = (iStato>=0 ? String(data[r][iStato]||'').trim().toLowerCase() : '');
+    if (!NO_STATI[_st]) {
       var obj = {};
       for (var c=0; c<headers.length; c++) obj[headers[c]] = data[r][c];
       delete obj.email_autore;
@@ -206,6 +342,7 @@ function getSegnalazioniCoda(stato, token) {
   var risultati = [];
   for (var r=1; r<data.length; r++) {
     var sRiga = String(data[r][iStato]).trim();
+    if (sRiga === 'eliminata' && stato !== 'eliminata') continue;   // v4.46.1 — le eliminate non tornano in coda
     if (stato==='all' || sRiga===stato) {
       var obj = {};
       for (var c=0; c<headers.length; c++) obj[headers[c]] = data[r][c];
@@ -254,8 +391,10 @@ function pubblicaSegnalazione(id, token) {
     }
   }
   if (!seg) return { ok:false, error:'Segnalazione non trovata.' };
-  if (seg.stato !== 'approved')
-    return { ok:false, error:'Solo segnalazioni approvate possono essere pubblicate.' };
+  // v4.46.0 — anche le ritirate si possono ripubblicare (prima "Ripubblica" falliva sempre)
+  var ripubblica = (seg.stato === 'unpublished');
+  if (seg.stato !== 'approved' && !ripubblica)
+    return { ok:false, error:'Solo segnalazioni approvate o ritirate possono essere pubblicate.' };
   var now = new Date().toISOString();
   sh.getRange(rowIdx, iStato+1).setValue('published');
   sh.getRange(rowIdx, iDataPubb+1).setValue(now);
@@ -271,6 +410,18 @@ function pubblicaSegnalazione(id, token) {
   }
   // Promuovi in Items
   var shItems = ss.getSheetByName('Items');
+  // v4.46.0 — ripubblicazione: la news COMM-xxxx esiste già (archiviata al ritiro), si ripristina
+  if (shItems && ripubblica) {
+    try {
+      var _key = 'COMM-' + String(id).replace('SEG-', '');
+      var _h = shItems.getRange(1, 1, 1, shItems.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim(); });
+      var _iArc = _h.indexOf('Archiviato');
+      var _ids = shItems.getRange(2, 1, shItems.getLastRow() - 1, 1).getValues();
+      for (var _r = _ids.length - 1; _r >= 0; _r--) {
+        if (String(_ids[_r][0]) === _key) { if (_iArc >= 0) shItems.getRange(_r + 2, _iArc + 1).setValue(false); shItems = null; break; }
+      }
+    } catch (eRp) { Logger.log('[ripubblica item] ' + eRp.message); }
+  }
   if (shItems) {
     var itemId = 'COMM-' + String(id).replace('SEG-','');
     shItems.appendRow([itemId, '', '', 'Community', seg.url||'', seg.titolo||'', '',
@@ -292,7 +443,9 @@ function pubblicaSegnalazione(id, token) {
 function unpublishSegnalazione(id, token) {
   var user = _segGetUser_(2, token);
   if (!user) return { ok:false, error:'Non autorizzato.' };
-  return _segTransition_(id, 'unpublished', user.email, 'ritirata da ' + user.email);
+  var res = _segTransition_(id, 'unpublished', user.email, 'ritirata da ' + user.email);
+  if (res.ok) _segArchiviaItem_(id);   // v4.46.0 — via anche dalle News
+  return res;
 }
 
 /**
@@ -343,6 +496,7 @@ function cancellaSegnalazione(id, token) {
   for (var r = 1; r < data.length; r++) {
     if (String(data[r][iId]).trim() === String(id).trim()) {
       sh.deleteRow(r + 1);
+      _segArchiviaItem_(id);   // v4.46.0 — la news collegata non resta orfana
       Logger.log('cancellaSegnalazione: rimossa riga ' + (r+1) + ' id=' + id + ' da ' + user.email);
       return { ok:true };
     }

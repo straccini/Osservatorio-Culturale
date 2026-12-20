@@ -194,6 +194,7 @@ function getFontiUnified(filtro) {
       for (var r = 1; r < vals.length; r++) {
         if (!vals[r][FU_COL.ID - 1]) continue;
         var obj = _fuRowToObj_(vals[r], tipo);
+        obj._row = r + 1; // v4.30.0 R1 — riga del foglio: serve allo scanner RSS per scrivere lo stato della fonte
 
         // Filtri
         if (filtro.attiva !== undefined && obj.attiva !== filtro.attiva) continue;
@@ -258,7 +259,8 @@ function _fuStatoSemaforo_(f) {
 // @return { ok, id, tipo, sheetName } | { ok:false, error }
 // ============================================================================
 
-function addFonteUnificataV2(body) {
+function addFonteUnificataV2(body, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('addFonteUnificataV2'); // audit P0-3: solo admin
   try {
     body = body || {};
     var tipo = String(body.tipo || '').toLowerCase();
@@ -319,7 +321,8 @@ function addFonteUnificataV2(body) {
 // MAIN: toggleFonteUnified(tipo, id, attiva)
 // ============================================================================
 
-function toggleFonteUnified(tipo, id, attiva) {
+function toggleFonteUnified(tipo, id, attiva, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('toggleFonteUnified'); // v4.28.64 SEC — solo admin
   try {
     var sh = getFonteSheet(tipo);
     if (!sh) return { ok: false, error: 'Foglio non trovato per tipo ' + tipo };

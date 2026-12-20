@@ -107,8 +107,8 @@ function _ed_costruisciBrief_() {
 
   // --- 1b. OPINION LEADER (dal Leader Layer L3) ---
   try {
-    if (typeof leaderTop === 'function') {
-      var leaders = leaderTop({ limite: 5 });
+    if (typeof _leader_top_ === 'function') {
+      var leaders = _leader_top_({ limite: 5 }); // v4.55.0 — interna (leaderTop pubblica ora è sotto guardia)
       if (leaders && leaders.ok && leaders.leader) {
         brief.opinionLeader = leaders.leader.map(function(l) {
           return {
@@ -416,6 +416,9 @@ function getEditorialeCorrente() {
  * @return {Object} {ok, fotoUrl?, error?}
  */
 function editorialeSalvaRevisione(payload, token) {
+  // v4.28.64 SEC — revisione riservata agli admin (prima il token era ricevuto
+  // ma non controllato: chiunque poteva riscrivere l'editoriale della newsletter)
+  if (!_ocSoloInterno_(token)) return _ocVietato_('editorialeSalvaRevisione');
   try {
     payload = payload || {};
     var sh = _ed_ensureSheet_();
@@ -547,6 +550,91 @@ function _ed_notificaAdmin_(titolo, parole) {
       });
     });
   } catch (_) {}
+}
+
+// ============================================================================
+// SICUREZZA EDITORIALE — stato corrente + allert "non approvato" (v4.54.0)
+// ============================================================================
+
+/**
+ * Stato dell'editoriale più recente (ultima riga del foglio), in sola lettura.
+ * @return {Object} {esiste, stato, approvato, bozza, titolo, settimana, id}
+ */
+function _ed_statoCorrente_() {
+  try {
+    var sh = _ed_ss_().getSheetByName(OC_EDITORIALI_SHEET);
+    if (!sh || sh.getLastRow() < 2) return { esiste: false, stato: '', approvato: false, bozza: false, titolo: '', settimana: '', id: '' };
+    var vals = sh.getDataRange().getValues();
+    var H = vals[0];
+    var r = vals.length - 1; // ultima riga = editoriale corrente
+    var stato = String(vals[r][H.indexOf('stato')] || '').toLowerCase();
+    return {
+      esiste: true,
+      stato: stato,
+      approvato: stato === 'approvato',
+      bozza: stato !== 'approvato',
+      titolo: String(vals[r][H.indexOf('titolo')] || ''),
+      settimana: String(vals[r][H.indexOf('settimana')] || ''),
+      id: String(vals[r][H.indexOf('ID')] || '')
+    };
+  } catch (e) {
+    Logger.log('[_ed_statoCorrente_] err: ' + e.message);
+    return { esiste: false, stato: '', approvato: false, bozza: false, titolo: '', settimana: '', id: '' };
+  }
+}
+
+/**
+ * Allert all'admin quando l'editoriale della settimana NON è approvato e sta per
+ * partire un invio. L'editoriale non approvato NON viene incluso (gli invii usano
+ * solo l'editoriale approvato): l'allert serve a dare il tempo di approvarlo.
+ * Deduplicato per settimana+canale (una sola notifica per ciclo d'invio).
+ * Non blocca mai l'invio.
+ * @param {string} canale es. 'newsletter' | 'digest'
+ * @return {Object} {inviato, motivo?}
+ */
+function _ed_alertNonApprovato_(canale) {
+  try {
+    canale = String(canale || 'invio');
+    var st = _ed_statoCorrente_();
+    if (st.approvato) return { inviato: false, motivo: 'approvato' };
+
+    // Dedup: una notifica per settimana+canale (evita allert ripetuti a ogni retry/trigger)
+    var props = PropertiesService.getScriptProperties();
+    var chiave = 'OC_ED_ALERT_' + (st.settimana || _ed_isoWeek_()) + '_' + canale;
+    if (props.getProperty(chiave)) return { inviato: false, motivo: 'gia_avvisato' };
+
+    var titolo = st.esiste ? (st.titolo || '(senza titolo)') : '(nessun editoriale generato)';
+    var msgTxt = 'Editoriale della settimana NON approvato.\n'
+      + 'Canale in partenza: ' + canale + '.\n'
+      + 'Titolo bozza: ' + titolo + '\n'
+      + 'In questo invio l\'editoriale NON sarà incluso finché non lo approvi dal pannello '
+      + '(Impostazioni → Digest → Approfondimento → Approva).';
+
+    try { if (typeof sendTelegram === 'function') sendTelegram('*⚠ Editoriale non approvato*\n\n' + msgTxt.replace(/\n/g, '\n')); } catch (_) {}
+    try {
+      var adminEmails = (typeof OC_ADMIN_EMAILS !== 'undefined') ? OC_ADMIN_EMAILS : [];
+      adminEmails.forEach(function (email) {
+        MailApp.sendEmail({
+          to: email,
+          subject: '[Sinopia] ⚠ Editoriale NON approvato — invio ' + canale + ' in partenza',
+          htmlBody: '<div style="font-family:sans-serif;max-width:600px;color:#333">'
+            + '<h2 style="color:#B8351A">Editoriale non approvato</h2>'
+            + '<p>Sta per partire un invio <b>' + _h_(canale) + '</b> ma l\'editoriale della settimana non è approvato.</p>'
+            + '<p><b>Titolo bozza:</b> ' + _h_(titolo) + '</p>'
+            + '<p>Finché resta bozza, l\'editoriale <b>non viene incluso</b> negli invii. '
+            + 'Per includerlo, approvalo dal pannello admin (Impostazioni → Digest → Approfondimento → Approva) prima dell\'invio.</p>'
+            + '<p style="color:#888;font-size:12px">Sinopia — Osservatorio Culturale</p></div>',
+          name: 'Sinopia — Osservatorio Culturale'
+        });
+      });
+    } catch (_) {}
+
+    try { props.setProperty(chiave, new Date().toISOString()); } catch (_) {}
+    return { inviato: true };
+  } catch (e) {
+    Logger.log('[_ed_alertNonApprovato_] err: ' + e.message);
+    return { inviato: false, motivo: e.message };
+  }
 }
 
 // ============================================================================

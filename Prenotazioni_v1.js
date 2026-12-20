@@ -79,20 +79,20 @@ function savePrenotazioneIntent(data) {
     var sessionResult = null;
     try {
       var emailUtente = String(data.email || '').trim().toLowerCase();
-      if (emailUtente && typeof createSessione === 'function') {
-        sessionResult = createSessione(emailUtente, 'prenotazione');
+      if (emailUtente && typeof _createSessione_ === 'function') {
+        sessionResult = _createSessione_(emailUtente, 'prenotazione');
       }
     } catch(eSess) { Logger.log('createSessione fallita (non bloccante): ' + eSess.message); }
 
     // v4.18.55 — Hook CRM: registra richiesta consulenza per lead scoring (+5 pt)
     try {
-      if (emailUtente && typeof crm_recordEvent === 'function') {
-        crm_recordEvent(emailUtente, 'consultation_requested', 5, {
+      if (emailUtente && typeof crm_recordEvent_ === 'function') {
+        crm_recordEvent_(emailUtente, 'consultation_requested', 5, {
           tematica: data.tematicaCodice || '',
           museo: data.museoNome || ''
         });
       }
-    } catch(eCrm) { Logger.log('crm_recordEvent prenotazione fallito (non bloccante): ' + eCrm.message); }
+    } catch(eCrm) { Logger.log('crm_recordEvent_ prenotazione fallito (non bloccante): ' + eCrm.message); }
 
     // Ritorna l'URL del calendario per il redirect
     var calendarUrl = '';

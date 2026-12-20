@@ -22,16 +22,12 @@
  *      Subject:     "Sinopia · [bandi tema X] per il tuo museo"
  *
  *  Hook CRM:
- *    Per ogni lead caldo riceve digest → crm_recordEvent(email, 'digest_sent', +1pt)
+ *    Per ogni lead caldo riceve digest → crm_recordEvent_(email, 'digest_sent', +1pt)
  *    Se lead supera 30pt → notifica Telegram via _tgSend_
  *
  *  Endpoint pubblici:
- *    sendDigestAuto2coorti()       → invio Coorte A generalisti (manuale) + B lead
- *                                    Nota: Coorte B parte il MARTEDÌ via
- *                                    sendDigestProfilatiMartedi (07:30). Non esiste
- *                                    più un cron "lunedì 07:00": schedule reale in
- *                                    SetupMaster.js.
- *    getDigestRecipientsByCohort() → admin preview: chi riceverà cosa
+ *    sendDigestAuto2coorti()       → cron lunedì 07:00 (sostituisce sendDigestAuto)
+ *    _getDigestRecipientsByCohort_() → admin preview: chi riceverà cosa
  *    previewDigestPerEmail(email)  → admin: anteprima digest HTML per email specifica
  *
  *  Note backward-compat:
@@ -62,7 +58,7 @@ function _getDigestSegmento_(source) {
  *
  * @return {Object} { ok, generalisti: [{email,nome,token?}], leadCaldi: [{email,nome,source,responseId?,tematica?,leadScore?}] }
  */
-function getDigestRecipientsByCohort() {
+function _getDigestRecipientsByCohort_() {
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var allEmails = {}; // email lowercase → cohort + meta
@@ -152,8 +148,8 @@ function getDigestRecipientsByCohort() {
     if (shC && shC.getLastRow() > 1) {
       var optMatrix = {};
       try {
-        if (typeof getUtentiPerOptIn === 'function') {
-          getUtentiPerOptIn('matrix').forEach(function(u){ optMatrix[u.email] = true; });
+        if (typeof _getUtentiPerOptIn_ === 'function') {
+          _getUtentiPerOptIn_('matrix').forEach(function(u){ optMatrix[u.email] = true; });
         }
       } catch(_){}
       var hasUtentiOpt = Object.keys(optMatrix).length > 0;
@@ -179,9 +175,38 @@ function getDigestRecipientsByCohort() {
     }
 
     // === D) Lead score CRM (se modulo presente) ===
-    if (typeof crm_getLeadScore === 'function') {
+    if (typeof crm_getLeadScore_ === 'function') {
       Object.keys(coorteB).forEach(function(em){
-        try { var ls = crm_getLeadScore(em); coorteB[em].leadScore = (ls && ls.score) ? Number(ls.score) : 0; } catch(_){}
+        try { var ls = crm_getLeadScore_(em); coorteB[em].leadScore = (ls && ls.score) ? Number(ls.score) : 0; } catch(_){}
+      });
+    }
+
+    // === D-bis) v4.55.0 PRIVACY — contenuti profilati solo con consenso ===
+    // Storici (ingresso prima di OC_PRIVACY_CUTOFF): invariati finché non scelgono dalla
+    // pagina preferenze (o fino a OC_REGOLARIZZA_SCADENZA, se fissata). Nuovi ingressi:
+    // serve il consenso esplicito alla profilazione. Chi esce da B, se iscritto alla
+    // newsletter, riceve il digest generalista (coorte A).
+    var esclusiConsenso = 0;
+    if (typeof _ocAmmessoProfilato_ === 'function') {
+      var _dataIngresso = {};
+      [['Sessioni_v1', 'email', 'created_at'], ['RichiestePrenotazione', 'email', 'timestamp'], ['ContactsMatrix', 'email', 'consent_timestamp']].forEach(function(cfg){
+        try {
+          var shX = ss.getSheetByName(cfg[0]);
+          if (!shX || shX.getLastRow() < 2) return;
+          var vX = shX.getDataRange().getValues(), hX = vX[0];
+          var iEx = hX.indexOf(cfg[1]), iDx = hX.indexOf(cfg[2]);
+          if (iEx < 0 || iDx < 0) return;
+          for (var rx = 1; rx < vX.length; rx++) {
+            var ex = String(vX[rx][iEx] || '').trim().toLowerCase();
+            if (!ex || !coorteB[ex]) continue;
+            var dx = vX[rx][iDx] ? new Date(vX[rx][iDx]) : null;
+            if (!dx || isNaN(dx.getTime())) continue;
+            if (!_dataIngresso[ex] || dx < _dataIngresso[ex]) _dataIngresso[ex] = dx;   // primo ingresso
+          }
+        } catch(_eDx) {}
+      });
+      Object.keys(coorteB).forEach(function(k){
+        if (!_ocAmmessoProfilato_(k, _dataIngresso[k] || null)) { delete coorteB[k]; delete allEmails[k]; esclusiConsenso++; }
       });
     }
 
@@ -253,6 +278,15 @@ function getDigestRecipientsByCohort() {
       });
     } catch(ePref) { Logger.log('coorte A ambiti enrich: ' + ePref.message); }
 
+    // v4.28.65 GDPR — chi ha chiesto la disiscrizione esce da ENTRAMBE le coorti,
+    // qualunque sia la sorgente (Sessioni, RichiestePrenotazione, ContactsMatrix,
+    // MailingList): prima prenotazioni e compilatori Matrix rientravano ogni martedì.
+    var esclusiDisiscritti = 0;
+    if (typeof _ocEDisiscritto_ === 'function') {
+      Object.keys(coorteB).forEach(function(k){ if (_ocEDisiscritto_(k)) { delete coorteB[k]; esclusiDisiscritti++; } });
+      generalisti = generalisti.filter(function(g){ var d = _ocEDisiscritto_(g.email) || (typeof _ocNegaNewsletter_ === 'function' && _ocNegaNewsletter_(g.email)); if (d) esclusiDisiscritti++; return !d; });
+    }
+
     var leadCaldi = Object.keys(coorteB).map(function(k){ return coorteB[k]; });
 
     return {
@@ -264,7 +298,8 @@ function getDigestRecipientsByCohort() {
         leadCaldi: leadCaldi.length,
         leadConMatrix: leadCaldi.filter(function(l){ return l.matrixCompletato && l.responseId; }).length,
         leadConTematica: leadCaldi.filter(function(l){ return l.tematica && !l.matrixCompletato; }).length,
-        hotLeads: leadCaldi.filter(function(l){ return (l.leadScore || 0) >= 30; }).length
+        hotLeads: leadCaldi.filter(function(l){ return (l.leadScore || 0) >= 30; }).length,
+        esclusiDisiscritti: esclusiDisiscritti
       }
     };
   } catch(e) {
@@ -282,10 +317,14 @@ function getDigestRecipientsByCohort() {
  */
 function sendDigestAuto2coorti(opts) {
   opts = opts || {};
-  // Gating: se chiamata dal frontend (token presente) richiede admin; dai trigger (no token) procede.
-  if (opts.token && typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(opts.token)) {
-    return { ok:false, error:'forbidden' };
-  }
+  // v4.55.0 PRIVACY — prima un anonimo SENZA token poteva far partire l'invio di massa.
+  // Ora passano solo: admin (token), editor GAS/proprietario, chiamata fidata, trigger reale.
+  if (!_ocSoloInterno_(opts.token) && !_ocDaTrigger_(opts)) return _ocVietato_('sendDigestAuto2coorti');
+  return _sendDigestAuto2coorti_(opts);
+}
+
+function _sendDigestAuto2coorti_(opts) {
+  opts = opts || {};
   var t0 = new Date().getTime();
   try {
     // v4.24 — Lock anti-concurrent: impedisce invio simultaneo con sendAgentEmails
@@ -301,6 +340,16 @@ function sendDigestAuto2coorti(opts) {
       Logger.log('[QUOTA] Solo ' + remainingQuota + ' email rimaste, skip invio digest');
       return { ok: false, error: 'Quota email insufficiente (' + remainingQuota + ' rimaste)' };
     }
+
+    // v4.54.0 — SICUREZZA EDITORIALE: invio automatico. Se l'editoriale della
+    // settimana non è approvato NON viene incluso (il builder usa solo l'approvato);
+    // qui avvisiamo l'admin (non bloccante, deduplicato per settimana).
+    try {
+      if (typeof _ed_statoCorrente_ === 'function' && _ed_statoCorrente_().bozza
+          && typeof _ed_alertNonApprovato_ === 'function') {
+        _ed_alertNonApprovato_('digest');
+      }
+    } catch (_) {}
 
     // 1. Carica items inclusi nel digest dal foglio Items
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
@@ -323,6 +372,14 @@ function sendDigestAuto2coorti(opts) {
       var _preDD = items.length;
       items = ddFilterNotSent('generalista', 'news', items);
       if (items.length < _preDD) Logger.log('[DIGEST] dedup registro: ' + (_preDD - items.length) + ' item già usciti esclusi');
+      hasItems = items.length > 0;
+    }
+    // v4.28.68 — SUPERVISIONE: le news di registrati (coorte A) e profilati (tematici
+    // e fallback) passano dallo stesso controllo dei singoli contenuti
+    if (typeof _pertControllaDigest_ === 'function' && items.length) {
+      var _preSup = items.length;
+      items = _pertControllaDigest_(items, opts.onlyLead ? 'profilati' : 'registrati', 'news');
+      if (items.length < _preSup) Logger.log('[DIGEST] supervisione: ' + (_preSup - items.length) + ' news escluse (pertinenza/revisione)');
       hasItems = items.length > 0;
     }
     // v4.27.59 — max 2 contenuti per fonte (eleganza editoriale)
@@ -354,7 +411,7 @@ function sendDigestAuto2coorti(opts) {
     if (!hasContenuto) Logger.log('sendDigestAuto2coorti: nessun contenuto in nessuna sezione — invio solo digest Matrix personalizzati.');
 
     // 2. Recipients per coorte
-    var rec = getDigestRecipientsByCohort();
+    var rec = _getDigestRecipientsByCohort_();
     if (!rec.ok) return { ok:false, error: rec.error };
 
     var _coorteBEmailsSent = {}; // v4.25: traccia email inviate per escludere da agenti
@@ -371,8 +428,25 @@ function sendDigestAuto2coorti(opts) {
       leadCaldi_personalizzati_matrix: 0,
       leadCaldi_tematici: 0,
       leadCaldi_fallback: 0,
-      hot_alerts: 0
+      hot_alerts: 0,
+      saltatiPerQuota: 0,
+      // v4.65.3 — ripresa dell'invio: quanti restano, quanti l'avevano già ricevuto
+      leadCaldi_destinatari: rec.leadCaldi.length,
+      leadCaldi_giaServiti: 0,
+      leadCaldi_restano: 0,
+      registroGuasto: false
     };
+    var _tempo = function () { return (typeof ocTempoRimanenteMs === 'function') ? ocTempoRimanenteMs() : 330000 - (new Date().getTime() - t0); };
+    // v4.28.65 — quota email controllata a OGNI invio (prima solo all'inizio):
+    // a quota finita gli invii successivi fallivano uno a uno come "errori".
+    // Ora ci si ferma in modo pulito e il conteggio dei saltati è nel report;
+    // rilanciando l'invio il giorno dopo, il dedup evita doppioni a chi l'ha già ricevuta.
+    var _quotaFinita = false;
+    function _quotaEsaurita_() {
+      if (_quotaFinita) return true;
+      try { if (MailApp.getRemainingDailyQuota() < 2) _quotaFinita = true; } catch(_q) {}
+      return _quotaFinita;
+    }
 
     var baseUrl = ScriptApp.getService().getUrl();
     var subjGen = 'Osservatorio Culturale · Digest del ' + Utilities.formatDate(new Date(), 'Europe/Rome', 'd MMM yyyy');
@@ -394,8 +468,9 @@ function sendDigestAuto2coorti(opts) {
         if (opts.dryRun) { report.generalisti_inviati++; return; }
         try {
           if (_digestWasRecentlySent_(dest.email)) { Logger.log('[DIGEST] Skip (dedup): ' + dest.email); return; }
+          if (_quotaEsaurita_()) { report.saltatiPerQuota++; return; }
           var token = null;
-          try { token = _getOrCreateToken(dest.email); } catch(_) {}
+          try { token = _getOrCreateToken_(dest.email); } catch(_) {}
           var readerUrl = token ? (baseUrl + '?reader=1&t=' + token) : null;
           if (token) try { _saveDigestForToken(token, itemIds, [], []); } catch(_){}
           var html = buildDigestHTML(items, { Nome: dest.nome, Email: dest.email }, readerUrl, dest.ambiti || []);
@@ -416,7 +491,26 @@ function sendDigestAuto2coorti(opts) {
     // v4.24 — Coorte B si invia il MARTEDÌ via sendDigestProfilatiMartedi().
     // Lunedì: solo Coorte A. Per forzare entrambi nello stesso giorno: opts.forceCoorteB = true.
     if (!opts.onlyGeneralisti && (opts.onlyLead || opts.forceCoorteB)) {
-      rec.leadCaldi.forEach(function(lead){
+      // v4.46.7 — regola nuova (DigestComposer_v1.js) dietro l'interruttore OC_DC_INVIO:
+      // chi non ha un digest composto (tempo finito, meno di 10 contenuti) riceve quello di prima
+      // v4.65.3 — chi ha già ricevuto si toglie PRIMA di comporre, con una sola lettura
+      // del registro (prima il foglio veniva riletto per ogni destinatario).
+      var _daServire = rec.leadCaldi;
+      if (!opts.dryRun) {
+        var _recenti = _digestInviatiRecenti_();
+        _daServire = rec.leadCaldi.filter(function(l){ return !_recenti[String(l.email || '').toLowerCase().trim()]; });
+        report.leadCaldi_giaServiti = rec.leadCaldi.length - _daServire.length;
+        _DV5_COMUNI_ = {};   // sezioni uguali per tutti: calcolate una volta sola
+      }
+      var _dcPronti = null, _dcValutati = {};
+      if (!opts.dryRun && _daServire.length && typeof _dcInvioAttivo_ === 'function' && _dcInvioAttivo_()) {
+        try { _dcPronti = _dcPreparaInvio_(_daServire, Math.max(20000, Math.min(150000, _tempo() - 120000)), _dcValutati); report.leadCaldi_regolaNuova_composti = Object.keys(_dcPronti).length; }
+        catch (_dcErr) { Logger.log('[DIGEST] compositore: ' + _dcErr.message + ' → digest di prima per tutti'); _dcPronti = null; }
+        // nessuno esaminato in tempo: digest di prima, così il giro avanza comunque
+        if (_dcPronti && !Object.keys(_dcValutati).length) _dcPronti = null;
+      }
+      var _ferma = false, _piuLenta = 0, _tPrec = 0;   // ms dell'email più lenta di questa tappa
+      _daServire.forEach(function(lead){
         if (opts.dryRun) {
           if (lead.matrixCompletato && lead.responseId) report.leadCaldi_personalizzati_matrix++;
           else if (lead.tematica) report.leadCaldi_tematici++;
@@ -425,9 +519,23 @@ function sendDigestAuto2coorti(opts) {
           return;
         }
         try {
-          if (_digestWasRecentlySent_(lead.email)) { Logger.log('[DIGEST] Skip (dedup): ' + lead.email); return; }
+          // v4.65.3 — ci si ferma PRIMA del limite di 6 minuti: chi resta lo riceve
+          // al giro dell'ora dopo (_digestProfilatiRiprendi_).
+          if (_tPrec) _piuLenta = Math.max(_piuLenta, Date.now() - _tPrec);
+          _tPrec = Date.now();
+          if (!_ferma && _tempo() < Math.max(OC_DIGEST_MARGINE_MS, _piuLenta + 10000)) _ferma = true;
+          if (_ferma) { report.leadCaldi_restano++; return; }
+          if (_quotaEsaurita_()) { report.saltatiPerQuota++; report.leadCaldi_restano++; return; }
           var html, subject;
-          if (lead.matrixCompletato && lead.responseId && typeof generateDigestForUser === 'function') {
+          var _emL = String(lead.email || '').trim().toLowerCase();
+          if (_dcPronti && !_dcValutati[_emL]) { report.leadCaldi_restano++; return; }
+          var _dc = _dcPronti && _dcPronti[_emL];
+          if (_dc) {
+            html = _dc.html;
+            subject = _dc.oggetto || subjGen;
+            report.leadCaldi_regolaNuova = (report.leadCaldi_regolaNuova || 0) + 1;
+          }
+          if (!html && lead.matrixCompletato && lead.responseId && typeof generateDigestForUser === 'function') {
             // Layout 1: digest personalizzato Matrix + contenuti agenti (v4.25: unificato)
             // v4.27.48 — markSent: l'invio è immediato qui sotto → registra i contenuti (coorte matrix)
             var res = generateDigestForUser(lead.email, lead.responseId, { save:false, markSent: !opts.dryRun, includeAgentContent: !!opts.includeAgentContent });
@@ -452,33 +560,33 @@ function sendDigestAuto2coorti(opts) {
             }
           }
           if (!html) {
-            // v4.37 FIX DOPPIO INVIO — NIENTE più generalista di ripiego in Coorte B.
-            // Causava il doppio invio: chi è anche in MailingList riceveva la
-            // generalista lunedì (invio manuale) e di NUOVO martedì come fallback
-            // (l'invio diretto esteso v4.34 aveva aggiunto i contatti Matrix alla
-            // Coorte B; senza report Matrix valido cadevano qui). La Coorte B del
-            // martedì manda SOLO contenuti personalizzati (Matrix o tematico):
-            // se non ce ne sono, si salta — la generalista l'hanno già avuta lunedì.
-            Logger.log('[DIGEST] Skip Coorte B senza contenuto personalizzato (evita doppia generalista): ' + lead.email);
-            return;
+            // Layout 3: fallback standard
+            html = buildDigestHTML(items, { Nome: lead.nome, Email: lead.email }, null);
+            subject = subjGen;
+            report.leadCaldi_fallback++;
           }
           var _optB = { htmlBody: html, name: 'Sinopia · Osservatorio Culturale', replyTo: 'sinopiaconsulting@gmail.com' };
           if (_fromAlias) _optB.from = _fromAlias;
+          // comporre può essere lento: si ricontrolla il tempo subito prima di spedire
+          if (_tempo() < 10000) { _ferma = true; report.leadCaldi_restano++; return; }
           GmailApp.sendEmail(lead.email, subject, 'Visualizza in HTML.', _optB);
-          _digestMarkSent_(lead.email, 'coorti');
+          // Se l'invio non si può registrare ci si ferma: riprendendo, partirebbe un doppione.
+          if (!_digestMarkSent_(lead.email, 'coorti', true)) { _ferma = true; report.registroGuasto = true; }
+          // v4.46.7 — i contenuti della regola nuova non si riusano negli invii successivi
+          if (_dc && typeof ddMarkSent === 'function') ddMarkSent(_dc.coorte, _dc.gruppi);
           _coorteBEmailsSent[lead.email] = true; // v4.25
           report.leadCaldi_inviati++;
 
           // CRM scoring +1pt digest_sent
-          if (typeof crm_recordEvent === 'function') {
-            try { crm_recordEvent(lead.email, 'digest_sent', 1, { cohort: 'B' }); } catch(_){}
+          if (typeof crm_recordEvent_ === 'function') {
+            try { crm_recordEvent_(lead.email, 'digest_sent', 1, { cohort: 'B' }); } catch(_){}
           }
 
           // Telegram alert hot lead (score≥30 dopo questo evento)
           if ((lead.leadScore || 0) + 1 >= 30 && typeof _tgSend_ === 'function') {
             try {
               _tgSend_('🔥 *Lead caldo Sinopia* (score ' + ((lead.leadScore || 0) + 1) + ')\n'
-                + '• Email: `' + lead.email + '`\n'
+                + '• Email: `' + String(lead.email).replace(/^(.).*(@.*)$/, '$1***$2') + '`\n' // v4.28.65 PRIVACY — niente email in chiaro su Telegram (regola v4.23)
                 + (lead.nome ? '• Museo: ' + lead.nome + '\n' : '')
                 + (lead.tematica ? '• Tematica: ' + lead.tematica + '\n' : '')
                 + 'Ha appena ricevuto digest. Pronto a essere ricontattato.');
@@ -491,10 +599,14 @@ function sendDigestAuto2coorti(opts) {
           report.leadCaldi_errori++;
         }
       });
+      _DV5_COMUNI_ = null;
     }
+    // v4.65.3 — a giro incompleto le news restano selezionate: servono a chi manca
+    var _incompleto = report.leadCaldi_restano > 0;
+    report.incompleto = _incompleto;
 
     // 5. Reset flag InclusiNelDigest sui items inviati
-    if (!opts.dryRun) {
+    if (!opts.dryRun && !_incompleto) {
       for (var ri = 1; ri < rows.length; ri++) {
         if (itemIds.indexOf(rows[ri][idCol]) >= 0) sh.getRange(ri+1, digCol+1).setValue(false);
       }
@@ -502,10 +614,10 @@ function sendDigestAuto2coorti(opts) {
     // v4.27.48 — registra nel registro DigestInviati le news uscite:
     // coorte 'generalista' se le ha ricevute la coorte A; coorte 'profilati'
     // se sono finite nei layout tematico/fallback dei lead.
-    if (!opts.dryRun && typeof ddMarkSent === 'function' && items.length) {
+    if (!opts.dryRun && !_incompleto && typeof ddMarkSent === 'function' && items.length) {
       try {
         if (report.generalisti_inviati > 0) ddMarkSent('generalista', { news: items });
-        if ((report.leadCaldi_tematici + report.leadCaldi_fallback) > 0) ddMarkSent('profilati', { news: items });
+        if (opts.newsGiaUscite || (report.leadCaldi_tematici + report.leadCaldi_fallback) > 0) ddMarkSent('profilati', { news: items });
       } catch(eDD) { Logger.log('[DIGEST] registro non aggiornato: ' + eDD.message); }
     }
 
@@ -521,7 +633,7 @@ function sendDigestAuto2coorti(opts) {
           new Date(),
           items.length,
           coorteDesc,
-          opts.dryRun ? 'dry-run' : 'inviato'
+          opts.dryRun ? 'dry-run' : (_incompleto ? 'parziale: restano ' + report.leadCaldi_restano : 'inviato')
         ]);
       }
     } catch(eLog) { Logger.log('Log digest fallito: ' + eLog.message); }
@@ -729,7 +841,7 @@ function previewDigestPerEmail(email, token) {
     email = String(email || '').trim().toLowerCase();
     if (!email) return { ok:false, error:'email_mancante' };
 
-    var rec = getDigestRecipientsByCohort();
+    var rec = _getDigestRecipientsByCohort_();
     if (!rec.ok) return rec;
 
     // Cerca email nelle coorti
@@ -753,7 +865,7 @@ function previewDigestPerEmail(email, token) {
     if (inB) {
       var html, layout;
       if (inB.matrixCompletato && inB.responseId && typeof generateDigestForUser === 'function') {
-        var r = generateDigestForUser(email, inB.responseId, { save:false, includeAgentContent:false });
+        var r = generateDigestForUser(email, inB.responseId, { save:false, includeAgentContent:true });
         html = r && r.html || ''; layout = 'matrix-personalizzato';
       } else if (inB.tematica) {
         html = buildTematicDigest(items, inB.tematica, inB); layout = 'tematico';
@@ -785,7 +897,7 @@ function previewDigestPerEmail(email, token) {
  *   - Se ha opt-in agente → email agente tematico
  *   - Se ha sia Matrix che opt-in agente → solo Matrix (più ricco)
  *
- * Trigger: martedì 07:30 (sostituisce sendAgentEmails il martedì)
+ * Trigger: giovedì 08:00 dalla v4.46.2, prima martedì 07:30 (sostituisce sendAgentEmails)
  * Chiamata manuale: dal pannello admin "Invia profilati martedì"
  *
  * @param {Object} [opts] {dryRun, token}
@@ -802,14 +914,18 @@ function previewDigestPerEmail(email, token) {
  *
  * @param {Object} [opts] {dryRun, token, forceCoorteB}
  */
+// v4.46.2 — giorno dell'invio Coorte B (profilati + Matrix): giovedì (getDay: 0=dom … 4=gio).
+// Il nome della funzione resta storico per non rompere cron e operazioni admin.
+var OC_DIGEST_PROFILATI_GIORNO = 4;
+
 function sendDigestProfilatiMartedi(opts) {
   opts = opts || {};
-  if (opts.token && typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(opts.token)) {
-    return { ok:false, error:'forbidden' };
-  }
+  // v4.55.0 PRIVACY — prima senza token passava chiunque. Il trigger installato
+  // per nome riceve l'evento (con triggerUid) come opts: _ocDaTrigger_ lo riconosce.
+  if (!_ocSoloInterno_(opts.token) && !_ocDaTrigger_(opts)) return _ocVietato_('sendDigestProfilatiMartedi');
   var t0 = Date.now();
   var oggi = new Date();
-  var isMartedi = oggi.getDay() === 2; // 2 = martedì
+  var isMartedi = oggi.getDay() === OC_DIGEST_PROFILATI_GIORNO; // v4.46.2: giovedì
   var report = {
     ok: true,
     dryRun: !!opts.dryRun,
@@ -826,6 +942,10 @@ function sendDigestProfilatiMartedi(opts) {
   };
 
   try {
+    // v4.65.3 — il giro si apre PRIMA dei controlli: se l'invio non parte (quota,
+    // altro invio in corso) o Google lo interrompe, riprende l'ora dopo.
+    if (isMartedi && !opts.dryRun) _digestGiroApri_();
+
     // Lock anti-concurrent
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(5000)) {
@@ -840,44 +960,30 @@ function sendDigestProfilatiMartedi(opts) {
       return { ok:false, error:'Quota email insufficiente (' + quota + ')' };
     }
 
-    // ── 1. COORTE B (digest Matrix personalizzati) — SOLO MARTEDÌ (o forzato) ──
+    // ── 1. COORTE B (personalizzati + contenuti agenti unificati) — SOLO GIOVEDÌ (o forzato) ──
     var coorteBEmails = [];
     if (isMartedi || opts.forceCoorteB) {
-      Logger.log('[DigestProfilati] Martedi: invio Coorte B (digest Matrix personalizzati)...');
-      var coorteBResult = sendDigestAuto2coorti({
+      Logger.log('[DigestProfilati] Giorno di invio: Coorte B con contenuti agenti unificati...');
+      var coorteBResult = _sendDigestAuto2coorti_({
         dryRun: opts.dryRun,
         onlyLead: true,
-        includeAgentContent: false,  // v4.35: agenti AG1-AG5 dismessi → nessun contenuto agenti
+        includeAgentContent: true,  // v4.25: agenti nel digest Matrix
         token: opts.token
       });
+      if (isMartedi && !opts.dryRun) _digestGiroRegistra_(coorteBResult);
       if (coorteBResult) {
+        report.coorteB_restano = coorteBResult.leadCaldi_restano || 0;
         report.coorteB_inviati = coorteBResult.leadCaldi_inviati || 0;
         report.coorteB_errori = coorteBResult.leadCaldi_errori || 0;
         report.coorteB_matrix = coorteBResult.leadCaldi_personalizzati_matrix || 0;
         report.coorteB_tematici = coorteBResult.leadCaldi_tematici || 0;
         report.coorteB_fallback = coorteBResult.leadCaldi_fallback || 0;
+        report.coorteB_regolaNuova = coorteBResult.leadCaldi_regolaNuova || 0;   // v4.46.7
         report.hot_alerts = coorteBResult.hot_alerts || 0;
         coorteBEmails = coorteBResult._coorteBEmails || [];
       }
     } else {
-      Logger.log('[DigestProfilati] Oggi non e martedi (' + report.giorno + '), skip Coorte B');
-    }
-
-    // ── 1-bis. VENERDÌ: mail TEMATICA agli iscritti profilati (IN AGGIUNTA) ──
-    // v4.38 — terzo invio settimanale. Gira sullo STESSO trigger daily di questo
-    // dispatcher, quindi non serve installare nulla. noLock:true perché il lock
-    // di questo flusso è già acquisito sopra.
-    if (oggi.getDay() === 5 || opts.forceTematico) {
-      Logger.log('[DigestProfilati] Venerdi: invio mail tematica agli iscritti profilati...');
-      try {
-        var temaRes = sendDigestTematicoProfilati({ dryRun: opts.dryRun, noLock: true, token: opts.token, force: !!opts.forceTematico });
-        if (temaRes) {
-          report.tematico_inviati = temaRes.inviati || 0;
-          report.tematico_skip = temaRes.skip_dedup || 0;
-          report.tematico_errori = temaRes.errori || 0;
-          report.tematico_profilati = temaRes.profilati_totali || 0;
-        }
-      } catch(eT) { Logger.log('[DigestProfilati] tematico venerdi err: ' + (eT && eT.message)); }
+      Logger.log('[DigestProfilati] Oggi non e giovedi (' + report.giorno + '), skip Coorte B');
     }
 
     // ── 2. AGENTI — solo per utenti NON già serviti da Coorte B ──
@@ -890,8 +996,9 @@ function sendDigestProfilatiMartedi(opts) {
     // (punto 1) e il social draft (punto 3) NON sono toccati.
     var _agAttivi = String(PropertiesService.getScriptProperties().getProperty('OC_AGENTI_ATTIVI')) === 'true';
     if (!_agAttivi) Logger.log('[DigestProfilati] email agenti sospese (OC_AGENTI_ATTIVI non attivo)');
-    if (!opts.dryRun && _agAttivi && typeof sendAgentEmails === 'function') {
-      var agResults = sendAgentEmails();
+    // v4.65.3 — mai a giro incompleto: l'email agente escluderebbe per 5 giorni chi aspetta il digest
+    if (!opts.dryRun && _agAttivi && !report.coorteB_restano && typeof _sendAgentEmails_ === 'function') {
+      var agResults = _sendAgentEmails_();
       if (Array.isArray(agResults)) {
         agResults.forEach(function(r) {
           report.agenti_inviati += (r.inviati || 0);
@@ -901,7 +1008,8 @@ function sendDigestProfilatiMartedi(opts) {
     }
 
     // ── 3. SOCIAL DRAFT — generazione bozza social quotidiana (cooldown 44h interno) ──
-    if (!opts.dryRun) {
+    // v4.65.3 — solo se resta tempo (altrimenti la bozza si fa il giorno dopo)
+    if (!opts.dryRun && (typeof ocTempoRimanenteMs !== 'function' || ocTempoRimanenteMs() > 60000)) {
       try {
         if (typeof generateNextSocialDraft === 'function') {
           generateNextSocialDraft();
@@ -919,6 +1027,75 @@ function sendDigestProfilatiMartedi(opts) {
     try { lock.releaseLock(); } catch(_){}
     return { ok:false, error: e.message };
   }
+}
+
+// ============================================================================
+// v4.65.3 — GIRO DEL GIOVEDÌ A TAPPE
+// Dal 12/11 l'invio profilato veniva interrotto dal limite di 6 minuti di Google e
+// nessuno lo riprendeva: riceveva il digest solo chi era in cima all'elenco.
+// Ora ogni tappa si ferma in tempo e _digestProfilatiRiprendi_ (dispatcher, giovedì
+// dalle 9 alle 18) prosegue da chi manca. Chi ha già ricevuto è nel foglio
+// DigestSentLog: non c'è doppio invio. Stato in OC_DIGEST_GIRO, senza indirizzi.
+// ============================================================================
+var OC_DIGEST_GIRO_KEY = 'OC_DIGEST_GIRO';
+var OC_DIGEST_MARGINE_MS = 45000;     // oltre ai 30 s già tolti da ocTempoRimanenteMs
+var OC_DIGEST_ULTIMA_ORA = 18;
+
+function _digestGiroOggi_() { return Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyy-MM-dd'); }
+
+/** Stato del giro di OGGI, o null. */
+function _digestGiroLeggi_() {
+  try {
+    var s = JSON.parse(PropertiesService.getScriptProperties().getProperty(OC_DIGEST_GIRO_KEY) || 'null');
+    return (s && s.giorno === _digestGiroOggi_()) ? s : null;
+  } catch (e) { return null; }
+}
+
+function _digestGiroScrivi_(s) {
+  PropertiesService.getScriptProperties().setProperty(OC_DIGEST_GIRO_KEY, JSON.stringify(s));
+}
+
+/** Apre (o prosegue) il giro di oggi. `sospesa` resta true se Google interrompe la tappa. */
+function _digestGiroApri_() {
+  var s = _digestGiroLeggi_() || { giorno: _digestGiroOggi_(), tappe: 0, finito: false, newsUscite: false };
+  if (s.sospesa) s.newsUscite = true;   // tappa interrotta: nel dubbio le news risultano uscite
+  s.tappe++; s.sospesa = true; s.finito = false;
+  _digestGiroScrivi_(s);
+  return s;
+}
+
+/** Chiude la tappa e, a giro finito o a fine giornata, avvisa con i soli numeri. */
+function _digestGiroRegistra_(r) {
+  var s = _digestGiroLeggi_();
+  if (!s) return null;
+  s.sospesa = false;
+  if (r && r.ok) {
+    s.destinatari = r.leadCaldi_destinatari || 0;
+    s.serviti = (r.leadCaldi_giaServiti || 0) + (r.leadCaldi_inviati || 0);
+    s.restano = r.leadCaldi_restano || 0;
+    s.errori = r.leadCaldi_errori || 0;
+    if ((r.leadCaldi_tematici || 0) + (r.leadCaldi_fallback || 0) > 0) s.newsUscite = true;
+    s.bloccato = !!r.registroGuasto;
+    s.finito = !s.restano;
+  }
+  _digestGiroScrivi_(s);
+  var ora = Number(Utilities.formatDate(new Date(), 'Europe/Rome', 'H')), msg = '';
+  var numeri = (s.serviti || 0) + ' su ' + (s.destinatari || 0) + ' destinatari, errori ' + (s.errori || 0) + ', tappe ' + s.tappe;
+  if (s.bloccato) msg = 'Digest del giovedi FERMATO: invio non registrabile, non riprende da solo per evitare doppioni. ' + numeri;
+  else if (s.finito) msg = 'Digest del giovedi completato: ' + numeri;
+  else if (ora >= OC_DIGEST_ULTIMA_ORA) msg = 'Digest del giovedi NON completato: ' + numeri + ', restano ' + (s.restano == null ? '?' : s.restano);
+  if (msg) { Logger.log('[DigestProfilati] ' + msg); try { if (typeof _tgSend_ === 'function') _tgSend_(msg); } catch (_) {} }
+  return s;
+}
+
+/** Tappa successiva del giovedì (dispatcher). Esce subito se il giro è finito o non è mai partito. */
+function _digestProfilatiRiprendi_() {
+  var s = _digestGiroLeggi_();
+  if (!s || s.finito || s.bloccato) return { ok: true, nullaDaFare: true };
+  s = _digestGiroApri_();
+  var r = _sendDigestAuto2coorti_({ onlyLead: true, includeAgentContent: true, newsGiaUscite: s.newsUscite });
+  _digestGiroRegistra_(r);
+  return r;
 }
 
 /**
@@ -1025,10 +1202,11 @@ function testDigestInviaAdmin(token) {
  * v4.28.36 — Aggregazione: 1 chiamata frontend anziché 3 (KPI + queue + quota).
  * Risparmia 2 round-trip google.script.run (~4s totali di cold-start overhead).
  */
-function getDigestDashboardAll() {
+function getDigestDashboardAll(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('getDigestDashboardAll'); // v4.55.0 PRIVACY — la coda contiene email
   return {
     kpi: getDigestDashboardKpi(),
-    queue: adminGetDigestQueue({ statusFilter: 'draft' }),
+    queue: _adminGetDigestQueue_({ statusFilter: 'draft' }),
     quota: getEmailQuotaRemaining()
   };
 }
@@ -1039,7 +1217,7 @@ function getDigestDashboardAll() {
  */
 function getDigestDashboardKpi() {
   try {
-    var cohorts = getDigestRecipientsByCohort();
+    var cohorts = _getDigestRecipientsByCohort_();
     if (!cohorts || !cohorts.ok) return { generalisti: 0, leadCaldi: 0, leadConMatrix: 0 };
     return {
       generalisti: (cohorts.generalisti || []).length,
@@ -1100,244 +1278,32 @@ function _digestWasRecentlySent_(email, dedupDays) {
   return false;
 }
 
-function _digestMarkSent_(email, sistema) {
-  if (!email) return;
+/**
+ * v4.65.3 — { email: true } di chi ha ricevuto un'email digest negli ultimi N giorni:
+ * stessa regola di _digestWasRecentlySent_, con una sola lettura del foglio.
+ */
+function _digestInviatiRecenti_() {
+  var giorni = 5;
+  try { giorni = parseInt(PropertiesService.getScriptProperties().getProperty('OC_DIGEST_DEDUP_DAYS')) || 5; } catch(_){}
+  var sh = _getDigestSentLogSheet_(), out = {};
+  if (sh.getLastRow() < 2) return out;
+  var limite = Date.now() - giorni * 86400000;
+  sh.getDataRange().getValues().slice(1).forEach(function (r) {
+    var d = (r[2] instanceof Date) ? r[2] : new Date(r[2]);
+    if (r[0] && !isNaN(d.getTime()) && d.getTime() > limite) out[String(r[0]).toLowerCase().trim()] = true;
+  });
+  return out;
+}
+
+/** @return {boolean} true se la riga è stata scritta (v4.65.3; `subito` la salva senza attese). */
+function _digestMarkSent_(email, sistema, subito) {
+  if (!email) return false;
   try {
     var sh = _getDigestSentLogSheet_();
     sh.appendRow([String(email).toLowerCase().trim(), sistema || 'unknown', new Date()]);
-  } catch(e) { Logger.log('_digestMarkSent_ error: ' + (e && e.message)); }
-}
-
-/**
- * v4.38 — Come _digestWasRecentlySent_ ma controlla SOLO un tipo di invio
- * (colonna "Sistema"). Serve alla mail tematica del venerdì, che è AGGIUNTIVA:
- * non deve saltare chi ha già ricevuto la generalista del lunedì, ma solo chi
- * ha già ricevuto un'altra tematica negli ultimi giorni.
- * @param {string} email
- * @param {string} sistema  tipo di invio da confrontare (es. 'tematica')
- * @param {number} [dedupDays]
- * @return {boolean}
- */
-function _digestWasRecentlySentScope_(email, sistema, dedupDays) {
-  if (!email) return false;
-  dedupDays = dedupDays || 5;
-  try {
-    var prop = PropertiesService.getScriptProperties().getProperty('OC_DIGEST_DEDUP_DAYS');
-    if (prop) dedupDays = parseInt(prop) || 5;
-  } catch(_){}
-  var sh = _getDigestSentLogSheet_();
-  if (sh.getLastRow() < 2) return false;
-  var data = sh.getDataRange().getValues();
-  var cutoff = new Date(Date.now() - dedupDays * 86400000);
-  var emailLower = String(email).toLowerCase().trim();
-  var sysLower = String(sistema || '').toLowerCase().trim();
-  for (var r = data.length - 1; r >= 1; r--) {
-    if (String(data[r][0] || '').toLowerCase().trim() !== emailLower) continue;
-    if (sysLower && String(data[r][1] || '').toLowerCase().trim() !== sysLower) continue;
-    var d = data[r][2];
-    if (d instanceof Date && d > cutoff) return true;
-    if (typeof d === 'string') { var dt = new Date(d); if (!isNaN(dt) && dt > cutoff) return true; }
-  }
-  return false;
-}
-
-// ============================================================================
-// v4.38 — TERZO INVIO SETTIMANALE: mail TEMATICA agli iscritti PROFILATI (venerdì)
-// ----------------------------------------------------------------------------
-// Requisito (Silvano 25/09): 3 newsletter/settimana —
-//   a) lunedì   → generalista a TUTTI gli iscritti (invio manuale, Newsletter_v44)
-//   b) venerdì  → tematica agli iscritti che hanno scelto gli ambiti (QUI, IN AGGIUNTA)
-//   c) martedì  → digest Matrix personalizzato ai musei (Coorte B)
-//
-// «In aggiunta» = il profilato riceve SIA la generalista del lunedì SIA questa.
-// Per questo NON si usa l'anti-doppione generico (bloccherebbe tutti dopo lunedì):
-// si usa _digestWasRecentlySentScope_(email,'tematica'), che confronta solo le
-// tematiche precedenti. Destinatari e ambiti arrivano da getDigestRecipientsByCohort()
-// (i «generalisti» sono già la MailingList MENO i musei della Coorte B, con .ambiti).
-// Le news arrivano da _digestNewsRecentiPerDigest_ (ultimi 7 giorni), NON dal pool
-// InclusiNelDigest che il martedì viene azzerato. buildDigestHTML filtra le news
-// sugli ambiti del lettore; le altre sezioni (bandi/podcast/…) restano complete.
-// ============================================================================
-
-/**
- * News recenti nel FORMATO che buildDigestHTML si aspetta (stesse chiavi di
- * getItemsByIds: Ambito/Titolo/SommarioAI/TagAI/FonteURL/Fonte/DataPubblicazione…).
- * Legge il foglio Items per RECENZA (non per flag InclusiNelDigest).
- * @param {number} [days=7]  finestra di recenza
- * @param {number} [maxN=40] tetto elementi
- * @return {Array<Object>}
- */
-function _digestNewsRecentiPerDigest_(days, maxN) {
-  days = days || 7; maxN = maxN || 40;
-  try {
-    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
-    var sh = ss.getSheetByName((typeof SH !== 'undefined' && SH && SH.ITEMS) ? SH.ITEMS : 'Items');
-    if (!sh || sh.getLastRow() < 2) return [];
-    var rows = sh.getDataRange().getValues();
-    var h = rows[0];
-    var iArch = h.indexOf('Archiviato');
-    var iDate = h.indexOf('DataPubblicazione');
-    if (iDate < 0) iDate = h.indexOf('Data');
-    if (iDate < 0) iDate = h.indexOf('DataRilevamento');
-    var cutoff = new Date(Date.now() - days * 86400000);
-    var out = [], seen = {};
-    for (var i = 1; i < rows.length; i++) {
-      var r = rows[i];
-      if (!r[0]) continue;
-      if (iArch >= 0 && (r[iArch] === true || r[iArch] === 1 || String(r[iArch]).toLowerCase() === 'true')) continue;
-      var dObj = null;
-      if (iDate >= 0) {
-        var raw = r[iDate];
-        dObj = (raw instanceof Date) ? raw : (raw ? new Date(raw) : null);
-        if (!dObj || isNaN(dObj.getTime()) || dObj < cutoff) continue; // fuori finestra o data assente
-      }
-      var item = {};
-      h.forEach(function(col, idx){ item[col] = r[idx]; });
-      if (item.SommarioEditato) item.SommarioAI = item.SommarioEditato;
-      var key = String(item.Titolo || '').trim().toLowerCase().replace(/\s+/g, ' ');
-      if (!key || seen[key]) continue;
-      seen[key] = true;
-      if (item.DataPubblicazione instanceof Date && typeof formatDate === 'function') item.DataPubblicazione = formatDate(item.DataPubblicazione);
-      if (item.Scadenza instanceof Date && typeof formatDate === 'function') item.Scadenza = formatDate(item.Scadenza);
-      out.push({ _d: dObj, item: item });
-    }
-    out.sort(function(a, b){ return (b._d ? b._d.getTime() : 0) - (a._d ? a._d.getTime() : 0); });
-    var items = out.slice(0, maxN).map(function(x){ return x.item; });
-    if (typeof ddCapPerFonte === 'function' && items.length) {
-      try { items = ddCapPerFonte(items, 2); } catch(_){}
-    }
-    return items;
-  } catch(e) { Logger.log('[tematico] news recenti: ' + e.message); return []; }
-}
-
-/** Oggetto della mail tematica, costruito sugli ambiti scelti dal lettore. */
-function _tematicoSubject_(ambiti) {
-  try {
-    var labels = (ambiti || []).map(function(a){
-      return (typeof AMBITO_LABEL !== 'undefined' && AMBITO_LABEL[a]) ? AMBITO_LABEL[a] : null;
-    }).filter(Boolean);
-    if (labels.length) return 'Sinopia · La tua selezione: ' + labels.slice(0, 2).join(', ');
-  } catch(_){}
-  return 'Sinopia · La tua selezione settimanale';
-}
-
-/**
- * Invio della mail tematica agli iscritti profilati. Di norma parte il VENERDÌ.
- * @param {Object} [opts] {dryRun, force, noLock, token}
- *   - noLock: non acquisire il LockService (quando è chiamata da un flusso già in lock)
- *   - force:  invia anche se oggi non è venerdì (per i test)
- * @return {Object} report
- */
-function sendDigestTematicoProfilati(opts) {
-  opts = opts || {};
-  if (opts.token && typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(opts.token)) {
-    return { ok:false, error:'forbidden' };
-  }
-  var t0 = Date.now();
-  var oggi = new Date();
-  var isVenerdi = oggi.getDay() === 5;
-  var report = {
-    ok: true, dryRun: !!opts.dryRun,
-    giorno: ['dom','lun','mar','mer','gio','ven','sab'][oggi.getDay()],
-    timestamp: oggi.toISOString(),
-    profilati_totali: 0, inviati: 0, errori: 0, skip_dedup: 0, items: 0
-  };
-  if (!(isVenerdi || opts.force)) { report.skipped = 'non_venerdi'; Logger.log('[tematico] oggi non è venerdì (' + report.giorno + '), skip'); return report; }
-  var lock = null;
-  try {
-    if (!opts.noLock) {
-      lock = LockService.getScriptLock();
-      if (!lock.tryLock(5000)) return { ok:false, error:'Altro invio in corso. Riprova tra qualche minuto.' };
-    }
-    var quota = 0; try { quota = MailApp.getRemainingDailyQuota(); } catch(_){}
-    if (quota < 5) { if (lock) try{lock.releaseLock();}catch(_){} return { ok:false, error:'Quota email insufficiente (' + quota + ')' }; }
-
-    var rec = getDigestRecipientsByCohort();
-    if (!rec.ok) { if (lock) try{lock.releaseLock();}catch(_){} return { ok:false, error: rec.error }; }
-    var profilati = (rec.generalisti || []).filter(function(g){ return g.ambiti && g.ambiti.length; });
-    report.profilati_totali = profilati.length;
-    if (!profilati.length) { if (lock) try{lock.releaseLock();}catch(_){} Logger.log('[tematico] nessun iscritto profilato'); report.duration_ms = Date.now() - t0; return report; }
-
-    var items = _digestNewsRecentiPerDigest_(7, 40);
-    report.items = items.length;
-    var itemIds = items.map(function(i){ return i.ID; }).filter(Boolean);
-
-    var baseUrl = ''; try { baseUrl = ScriptApp.getService().getUrl() || ''; } catch(_){}
-    var _fromAlias = '';
-    try {
-      var _mitt = (typeof OC_MITTENTE_UFFICIALE !== 'undefined') ? OC_MITTENTE_UFFICIALE : 'sinopiaconsulting@gmail.com';
-      if ((GmailApp.getAliases() || []).indexOf(_mitt) >= 0) _fromAlias = _mitt;
-    } catch(_){}
-
-    profilati.forEach(function(dest){
-      if (opts.dryRun) { report.inviati++; return; }
-      try {
-        // anti-doppione SOLO sulle tematiche precedenti (la generalista del lunedì non blocca)
-        if (_digestWasRecentlySentScope_(dest.email, 'tematica')) { report.skip_dedup++; Logger.log('[tematico] skip dedup: ' + dest.email); return; }
-        var token = null; try { token = _getOrCreateToken(dest.email); } catch(_){}
-        var readerUrl = token ? (baseUrl + '?reader=1&t=' + token) : null;
-        if (token) try { _saveDigestForToken(token, itemIds, [], []); } catch(_){}
-        var html = buildDigestHTML(items, { Nome: dest.nome, Email: dest.email }, readerUrl, dest.ambiti || []);
-        var _opt = { htmlBody: html, name: 'Sinopia · Osservatorio Culturale', replyTo: 'sinopiaconsulting@gmail.com' };
-        if (_fromAlias) _opt.from = _fromAlias;
-        GmailApp.sendEmail(dest.email, _tematicoSubject_(dest.ambiti), 'Visualizza in HTML.', _opt);
-        _digestMarkSent_(dest.email, 'tematica');
-        report.inviati++;
-        if (typeof crm_recordEvent === 'function') { try { crm_recordEvent(dest.email, 'digest_tematico_sent', 1, {}); } catch(_){} }
-        Utilities.sleep(300);
-      } catch(e) { Logger.log('[tematico] errore ' + dest.email + ': ' + e.message); report.errori++; }
-    });
-
-    // Log su DigestLog
-    try {
-      var ssL = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
-      var shLog = ssL.getSheetByName((typeof SH !== 'undefined' && SH.LOG) ? SH.LOG : 'DigestLog');
-      if (shLog) shLog.appendRow(['DT' + Date.now(), new Date(), report.items, 'tematico prof:' + report.inviati + ' skip:' + report.skip_dedup + ' err:' + report.errori, opts.dryRun ? 'dry-run' : 'inviato']);
-    } catch(eLog) { Logger.log('[tematico] log: ' + eLog.message); }
-
-    report.duration_ms = Date.now() - t0;
-    Logger.log('[tematico] completato: ' + JSON.stringify(report));
-    if (lock) try { lock.releaseLock(); } catch(_){}
-    return report;
-  } catch(e) {
-    Logger.log('[tematico] FATAL: ' + e.message);
-    if (lock) try { lock.releaseLock(); } catch(_){}
-    return { ok:false, error: e.message };
-  }
-}
-
-/**
- * Test reale: invia UNA mail tematica [TEST] a un indirizzo, usando i suoi ambiti
- * (se non è profilato mostra tutti gli ambiti come campione). Non registra
- * l'anti-doppione, così si può ripetere.
- * @param {string} email
- * @param {string} [token] token admin (richiesto dal frontend)
- * @return {Object}
- */
-function testInviaDigestTematico(email, token) {
-  if (token && typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden' };
-  if (!email) return { ok:false, error:'email mancante' };
-  try {
-    var quota = 0; try { quota = MailApp.getRemainingDailyQuota(); } catch(_){}
-    if (quota < 2) return { ok:false, error:'Quota insufficiente (' + quota + ')' };
-    var emailLower = String(email).toLowerCase().trim();
-    var rec = getDigestRecipientsByCohort();
-    var dest = null;
-    (rec.generalisti || []).forEach(function(g){ if (String(g.email).toLowerCase() === emailLower) dest = g; });
-    var ambiti = (dest && dest.ambiti && dest.ambiti.length) ? dest.ambiti : [1,2,3,4,5];
-    var nota = (dest && dest.ambiti && dest.ambiti.length) ? '' : ' (nessun ambito profilato per questo indirizzo: mostro tutti gli ambiti come campione)';
-    var items = _digestNewsRecentiPerDigest_(7, 40);
-    var baseUrl = ''; try { baseUrl = ScriptApp.getService().getUrl() || ''; } catch(_){}
-    var tok = null; try { tok = _getOrCreateToken(emailLower); } catch(_){}
-    var readerUrl = tok ? (baseUrl + '?reader=1&t=' + tok) : null;
-    var html = buildDigestHTML(items, { Nome: (dest && dest.nome) || '', Email: emailLower }, readerUrl, ambiti);
-    var _fromAlias = '';
-    try { var m = (typeof OC_MITTENTE_UFFICIALE !== 'undefined') ? OC_MITTENTE_UFFICIALE : 'sinopiaconsulting@gmail.com'; if ((GmailApp.getAliases() || []).indexOf(m) >= 0) _fromAlias = m; } catch(_){}
-    var _opt = { htmlBody: html, name: 'Sinopia · Osservatorio Culturale (TEST)', replyTo: 'sinopiaconsulting@gmail.com' };
-    if (_fromAlias) _opt.from = _fromAlias;
-    GmailApp.sendEmail(emailLower, '[TEST] ' + _tematicoSubject_(ambiti), 'Visualizza in HTML.', _opt);
-    return { ok:true, email: emailLower, ambiti: ambiti, items: items.length, message: 'Inviato test tematico a ' + emailLower + nota };
-  } catch(e) { return { ok:false, error: e.message }; }
+    if (subito) SpreadsheetApp.flush();
+    return true;
+  } catch(e) { Logger.log('_digestMarkSent_ error: ' + (e && e.message)); return false; }
 }
 
 // ============================================================================

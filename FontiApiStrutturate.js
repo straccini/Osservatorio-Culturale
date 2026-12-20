@@ -57,7 +57,13 @@ var FAS_PNRR_FEEDS = [
     nome: 'Ministero Cultura — Avvisi',
     url: 'https://cultura.gov.it/comunicati/avvisi/feed',
     ente: 'Ministero della Cultura', livello: 'Nazionale',
-    filtroKeyword: /bando|avviso|contribut|finanziament|selezione|concorso|premio/i
+    filtroKeyword: /bando|avviso|contribut|finanziament|selezione|concorso|premio/i,
+    // v4.59.0 — SPENTO: verifica del 30/11/2026, il sito non pubblica più feed
+    // (404 su /comunicati/avvisi/feed, /feed, /rss, /avvisi/feed). Resta solo la
+    // pagina HTML https://cultura.gov.it/comunicati/avvisi. Riattivare solo con
+    // un nuovo indirizzo di feed verificato, oppure con un lettore HTML dedicato.
+    attivo: false,
+    nota: 'feed rimosso dal sito MiC (404, verifica 30/11/2026)'
   },
   {
     nome: 'Spettacolo MiC',
@@ -101,7 +107,7 @@ function fasParserTedRss(opts) {
   for (var i = 0; i < FAS_TED_FEEDS.length; i++) {
     var feed = FAS_TED_FEEDS[i];
     try {
-      var items = _fasFetchRss_(feed.url, feed.tipo);
+      var items = _fasFetchRss_(feed.url, feed.tipo, maxItems); // v4.59.0 — converte solo le voci usate
       if (!items || items.length === 0) {
         report.dettagli.push({ fonte: feed.nome, azione: 'empty', items: 0 });
         continue;
@@ -160,8 +166,24 @@ function fasParserItaliaDomaniRss(opts) {
 
   for (var i = 0; i < FAS_PNRR_FEEDS.length; i++) {
     var feed = FAS_PNRR_FEEDS[i];
+    // v4.59.0 — feed spento a mano (vedi nota nella definizione)
+    if (feed.attivo === false) {
+      report.dettagli.push({ fonte: feed.nome, azione: 'spento', nota: feed.nota || '' });
+      continue;
+    }
+    // v4.59.0 — un feed parte solo se resta tempo: meglio rimandare al giorno
+    // dopo che farsi interrompere da Google e perdere il resto della scansione
+    if (!_fasTempoOk_(60000)) {
+      report.dettagli.push({ fonte: feed.nome, azione: 'rinviato_tempo' });
+      Logger.log('[FAS] PNRR: tempo quasi esaurito, feed rimandati al prossimo giro da: ' + feed.nome);
+      break;
+    }
     try {
-      var items = _fasFetchRss_(feed.url, 'RSS');
+      var items = _fasFetchRss_(feed.url, 'RSS', maxItems); // v4.59.0 — converte solo le voci usate
+      if (items && items.inPausa) {
+        report.dettagli.push({ fonte: feed.nome, azione: 'in_pausa' });
+        continue;
+      }
       if (!items || items.length === 0) {
         report.dettagli.push({ fonte: feed.nome, azione: 'empty', items: 0 });
         continue;
@@ -272,6 +294,15 @@ function fasRetryFontiSilenti(opts) {
         var url = String(vals[r][iUrl] || '').trim();
         var nome = String(vals[r][iNome] || '').trim();
         if (!url) continue;
+
+        // v4.59.0 — un sito che non risponde costa ~50 s (UrlFetchApp ignora
+        // `deadline`): si tenta solo se resta tempo. I ritiri qui sopra non
+        // scaricano nulla e continuano comunque.
+        if (!_fasTempoOk_(60000)) {
+          if (!report.fermatoPerTempo) Logger.log('[FAS] Retry silenti: tempo quasi esaurito, gli altri tentativi passano al prossimo giro');
+          report.fermatoPerTempo = true;
+          continue;
+        }
 
         report.testate++;
         try {
@@ -632,7 +663,7 @@ function fasRunFase1() {
   };
 
   Logger.log('================================================================');
-  Logger.log('[FAS] FASE 1 — TED + PNRR + Retry silenti — ' + new Date().toISOString());
+  Logger.log('[FAS] FASE 1 — TED + Retry silenti + PNRR — ' + new Date().toISOString());
   Logger.log('================================================================');
 
   // 1. TED API v3 POST — CPV 92* (servizi culturali) + keyword patrimonio/musei
@@ -644,21 +675,24 @@ function fasRunFase1() {
     Logger.log('[FAS] TED ERRORE: ' + e.message);
   }
 
-  // 2. PNRR + MiC RSS
+  // 2. Retry fonti silenti (max 10 per esecuzione).
+  // v4.59.0 — PRIMA dei feed PNRR: è il passo che aggiorna lo stato delle
+  // fonti (riattiva, conta i fallimenti, ritira). Il 30/11 era in fondo e
+  // Google ha interrotto l'esecuzione prima che partisse.
+  try {
+    report.retry = fasRetryFontiSilenti({ maxFonti: 10 });
+  } catch(e) {
+    report.retry = { ok: false, error: e.message };
+    Logger.log('[FAS] Retry ERRORE: ' + e.message);
+  }
+
+  // 3. PNRR + MiC RSS (i feed più lenti: ognuno controlla il tempo rimasto)
   try {
     report.pnrr = fasParserItaliaDomaniRss();
     report.totaleNuovi += report.pnrr.nuovi;
   } catch(e) {
     report.pnrr = { ok: false, error: e.message };
     Logger.log('[FAS] PNRR ERRORE: ' + e.message);
-  }
-
-  // 3. Retry fonti silenti (max 10 per esecuzione)
-  try {
-    report.retry = fasRetryFontiSilenti({ maxFonti: 10 });
-  } catch(e) {
-    report.retry = { ok: false, error: e.message };
-    Logger.log('[FAS] Retry ERRORE: ' + e.message);
   }
 
   report.durataMs = Date.now() - t0;
@@ -679,7 +713,8 @@ function fasRunFase1() {
         if (report.pnrr && report.pnrr.nuovi > 0) _righeFas.push('PNRR/MiC: ' + report.pnrr.nuovi + ' nuovi');
         if (report.retry && report.retry.riattivate > 0)
           _righeFas.push('✅ Fonti riattivate: ' + report.retry.riattivate + '/' + report.retry.testate);
-        if (_righeFas.length) _tgSend_('📡 *Fonti Strutturate*\n' + _righeFas.join('\n'));
+        // v4.62.0 — riepilogo di routine: confluisce nel messaggio serale (Cruscotto_v1.js)
+        if (_righeFas.length) (typeof _ocMsgRoutine_ === 'function' ? _ocMsgRoutine_ : _tgSend_)('📡 *Fonti Strutturate*\n' + _righeFas.join('\n'));
       }
     } catch(_){}
   }
@@ -967,22 +1002,116 @@ function testApiConnessione(apiId, token) {
 /**
  * @private Fetch e parsing RSS/Atom generico.
  */
-function _fasFetchRss_(url, tipo) {
-  var items = [];
+// ============================================================================
+// v4.59.0 — TEMPO E PAUSA AUTOMATICA DEI FEED (incidente 30/11/2026)
+// ============================================================================
+
+/** true se in questa esecuzione restano più di minMs (true anche se la misura non è disponibile). */
+function _fasTempoOk_(minMs) {
+  if (typeof ocTempoRimanenteMs !== 'function') return true;
+  return ocTempoRimanenteMs() > minMs;
+}
+
+// UrlFetchApp non ha un timeout regolabile (l'opzione `deadline` è ignorata da
+// Google): un sito irraggiungibile blocca l'esecuzione per ~50 s ogni volta.
+// Il 30/11 due feed MiC hanno bruciato 100 s su 360. Un feed che fallisce per
+// rete va in pausa 3 giorni; uno che risponde 404/410 (indirizzo rimosso) 7
+// giorni. Alla scadenza viene ritentato da solo; il primo esito positivo toglie
+// la pausa. Stato nella ScriptProperty OC_FAS_FEED_PAUSA (la scrive il codice).
+var FAS_PAUSA_KEY = 'OC_FAS_FEED_PAUSA';
+var FAS_PAUSA_GIORNI_RETE = 3;
+var FAS_PAUSA_GIORNI_RIMOSSO = 7;
+
+function _fasPause_() {
   try {
-    var resp = UrlFetchApp.fetch(url, {
+    var s = PropertiesService.getScriptProperties().getProperty(FAS_PAUSA_KEY);
+    return s ? JSON.parse(s) : {};
+  } catch (e) { return {}; }
+}
+
+function _fasPauseSalva_(m) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    if (!m || !Object.keys(m).length) props.deleteProperty(FAS_PAUSA_KEY);
+    else props.setProperty(FAS_PAUSA_KEY, JSON.stringify(m));
+  } catch (e) { Logger.log('[FAS] pausa feed non salvata: ' + e.message); }
+}
+
+/** La pausa attiva del feed ({fino, motivo, dal}) oppure null. Le pause scadute vengono tolte. */
+function _fasFeedInPausa_(url) {
+  var m = _fasPause_(), p = m[url];
+  if (!p) return null;
+  if (Date.now() < Number(p.fino || 0)) return p;
+  delete m[url];
+  _fasPauseSalva_(m);
+  return null;
+}
+
+function _fasFeedMettiInPausa_(url, giorni, motivo) {
+  var m = _fasPause_();
+  m[url] = { fino: Date.now() + giorni * 86400000, motivo: String(motivo || '').slice(0, 120), dal: new Date().toISOString().slice(0, 10) };
+  _fasPauseSalva_(m);
+  Logger.log('[FAS] feed IN PAUSA per ' + giorni + ' giorni (' + motivo + '): ' + url);
+}
+
+function _fasFeedRiuscito_(url) {
+  var m = _fasPause_();
+  if (m[url]) { delete m[url]; _fasPauseSalva_(m); }
+}
+
+/** Elenco delle pause attive, per la diagnostica (editor: fasFeedInPausa()). */
+function fasFeedInPausa(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('fasFeedInPausa'); // regola progetto: funzioni server pubbliche protette
+  var m = _fasPause_(), out = [];
+  Object.keys(m).forEach(function (u) {
+    out.push({ url: u, fino: new Date(Number(m[u].fino)).toISOString().slice(0, 10), motivo: m[u].motivo, dal: m[u].dal });
+  });
+  Logger.log('[FAS] feed in pausa: ' + JSON.stringify(out));
+  return { ok: true, inPausa: out };
+}
+
+/**
+ * Scarica e converte un feed RSS/Atom/JSON.
+ * v4.59.0 — maxItems: converte solo le prime N voci valide (Italia Domani ne
+ * ha 393 e 659: convertirle tutte costava 139 s + 64 s per usarne 30).
+ * Se il feed è in pausa ritorna [] con la proprietà inPausa = true.
+ */
+function _fasFetchRss_(url, tipo, maxItems) {
+  var items = [];
+  var cap = Number(maxItems) > 0 ? Number(maxItems) : Infinity;
+
+  var pausa = _fasFeedInPausa_(url);
+  if (pausa) {
+    Logger.log('[FAS] feed in pausa fino al ' + new Date(Number(pausa.fino)).toISOString().slice(0, 10) + ' (' + pausa.motivo + '), saltato: ' + url);
+    items.inPausa = true;
+    return items;
+  }
+
+  var resp;
+  try {
+    resp = UrlFetchApp.fetch(url, {
       muteHttpExceptions: true,
       followRedirects: true,
-      deadline: 10,
+      deadline: 10, // NB: ignorata da Google (nessun timeout regolabile) — vedi pausa automatica
       headers: {
         'User-Agent': 'Mozilla/5.0 (compatible; SinopiaBot/1.0)',
         'Accept': 'application/rss+xml, application/xml, text/xml, application/json, */*'
       }
     });
-    if (resp.getResponseCode() !== 200) {
-      Logger.log('[FAS] Feed HTTP ' + resp.getResponseCode() + ': ' + url);
+  } catch (eNet) {
+    Logger.log('[FAS] Network error: ' + eNet.message);
+    _fasFeedMettiInPausa_(url, FAS_PAUSA_GIORNI_RETE, 'rete: ' + eNet.message);
+    return items;
+  }
+
+  try {
+    var code = resp.getResponseCode();
+    if (code !== 200) {
+      Logger.log('[FAS] Feed HTTP ' + code + ': ' + url);
+      if (code === 404 || code === 410) _fasFeedMettiInPausa_(url, FAS_PAUSA_GIORNI_RIMOSSO, 'HTTP ' + code + ', indirizzo rimosso?');
       return items;
     }
+    _fasFeedRiuscito_(url);
 
     var content = resp.getContentText();
 
@@ -991,14 +1120,15 @@ function _fasFetchRss_(url, tipo) {
       try {
         var json = JSON.parse(content);
         var notices = json.notices || json.results || json.items || (Array.isArray(json) ? json : []);
-        notices.forEach(function(n) {
+        for (var ni = 0; ni < notices.length && items.length < cap; ni++) {
+          var n = notices[ni];
           items.push({
             titolo: n.title || n['title-or-short-title'] || n.name || '',
             link: n.link || n.uri || n.url || (n.links && n.links[0] && n.links[0].href) || '',
             descrizione: n.summary || n.description || n.content || '',
             data: _fasNormalizzaData_(n['publication-date'] || n.pubDate || n.published || n.date || '')
           });
-        });
+        }
         return items;
       } catch(_){}
     }
@@ -1021,7 +1151,8 @@ function _fasFetchRss_(url, tipo) {
         xmlItems = root.getChildren('entry', atomNs) || root.getChildren('entry') || [];
       }
 
-      xmlItems.forEach(function(el) {
+      for (var xi = 0; xi < xmlItems.length && items.length < cap; xi++) {
+        var el = xmlItems[xi];
         var title = _fasXmlVal_(el, 'title') || '';
         var link = _fasXmlVal_(el, 'link') || '';
         var desc = _fasXmlVal_(el, 'description') || _fasXmlVal_(el, 'summary') || _fasXmlVal_(el, 'content') || '';
@@ -1043,12 +1174,13 @@ function _fasFetchRss_(url, tipo) {
             data: _fasNormalizzaData_(date)
           });
         }
-      });
+      }
     } catch(eXml) {
       Logger.log('[FAS] XML parse error: ' + eXml.message);
     }
-  } catch(eNet) {
-    Logger.log('[FAS] Network error: ' + eNet.message);
+  } catch(eLettura) {
+    // errore di lettura del contenuto (non di rete): niente pausa
+    Logger.log('[FAS] errore lettura feed ' + url + ': ' + eLettura.message);
   }
 
   return items;
@@ -1094,7 +1226,8 @@ function _fasSaveBando_(bando) {
     riga[COL_B.STATO_RECORD - 1]     = 'attivo';
     riga[COL_B.LETTO - 1]            = false;
     riga[COL_B.SALVATO - 1]          = false;
-    sh.appendRow(riga);
+    if (typeof ingestAppendRiga === 'function') ingestAppendRiga(sh, riga, { canale: 'FAS', fonteId: 'FAS', fonteNome: bando.fonteNome }); // v4.31.0 ingresso unico
+    else sh.appendRow(riga);
   } catch(e) {
     Logger.log('[FAS] _fasSaveBando_ errore: ' + e.message);
   }
@@ -1109,13 +1242,16 @@ function _fasLoadExistingUrls_() {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
     var sh = ss.getSheetByName('Bandi_v5');
     if (!sh || sh.getLastRow() < 2) return urls;
-    var vals = sh.getDataRange().getValues();
-    var head = vals[0];
+    // v4.59.0 — legge SOLO l'intestazione e la colonna degli indirizzi: prima
+    // leggeva l'intero foglio (migliaia di righe x decine di colonne) a ogni
+    // gruppo di feed, solo per costruire questo elenco. Risultato identico.
+    var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
     var iUrl = head.indexOf('UrlBando');
     if (iUrl < 0) iUrl = head.indexOf('URL');
     if (iUrl < 0) return urls;
-    for (var r = 1; r < vals.length; r++) {
-      var u = String(vals[r][iUrl] || '').trim().toLowerCase();
+    var col = sh.getRange(2, iUrl + 1, sh.getLastRow() - 1, 1).getValues();
+    for (var r = 0; r < col.length; r++) {
+      var u = String(col[r][0] || '').trim().toLowerCase();
       if (u) urls[u] = true;
     }
   } catch(_){}
@@ -1413,155 +1549,148 @@ function fasParserCkanRegionale(opts) {
  * @return {Object} {ok, nuovi, duplicati, errori, dettagli[]}
  */
 // v5.2: endpoint full-text (struttura template con titolo, ente, CPV, importo)
-var FAS_BDNCP_BASE = 'https://pubblicitalegale.anticorruzione.it/api/v0/avvisi-full-text';
-// v4.38 — Recall sotto-soglia (richiesta Silvano 25/09, pre-lancio): la BDNCP è
-// l'UNICA fonte che copre le gare sotto-soglia (obbligo pubblicità dal 2024), ma
-// filtrava solo su 12 keyword. Allargato il ventaglio dei termini culturali per
-// pescare più gare sotto-soglia (ogni keyword = una query, restano ~2 dozzine).
-// Il filtro di pertinenza a valle (isBandoCulturale + gate) tiene alta la precisione.
-var FAS_BDNCP_KEYWORDS = [
-  'museo', 'musei', 'biblioteca', 'patrimonio culturale', 'beni culturali',
-  'archivio', 'restauro', 'archeolog', 'teatro', 'mostra', 'allestimento',
-  'valorizzazione culturale',
-  // v4.38 — aggiunte
-  'pinacoteca', 'ecomuseo', 'casa museo', 'soprintendenza', 'catalogazione',
-  'digitalizzazione beni culturali', 'spettacolo dal vivo', 'festival',
-  'servizi educativi', 'mediazione culturale', 'conservazione', 'audience development'
-];
+// ============================================================================
+// v4.28.78 — BDNCP / Pubblicità Legale ANAC: SCANSIONE PER DATA
+// ----------------------------------------------------------------------------
+// Dal 1/1/2024 TUTTI i bandi di gara italiani (sopra e sotto soglia) si
+// pubblicano sulla BDNCP. Il vecchio connettore cercava per parola chiave
+// (risultati in ordine di somiglianza, quasi tutti scaduti) e leggeva il campo
+// "template" mentre l'API restituisce "templates": nessun bando veniva mai
+// salvato. Ora si scorrono TUTTI i bandi pubblicati negli ultimi giorni
+// (~120 al giorno) e si tengono quelli culturali.
+// ============================================================================
+var FAS_BDNCP_AVVISI = 'https://pubblicitalegale.anticorruzione.it/api/v0/avvisi';
+var FAS_BDNCP_CULTURA_RE = /(servizi di musei|servizi di biblioteche|servizi culturali|servizi ricreativi, culturali|servizi di organizzazione di (mostre|fiere|festival|eventi culturali)|spettacol\w*|servizi teatrali|lavori di restauro|restauro (conservativo|di beni|di opere|di dipinti|di affreschi|monumental\w*)|\bmuse[oi]\b|museal\w*|bibliotec\w*|archivio storico|archivi storici|archivio di stato|beni culturali|bene culturale|patrimonio (culturale|storico|artistico|monumentale)|archeolog\w*|\bteatr\w*|pinacotec\w*|galleri\w* d.arte|\bunesco\b|polo culturale|centro culturale|attivit\w* culturali|didattica museale|catalogazion\w*|digitalizzazione del patrimonio|\bcinema\b|\bfestival\b|stagione (concertistic\w*|teatral\w*|lirica)|turismo culturale|\b(chiesa|basilica|cattedrale|abbazia|santuario)\b.*(restaur|recupero|consolidament)|(restaur|recupero|consolidament)\w*.*\b(chiesa|basilica|cattedrale|abbazia|castello|palazzo storico|villa storica|torre|mura)\b|ecomuse\w*|parco archeologico|sito archeologico|allestiment\w* (museal\w*|espositiv\w*|di mostr\w*))/i;
+var FAS_BDNCP_NO_RE = /(conservazione a norma|gestione documental\w*|protocollo informatico|archiviazione (digitale|ottica)|mensa|refezione|rifiuti|pulizia|sanificazion\w*|canile|trasporto scolastico|farmac\w*|sanitar\w*|ospedal\w*|dispositivi medici|autoveicol\w*|polizia|apparecchiature di rete|assistenza software|riscossione|arredo per scuole)/i;
+var FAS_BDNCP_CAPOLUOGHI = 'aosta:Valle d\'Aosta|torino:Piemonte|alessandria:Piemonte|asti:Piemonte|biella:Piemonte|cuneo:Piemonte|novara:Piemonte|verbania:Piemonte|vercelli:Piemonte|genova:Liguria|imperia:Liguria|la spezia:Liguria|savona:Liguria|milano:Lombardia|bergamo:Lombardia|brescia:Lombardia|como:Lombardia|cremona:Lombardia|lecco:Lombardia|lodi:Lombardia|mantova:Lombardia|monza:Lombardia|pavia:Lombardia|sondrio:Lombardia|varese:Lombardia|trento:Trentino-Alto Adige|bolzano:Trentino-Alto Adige|venezia:Veneto|belluno:Veneto|padova:Veneto|rovigo:Veneto|treviso:Veneto|verona:Veneto|vicenza:Veneto|trieste:Friuli-Venezia Giulia|gorizia:Friuli-Venezia Giulia|pordenone:Friuli-Venezia Giulia|udine:Friuli-Venezia Giulia|bologna:Emilia-Romagna|ferrara:Emilia-Romagna|forli:Emilia-Romagna|cesena:Emilia-Romagna|modena:Emilia-Romagna|parma:Emilia-Romagna|piacenza:Emilia-Romagna|ravenna:Emilia-Romagna|reggio emilia:Emilia-Romagna|rimini:Emilia-Romagna|firenze:Toscana|arezzo:Toscana|grosseto:Toscana|livorno:Toscana|lucca:Toscana|massa:Toscana|carrara:Toscana|pisa:Toscana|pistoia:Toscana|prato:Toscana|siena:Toscana|perugia:Umbria|terni:Umbria|ancona:Marche|ascoli piceno:Marche|fermo:Marche|macerata:Marche|pesaro:Marche|urbino:Marche|roma:Lazio|frosinone:Lazio|latina:Lazio|rieti:Lazio|viterbo:Lazio|l\'aquila:Abruzzo|chieti:Abruzzo|pescara:Abruzzo|teramo:Abruzzo|campobasso:Molise|isernia:Molise|napoli:Campania|avellino:Campania|benevento:Campania|caserta:Campania|salerno:Campania|bari:Puglia|barletta:Puglia|andria:Puglia|trani:Puglia|brindisi:Puglia|foggia:Puglia|lecce:Puglia|taranto:Puglia|potenza:Basilicata|matera:Basilicata|catanzaro:Calabria|cosenza:Calabria|crotone:Calabria|reggio calabria:Calabria|vibo valentia:Calabria|palermo:Sicilia|agrigento:Sicilia|caltanissetta:Sicilia|catania:Sicilia|enna:Sicilia|messina:Sicilia|ragusa:Sicilia|siracusa:Sicilia|trapani:Sicilia|cagliari:Sardegna|nuoro:Sardegna|oristano:Sardegna|sassari:Sardegna|carbonia:Sardegna|olbia:Sardegna|sud sardegna:Sardegna|verbano:Piemonte|monza e della brianza:Lombardia|barletta andria trani:Puglia|pesaro e urbino:Marche|forli cesena:Emilia-Romagna|massa carrara:Toscana';
+var _fasBdncpCapMap_ = null;
 
+/** Regione italiana da ente ("Regione Lazio", "Comune di Roma") o luogo ISTAT/NUTS (capoluoghi). */
+function _fasBdncpRegione_(ente, luogo) {
+  if (typeof _radarRegione_ === 'function') {
+    var r = _radarRegione_(String(ente || '').replace(/^.*\b(regione|provincia autonoma( di)?)\s+/i, ''));
+    if (r && /\bregione|provincia autonoma/i.test(String(ente || ''))) return r;
+    var rl = _radarRegione_(String(luogo || '').split('/')[0]);
+    if (rl) return rl;
+  }
+  if (!_fasBdncpCapMap_) {
+    _fasBdncpCapMap_ = {};
+    FAS_BDNCP_CAPOLUOGHI.split('|').forEach(function (p) { var kv = p.split(':'); _fasBdncpCapMap_[kv[0]] = kv[1]; });
+  }
+  var testi = [String(luogo || '').split('/')[0], String(ente || '').replace(/^.*\b(comune|citt[aà] metropolitana|provincia|libero consorzio comunale)\s+(di|del|della|dell')\s*/i, '')];
+  for (var i = 0; i < testi.length; i++) {
+    var t = testi[i].toLowerCase().replace(/[^a-zà-ù' ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    if (_fasBdncpCapMap_[t]) return _fasBdncpCapMap_[t];
+    var primo = t.split(' ').slice(0, 2).join(' ');
+    if (_fasBdncpCapMap_[primo]) return _fasBdncpCapMap_[primo];
+    var uno = t.split(' ')[0];
+    if (_fasBdncpCapMap_[uno]) return _fasBdncpCapMap_[uno];
+  }
+  return '';
+}
+
+/**
+ * Scorre i bandi BDNCP pubblicati negli ultimi `giorni` e salva quelli culturali.
+ * @param {Object} [opts] { giorni:3, maxPagine:15, dryRun:false }
+ */
 function fasParserBdncpCultura(opts) {
   opts = opts || {};
-  var dryRun = !!opts.dryRun;
-  var giorni = opts.giorni || 7;
-  var sizePerKw = opts.sizePerKw || 50;
-  var report = { ok: true, nuovi: 0, duplicati: 0, errori: 0, dettagli: [] };
+  var dryRun = !!opts.dryRun, giorni = Math.min(Number(opts.giorni) || 3, 30), maxPagine = Number(opts.maxPagine) || 15;
+  var report = { ok: true, nuovi: 0, duplicati: 0, errori: 0, esaminati: 0, culturali: 0, pagine: 0, giorni: giorni, esempi: [] };
   var existingUrls = _fasLoadExistingUrls_();
-  var visti = {}; // dedup per idAvviso tra keyword diverse
-
-  var tz = Session.getScriptTimeZone() || 'Europe/Rome';
-  var oggi = new Date();
-  var start = new Date(oggi.getTime() - giorni * 86400000);
-  var dStart = Utilities.formatDate(start, tz, 'dd/MM/yyyy');
+  var tz = Session.getScriptTimeZone() || 'Europe/Rome', oggi = new Date();
+  var dStart = Utilities.formatDate(new Date(oggi.getTime() - giorni * 86400000), tz, 'dd/MM/yyyy');
   var dEnd = Utilities.formatDate(oggi, tz, 'dd/MM/yyyy');
-
-  FAS_BDNCP_KEYWORDS.forEach(function(kw) {
+  var t0 = Date.now();
+  for (var pag = 0; pag < maxPagine; pag++) {
+    if (Date.now() - t0 > 150000) { report.interrotto = 'tempo'; break; }
+    var data;
     try {
-      // v5.2: endpoint full-text, codiceScheda=4 (Bandi), niente date (full-text cerca tutto)
-      var url = FAS_BDNCP_BASE +
-        '?page=0&size=' + sizePerKw + '&codiceScheda=4' +
-        '&keywords=' + encodeURIComponent(kw);
-
-      var resp = UrlFetchApp.fetch(url, {
-        muteHttpExceptions: true, deadline: 20,
-        headers: {
-          'Accept': 'application/json',
-          'User-Agent': 'Mozilla/5.0 (compatible; SinopiaOC/1.0; cultural-observatory)',
-          'Referer': 'https://pubblicitalegale.anticorruzione.it/ricerca-avanzata'
-        }
+      var resp = UrlFetchApp.fetch(FAS_BDNCP_AVVISI + '?page=' + pag + '&size=100&codiceScheda=4&dataPubblicazioneStart=' + encodeURIComponent(dStart) + '&dataPubblicazioneEnd=' + encodeURIComponent(dEnd), {
+        muteHttpExceptions: true,
+        headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0 (compatible; SinopiaOC/1.0; cultural-observatory)', 'Referer': 'https://pubblicitalegale.anticorruzione.it/ricerca-avanzata' }
       });
-      if (resp.getResponseCode() !== 200) {
-        report.errori++;
-        report.dettagli.push({ kw: kw, errore: 'HTTP ' + resp.getResponseCode() });
-        return;
+      if (resp.getResponseCode() !== 200) { report.errori++; report.ultimoErrore = 'HTTP ' + resp.getResponseCode(); break; }
+      data = JSON.parse(resp.getContentText());
+    } catch (e) { report.errori++; report.ultimoErrore = e.message; break; }
+    report.pagine++; report.totaleNelPeriodo = data.totalElements;
+    (data.content || []).forEach(function (av) {
+      report.esaminati++;
+      if (av.attivo === false || av.oscurato === true) return;
+      var info = _fasBdncpEstrai_(av);
+      if (!info.titolo) return;
+      var testo = info.titolo + ' ' + info.cpv;   // titolo + categoria CPV (la descrizione lunga generava falsi positivi)
+      if (!FAS_BDNCP_CULTURA_RE.test(testo) || FAS_BDNCP_NO_RE.test(testo)) return;
+      report.culturali++;
+      var urlAvviso = av.idAvviso ? 'https://pubblicitalegale.anticorruzione.it/bandi/' + av.idAvviso : '';
+      var link = urlAvviso || info.docLink;
+      if (!link) return;
+      if (existingUrls[link.toLowerCase()] || (info.docLink && existingUrls[info.docLink.toLowerCase()])) { report.duplicati++; return; }
+      var regione = _fasBdncpRegione_(info.ente, info.luogo) || _fasBdncpRegione_('', info.comune);
+      if (report.esempi.length < 25) report.esempi.push(info.titolo.substring(0, 110) + ' | ' + info.ente.substring(0, 50) + ' | ' + (regione || 'nazionale') + ' | scad ' + info.scadenza);
+      if (!dryRun) {
+        _fasSaveBando_({
+          titolo: info.titolo.substring(0, 300),
+          ente: info.ente || 'BDNCP',
+          livello: regione ? 'Locale' : 'Nazionale',
+          regione: regione,
+          settore: info.cpv || 'Appalto cultura — BDNCP/ANAC',
+          urlBando: link,
+          sommario: ((info.descrizione && info.descrizione !== info.titolo ? info.descrizione + ' — ' : '') +
+                     (info.importo ? 'Valore stimato EUR ' + info.importo + ' — ' : '') +
+                     (info.docLink ? 'Documenti: ' + info.docLink : '')).substring(0, 500),
+          scadenza: info.scadenza,
+          ambito: 3,
+          fonteNome: 'BDNCP — Pubblicità Legale ANAC',
+          cpv: info.cpv || ''
+        });
       }
-      var data;
-      try { data = JSON.parse(resp.getContentText()); } catch(eJ) {
-        report.errori++; report.dettagli.push({ kw: kw, errore: 'JSON parse' }); return;
-      }
-      var content = data.content || [];
-      var nuoviKw = 0;
-
-      content.forEach(function(av) {
-        var id = av.idAvviso || '';
-        if (id && visti[id]) return; // gia' preso da un'altra keyword
-        if (id) visti[id] = true;
-
-        var info = _fasBdncpEstrai_(av);
-        if (!info.titolo) return;
-
-        var link = info.docLink ||
-          (id ? 'https://pubblicitalegale.anticorruzione.it/bandi/' + id : '');
-        if (!link) return;
-        if (existingUrls[link.toLowerCase()]) { report.duplicati++; return; }
-
-        if (!dryRun) {
-          _fasSaveBando_({
-            titolo: info.titolo.substring(0, 300),
-            ente: info.ente || 'BDNCP',
-            livello: 'Nazionale',
-            regione: info.luogo || '',
-            settore: info.cpv || 'Appalto cultura — BDNCP/ANAC',
-            urlBando: link,
-            sommario: (info.titolo + (info.importo ? ' — EUR ' + info.importo : '')).substring(0, 500),
-            scadenza: info.scadenza || _fasNormalizzaData_(av.dataScadenza || ''),
-            ambito: 3,
-            fonteNome: 'BDNCP — Pubblicità Legale ANAC',
-            cpv: info.cpv || ''
-          });
-          existingUrls[link.toLowerCase()] = true;
-        }
-        report.nuovi++; nuoviKw++;
-      });
-
-      report.dettagli.push({ kw: kw, totali: data.totalElements, nuovi: nuoviKw });
-      Logger.log('[FAS] BDNCP "' + kw + '": ' + (data.totalElements||0) + ' totali, ' + nuoviKw + ' nuovi');
-      Utilities.sleep(300);
-    } catch(e) {
-      report.errori++;
-      report.dettagli.push({ kw: kw, errore: e.message });
-      Logger.log('[FAS] BDNCP "' + kw + '" errore: ' + e.message);
-    }
-  });
-
-  Logger.log('[FAS] BDNCP totale: ' + report.nuovi + ' nuovi, ' + report.duplicati + ' dup, ' + report.errori + ' errori');
+      existingUrls[link.toLowerCase()] = true;
+      report.nuovi++;
+    });
+    if (data.last || !(data.content || []).length) break;
+    Utilities.sleep(250);
+  }
+  Logger.log('[FAS] BDNCP per data: ' + report.esaminati + ' esaminati, ' + report.culturali + ' culturali, ' + report.nuovi + ' nuovi, ' + report.duplicati + ' dup');
   return report;
 }
 
 /**
- * @private Estrae titolo/ente/link documenti dalla struttura annidata di un avviso BDNCP.
- * descrizione → template[0].template.metadata.descrizione
- * committente → section con fields.soggetti_sa[].denominazione_amministrazione
- * link docs   → section con fields.documenti_di_gara_link
+ * @private Estrae titolo/ente/link/CPV/importo/luogo da un avviso BDNCP.
+ * v4.28.78 — l'API restituisce "templates" (plurale): prima si leggeva "template".
  */
-// v5.2: estrazione arricchita dalla struttura template BDNCP
 function _fasBdncpEstrai_(av) {
-  var out = { titolo: '', ente: '', docLink: '', cpv: '', importo: '', luogo: '', scadenza: '' };
+  var out = { titolo: '', descrizione: '', ente: '', docLink: '', cpv: '', importo: '', luogo: '', comune: '', scadenza: '' };
   try {
-    var tpl = av.template && av.template[0] && av.template[0].template;
+    var arr = av.templates || av.template || [];
+    var tpl = arr[0] && arr[0].template;
     if (!tpl) return out;
-
-    // Titolo: preferisci metadata.titolo, fallback descrizione
     if (tpl.metadata) {
-      out.titolo = String(tpl.metadata.titolo || tpl.metadata.descrizione || '');
+      out.titolo = _swTestoSemplice_(tpl.metadata.titolo || tpl.metadata.descrizione || '');
+      out.descrizione = _swTestoSemplice_(tpl.metadata.descrizione || '');
     }
-
-    // Scadenza dal livello superiore
     out.scadenza = av.dataScadenza ? String(av.dataScadenza).substring(0, 10) : '';
-
-    var sections = tpl.sections || [];
-    sections.forEach(function(s) {
+    (tpl.sections || []).forEach(function (s) {
       var f = s.fields || {};
-      var items = s.items || [];
-
-      // SEZ. A — Committente
-      if (!out.ente && f.soggetti_sa && f.soggetti_sa.length) {
-        out.ente = String(f.soggetti_sa[0].denominazione_amministrazione || f.soggetti_sa[0].denominazione || '');
-      }
-
-      // SEZ. B — Link gara
-      if (!out.docLink && f.documenti_di_gara_link) {
-        out.docLink = String(f.documenti_di_gara_link);
-      }
-
-      // SEZ. C — Lotti: CPV, importo, luogo
-      items.forEach(function(item) {
+      if (!out.ente && f.soggetti_sa && f.soggetti_sa.length) out.ente = String(f.soggetti_sa[0].denominazione_amministrazione || f.soggetti_sa[0].denominazione || '');
+      if (!out.docLink && f.documenti_di_gara_link) out.docLink = String(f.documenti_di_gara_link);
+      (s.items || []).forEach(function (item) {
         if (!out.cpv && item.cpv) out.cpv = String(item.cpv);
         if (!out.importo && item.valore_complessivo_stimato) out.importo = String(item.valore_complessivo_stimato);
-        if (!out.luogo && (item.luogo_nuts || item.luogo_istat)) out.luogo = String(item.luogo_nuts || item.luogo_istat || '');
+        if (!out.luogo && item.luogo_nuts && String(item.luogo_nuts).toUpperCase() !== 'ITALIA') out.luogo = String(item.luogo_nuts);   // NUTS = provincia
+        if (!out.comune && item.luogo_istat) out.comune = String(item.luogo_istat);
+        if (!out.docLink && item.documenti_di_gara_link) out.docLink = String(item.documenti_di_gara_link);
       });
     });
-  } catch(_) {}
+  } catch (_) {}
   return out;
+}
+
+/** Testo pulito dalle entità HTML (&#8217; ecc.). */
+function _swTestoSemplice_(s) {
+  return String(s || '').replace(/&#8217;|&#39;|&apos;/g, "'").replace(/&quot;|&#8220;|&#8221;/g, '"').replace(/&amp;/g, '&')
+    .replace(/&#8211;|&#8212;/g, '–').replace(/&#\d+;/g, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 // ============================================================================
@@ -1596,6 +1725,15 @@ function fasRunFase2() {
     Logger.log('[FAS] OpenCoesione ERRORE: ' + e.message);
   }
 
+  // v4.59.0 — tra un parser e l'altro si controlla il tempo rimasto
+  if (!_fasTempoOk_(90000)) {
+    report.ckan = { ok: true, skipped: true, motivo: 'tempo insufficiente' };
+    report.bdncp = { ok: true, skipped: true, motivo: 'tempo insufficiente' };
+    report.durataMs = Date.now() - t0;
+    Logger.log('[FAS] Fase 2: CKAN e BDNCP rimandati (tempo insufficiente)');
+    return report;
+  }
+
   // 2. CKAN Regionali
   try {
     report.ckan = fasParserCkanRegionale();
@@ -1606,7 +1744,10 @@ function fasRunFase2() {
   }
 
   // 3. BDNCP Pubblicità Legale ANAC — bandi aperti sotto-soglia cultura
-  try {
+  if (!_fasTempoOk_(60000)) {
+    report.bdncp = { ok: true, skipped: true, motivo: 'tempo insufficiente' };
+    Logger.log('[FAS] Fase 2: BDNCP rimandato (tempo insufficiente)');
+  } else try {
     report.bdncp = fasParserBdncpCultura();
     report.totaleNuovi += report.bdncp.nuovi;
   } catch(e) {
@@ -1622,7 +1763,7 @@ function fasRunFase2() {
   if (report.totaleNuovi > 0) {
     try {
       if (typeof _tgSend_ === 'function') {
-        _tgSend_('📡 *Fonti Strutturate Fase 2*\n\n' +
+        (typeof _ocMsgRoutine_ === 'function' ? _ocMsgRoutine_ : _tgSend_)('📡 *Fonti Strutturate Fase 2*\n\n' +
           'OpenCoesione: ' + (report.openCoesione ? report.openCoesione.nuovi : 0) + ' nuovi\n' +
           'CKAN regionali: ' + (report.ckan ? report.ckan.nuovi : 0) + ' nuovi\n' +
           'BDNCP sotto-soglia: ' + (report.bdncp ? report.bdncp.nuovi : 0) + ' nuovi');
@@ -1667,8 +1808,16 @@ function fasRunCompleto() {
     report.fase1 = { ok: false, error: e.message };
   }
 
+  // v4.59.0 — le soglie guardano il tempo rimasto all'INTERA esecuzione
+  // (ocTempoRimanenteMs), non solo quello trascorso da quando è partita questa
+  // funzione: nel dispatcher altri job possono aver già consumato minuti.
+  function _faseOk_(minRimanenteMs, maxTrascorsoMs) {
+    if (typeof ocTempoRimanenteMs === 'function') return ocTempoRimanenteMs() > minRimanenteMs;
+    return (Date.now() - startTime) < maxTrascorsoMs;
+  }
+
   // Fase 2 (solo se c'e tempo)
-  if (Date.now() - startTime < 180000) {
+  if (_faseOk_(150000, 180000)) {
     try {
       report.fase2 = fasRunFase2();
       report.totaleNuovi += (report.fase2.totaleNuovi || 0);
@@ -1676,11 +1825,12 @@ function fasRunCompleto() {
       report.fase2 = { ok: false, error: e.message };
     }
   } else {
-    report.fase2 = { ok: true, skipped: true, motivo: 'timeout 3min' };
+    report.fase2 = { ok: true, skipped: true, motivo: 'tempo insufficiente' };
+    Logger.log('[FAS] Fase 2 saltata: tempo insufficiente in questa esecuzione');
   }
 
   // Fase 2b: ANAC + OpenCUP + SEDIA + Lombardia (solo se c'e tempo)
-  if (Date.now() - startTime < 270000) {
+  if (_faseOk_(120000, 270000)) {
     try {
       report.fase2b = fasRunFase2b();
       report.totaleNuovi += (report.fase2b.totaleNuovi || 0);
@@ -1688,7 +1838,8 @@ function fasRunCompleto() {
       report.fase2b = { ok: false, error: e.message };
     }
   } else {
-    report.fase2b = { ok: true, skipped: true, motivo: 'timeout' };
+    report.fase2b = { ok: true, skipped: true, motivo: 'tempo insufficiente' };
+    Logger.log('[FAS] Fase 2b saltata: tempo insufficiente in questa esecuzione');
   }
 
   report.durataMs = Date.now() - t0;
@@ -1710,6 +1861,7 @@ function fasRunCompleto() {
     }
   } catch(e) { Logger.log('[FAS] Telegram alert err: ' + e.message); }
 
+  if (typeof ingestChiudi === 'function') ingestChiudi('FAS', { ok: !!report.ok, durataMs: Date.now() - t0 }); // v4.31.0
   return report;
 }
 
@@ -1831,21 +1983,6 @@ function fasParserAnac(opts) {
 
   Logger.log('[FAS] ANAC OCDS totale: ' + report.nuovi + ' nuovi, ' + report.duplicati + ' dup, ' + report.scartati + ' non-cultura');
   return report;
-}
-
-/**
- * v4.38 — TEST manuale ANAC OCDS (da eseguire dall'editor GAS o dal frontend).
- * Esegue in DRY-RUN: nessuna scrittura sul foglio, ritorna solo il conteggio e i
- * dettagli, così si verifica se l'endpoint OCDS ANAC è tornato a dare risultati
- * prima di affidarcisi. Se ritorna ok:false o nuovi:0, l'endpoint è ancora inerte.
- * @param {string} [token] token admin (richiesto se chiamato dal frontend)
- * @return {Object} report del parser
- */
-function testAnacOcds(token) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(token)) return { ok:false, error:'forbidden' };
-  var r = fasParserAnac({ dryRun: true, maxBandi: 30 });
-  Logger.log('[testAnacOcds] ' + JSON.stringify(r));
-  return r;
 }
 
 /**
@@ -2137,7 +2274,8 @@ function fasParserLombardia(opts) {
 /**
  * Orchestratore Fase 2b: ANAC + OpenCUP + SEDIA + Lombardia.
  */
-function fasRunFase2b() {
+function fasRunFase2b(opts) {
+  var dryRun = !!(opts && opts.dryRun); // v4.30.0 L2 — prima ReferenceError: Lombardia mai eseguita
   var t0 = Date.now();
   var report = {
     ok: true, timestamp: new Date().toISOString(),
@@ -2148,28 +2286,11 @@ function fasRunFase2b() {
   // v4.20 — ANAC, OpenCUP, Lombardia disabilitati: endpoint inerti (0 risultati / errori costanti).
   // v2.2 (T2, 2026-07-08) — SEDIA EU RIATTIVATO: parser multipart corretto e
   // verificato (18 bandi cultura UE, filtro 12/12, dedup EN/IT). Gli altri restano OFF.
-  // v4.38 — ANAC OCDS RIATTIVATO (richiesta Silvano 27/09): copre TUTTI i CIG,
-  // incl. sotto-soglia — la leva più grande per i bandi cultura sotto-soglia.
-  // Riacceso in SICUREZZA: fasParserAnac ha già la gestione errori completa
-  // (HTTP≠200 → ok:false, tutto in try/catch); se l'endpoint è ancora inerte
-  // logga e salta senza rompere la Fase 2b. Verifica manuale: testAnacOcds().
-  try {
-    report.anac = fasParserAnac({ dryRun: false, maxBandi: 50 });
-    report.totaleNuovi += (report.anac && report.anac.nuovi) ? report.anac.nuovi : 0;
-    Logger.log('[FAS] FASE 2b — ANAC OCDS: ' + (report.anac ? report.anac.nuovi : 0) + ' contratti cultura nuovi');
-  } catch (eAnac) {
-    report.anac = { ok: false, error: eAnac.message };
-    Logger.log('[FAS] FASE 2b — ANAC OCDS errore: ' + eAnac.message);
-  }
+  report.anac = { ok: true, skipped: true, motivo: 'endpoint inerte (v4.20)' };
   report.opencup = { ok: true, skipped: true, motivo: 'endpoint inerte (v4.20)' };
   // QA 24/08/2026 — riattivata: non era l'endpoint a essere inerte, era morto
   // il dataset. Ora punta all'anagrafica bandi vera (vedi fasParserLombardia).
-  // v4.38 — FIX: qui non esiste alcuna variabile `dryRun` → ReferenceError catturato
-  // dal try/catch, quindi la Lombardia non partiva MAI (sempre ok:false). Ora gira.
-  try {
-    report.lombardia = fasParserLombardia({ dryRun: false });
-    report.totaleNuovi += (report.lombardia && report.lombardia.nuovi) ? report.lombardia.nuovi : 0;
-  }
+  try { report.lombardia = fasParserLombardia({ dryRun: dryRun }); }
   catch(eL) { report.lombardia = { ok: false, error: eL.message }; }
   try {
     report.sedia = fasParserSediaEU({ dryRun: false });
@@ -2186,7 +2307,7 @@ function fasRunFase2b() {
 
   if (report.totaleNuovi > 0 && typeof _tgSend_ === 'function') {
     try {
-      _tgSend_('*Fonti Fase 2b*\nANAC: ' + (report.anac ? report.anac.nuovi : 0) +
+      (typeof _ocMsgRoutine_ === 'function' ? _ocMsgRoutine_ : _tgSend_)('*Fonti Fase 2b*\nANAC: ' + (report.anac ? report.anac.nuovi : 0) +
         '\nOpenCUP: ' + (report.opencup ? report.opencup.nuovi : 0) +
         '\nSEDIA EU: ' + (report.sedia ? report.sedia.nuovi : 0) +
         '\nLombardia: ' + (report.lombardia ? report.lombardia.nuovi : 0));

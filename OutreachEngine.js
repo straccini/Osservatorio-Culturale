@@ -35,7 +35,7 @@ function setupOutreachSheet() {
  * @param {string} email
  * @return {Object} { email, nome, ruolo, stato, crmScore, matrixDone, prenotazione, outreachStep, ... }
  */
-function getLeadUnificato(email) {
+function _getLeadUnificato_(email) {
   if (!email) return null;
   email = String(email).toLowerCase().trim();
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
@@ -138,7 +138,12 @@ function getLeadUnificato(email) {
  * esegue lo step e pianifica il successivo a +14gg.
  * Si ferma su registrazione/risposta.
  */
-function outreachRunDaily() {
+function outreachRunDaily(e) {
+  if (!_ocSoloInterno_(e && e.token) && !_ocDaTrigger_(e)) return _ocVietato_('outreachRunDaily');
+  // v4.55.0 PRIVACY — invii commerciali a freddo SOSPESI (art. 130 Codice Privacy: serve il
+  // consenso preventivo anche per indirizzi istituzionali). Si riattivano solo con
+  // la ScriptProperty OC_OUTBOUND_FREDDO=on, dopo verifica della base giuridica.
+  if (!_ocOutboundFreddoAttivo_()) { Logger.log('[outreach] sospeso (OC_OUTBOUND_FREDDO non attivo)'); return { ok: true, sospeso: true, processati: 0 }; }
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(OE_SHEET_NAME);
   if (!sh || sh.getLastRow() < 2) return { ok: true, processati: 0 };
@@ -160,7 +165,7 @@ function outreachRunDaily() {
     if (isNaN(prossima.getTime()) || prossima > oggi) continue;
 
     // Verifica se nel frattempo si e registrato
-    var lead = getLeadUnificato(email);
+    var lead = _getLeadUnificato_(email);
     if (lead && lead.stato === 'attivo' && lead.ruolo !== 'sconosciuto') {
       sh.getRange(r+1, 6).setValue('registrato');
       fermati++;
@@ -190,6 +195,11 @@ function outreachRunDaily() {
 }
 
 function _outreachSendStep_(email, museo, step) {
+  // v4.28.65 GDPR — niente outreach a chi ha chiesto di non essere contattato
+  if (typeof _ocEDisiscritto_ === 'function' && _ocEDisiscritto_(email)) {
+    Logger.log('[outreach] skip disiscritto: ' + email);
+    return;
+  }
   var appUrl = '';
   try { appUrl = ScriptApp.getService().getUrl(); } catch(_){}
   var subject, body;
@@ -199,7 +209,7 @@ function _outreachSendStep_(email, museo, step) {
     subject = 'Sinopia — Osservatorio Culturale per ' + (museo || 'il tuo territorio');
     body = '<div style="font-family:Georgia,serif;max-width:600px;margin:0 auto;padding:24px">'
       + '<div style="font-size:22px;font-weight:700;color:#935851;margin-bottom:16px">Scopri l\'Osservatorio Culturale</div>'
-      + '<p style="font-size:15px;color:#333;line-height:1.6">Sinopia monitora ogni giorno <b>bandi, notizie, podcast e opportunita</b> per musei e operatori culturali. Tutto gratuito, tutto mirato.</p>'
+      + '<p style="font-size:15px;color:#333;line-height:1.6">Sinopia monitora ogni giorno <b>notizie, bandi, podcast e opportunita</b> per musei e operatori culturali. Tutto gratuito, tutto mirato.</p>'
       + '<p style="font-size:15px;color:#333;line-height:1.6">Registrandoti ricevi una newsletter settimanale con i contenuti piu rilevanti per ' + (museo || 'la tua realta') + '.</p>'
       + '<a href="' + appUrl + '" style="display:inline-block;background:#935851;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:15px;font-weight:600;margin:16px 0">Visita Sinopia &rarr;</a>'
       + '<p style="font-size:13px;color:#888;margin-top:20px">Silvano Straccini — Sinopia Consulting<br>sinopiaconsulting@gmail.com</p></div>';
@@ -235,8 +245,11 @@ function _outreachSendStep_(email, museo, step) {
 // WELCOME EMAIL post-registrazione
 // ============================================================================
 
-function sendWelcomeEmail(email, nome) {
+// v4.55.0 PRIVACY — interna (prima chiunque poteva farla inviare a un indirizzo altrui).
+// Testo: niente promessa di digest senza consenso, niente promozione, titolare Sinopia.
+function _sendWelcomeRegistrazione_(email, nome, conNewsletter) {
   if (!email) return;
+  if (_rateLimited_('welcome_' + String(email).toLowerCase().substring(0, 120), 1, 86400)) return;
   try {
     var appUrl = '';
     try { appUrl = ScriptApp.getService().getUrl(); } catch(_){}
@@ -248,15 +261,16 @@ function sendWelcomeEmail(email, nome) {
       subject: 'Benvenuto su Sinopia — il tuo Osservatorio Culturale',
       htmlBody: '<div style="font-family:Georgia,serif;max-width:600px;margin:0 auto;padding:24px">'
         + '<div style="font-size:22px;font-weight:700;color:#935851;margin-bottom:16px">Benvenuto' + (nome ? ', ' + nome : '') + '!</div>'
-        + '<p style="font-size:15px;color:#333;line-height:1.6">La tua registrazione su Sinopia e attiva. Ogni settimana riceverai un digest con bandi, notizie e opportunita selezionate per il settore culturale.</p>'
+        + '<p style="font-size:15px;color:#333;line-height:1.6">La tua registrazione all\'Osservatorio Culturale di Sinopia e attiva: puoi consultare notizie, bandi e opportunita del settore culturale.</p>'
+        + (conNewsletter ? '' : '<p style="font-size:15px;color:#333;line-height:1.6">Se vuoi ricevere la newsletter settimanale puoi iscriverti in qualsiasi momento dalla web app: ti chiederemo una conferma via email.</p>')
         + '<p style="font-size:15px;color:#333;line-height:1.6"><b>Prossimo passo:</b> completa il tuo profilo per ricevere contenuti mirati sui tuoi interessi specifici.</p>'
         + '<a href="' + appUrl + '?goto=profilo-pro" style="display:inline-block;background:#935851;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-size:15px;font-weight:600;margin:16px 0">Completa il tuo profilo &rarr;</a>'
-        + (calUrl ? '<p style="font-size:14px;color:#555;margin-top:20px;padding:14px;background:#F7F4EE;border-radius:8px"><b>Vuoi una consulenza gratuita?</b> Prenota 30 minuti con noi per capire come valorizzare il tuo progetto culturale.<br><a href="' + calUrl + '" style="color:#935851;font-weight:600">Prenota ora &rarr;</a></p>' : '')
-        + '<p style="font-size:13px;color:#888;margin-top:20px">Silvano Straccini — Duemilamusei<br><a href="' + appUrl + '" style="color:#935851">sinopia.duemilamusei.it</a></p></div>',
+        + '<p style="font-size:13px;color:#888;margin-top:20px">Silvano Straccini — Sinopia · Osservatorio Culturale</p>'
+        + (typeof _ocPiedePrivacyHtml_ === 'function' ? _ocPiedePrivacyHtml_(email, '#888') : '') + '</div>',
       name: 'Sinopia — Osservatorio Culturale',
       replyTo: 'sinopiaconsulting@gmail.com'
     });
-    Logger.log('[WELCOME] Email inviata a ' + email);
+    Logger.log('[WELCOME] Email inviata a ' + _ocMaschera_(email));
   } catch(e) { Logger.log('[WELCOME] Errore: ' + e.message); }
 }
 
@@ -264,7 +278,8 @@ function sendWelcomeEmail(email, nome) {
 // AGGIUNTA CONTATTO alla sequenza outreach
 // ============================================================================
 
-function addOutreachContact(email, museoNome, sorgente) {
+function addOutreachContact(email, museoNome, sorgente, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('addOutreachContact'); // v4.55.0 PRIVACY — prima chiunque poteva accodare indirizzi altrui
   if (!email) return { ok: false, error: 'email mancante' };
   email = String(email).toLowerCase().trim();
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();

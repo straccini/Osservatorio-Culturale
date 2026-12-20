@@ -20,7 +20,13 @@
 function getUltimaScansione() {
   const sheet=getSheetRadar();
   if(!sheet||sheet.getLastRow()<2) return null;
-  const dates=sheet.getRange(2,COL.DATA_RILEVAMENTO,sheet.getLastRow()-1,1).getValues();
+  // v4.30.0 R2 — Bandi_v5 ha lo schema COL_B: la data di rilevamento è la colonna
+  // 'DataRilevamento' (3), non COL.DATA_RILEVAMENTO (1 = ID). Prima restituiva sempre null
+  // e la Home ricadeva sull'ultima scansione RSS delle fonti.
+  const head=sheet.getRange(1,1,1,sheet.getLastColumn()).getValues()[0].map(function(x){ return String(x||'').trim(); });
+  let col=head.indexOf('DataRilevamento')+1;
+  if(col<1) col=(typeof COL_B!=='undefined'&&COL_B.DATA_RILEVAMENTO)||3;
+  const dates=sheet.getRange(2,col,sheet.getLastRow()-1,1).getValues();
   let maxDate=null;
   dates.forEach(row=>{
     const d=row[0];
@@ -986,60 +992,56 @@ function getBandiRadar() {
 
 // [diagnostica estratta in DiagnosticaMigrazione.js]
 
+// v4.28.73 — CRUD manuale riscritto sullo schema Bandi_v5 (COL_B). Prima
+// getSheetRadar() restituiva già Bandi_v5 ma queste funzioni scrivevano ancora
+// lo schema RADAR a 22 colonne: un inserimento metteva la data in ID e il titolo
+// in Fingerprint, un aggiornamento distruggeva ID/Fingerprint, "nascondi"
+// scriveva SI/NO nella colonna UrlEnte.
 function saveBandoRadar(b) {
-  const sheet=getSheetRadar();
-  const newRow=[
-    new Date(), b.titolo, b.ente, b.livello, b.regione, b.settore, b.soggetti,
-    b.importo||'', b.cofin||'',
-    b.scadenza?new Date(b.scadenza):'',
-    b.status||'Nuovo', b.cliente||'', b.link||'',
-    b.note||'', b.fonte||'', b.priorita||'blu', false,
-    'attivo',       // * STATO_RECORD
-    b.urlEnte||'',  // * URL_ENTE
-    false,          // * LETTO_BANDO (col 20)
-    b.descrizione||'',  // * v4.27 DESCRIZIONE (col 21)
-    b.tipoAppalto||'',  // * v4.27 TIPO_APPALTO (col 22)
-  ];
-  sheet.appendRow(newRow);
-  const nr=sheet.getLastRow();
-  sheet.getRange(nr,COL.DATA_RILEVAMENTO).setNumberFormat('dd/mm/yyyy');
-  if(b.scadenza) sheet.getRange(nr,COL.SCADENZA).setNumberFormat('dd/mm/yyyy');
-  if(b.importo)  sheet.getRange(nr,COL.IMPORTO).setNumberFormat('#,##0 "EUR"');
-  applyPriorityColor(sheet,nr,b.priorita||'blu');
-  return {rowIndex:nr};
+  const sheet = getSheetRadar();
+  if (!sheet) return { error: 'foglio Bandi_v5 assente' };
+  var _rigaM = _bandoRigaV5_({
+    titolo: b.titolo, ente: b.ente, livello: b.livello, regione: b.regione, settore: b.settore,
+    soggetti: b.soggetti, importo: b.importo || '', cofin: b.cofin || '',
+    scadenza: b.scadenza ? new Date(b.scadenza) : '', fonteId: 'MANUALE', fonteNome: b.fonte || 'Inserimento manuale',
+    urlBando: b.link || '', urlEnte: b.urlEnte || '', sommario: b.descrizione || b.note || '',
+    priorita: b.priorita || '', status: b.status || 'Nuovo', note: b.note || '',
+    extra: { TipoAppalto: b.tipoAppalto || '', Descrizione: b.descrizione || '' }
+  }, sheet);
+  // v4.31.0 — ingresso unico senza gate (è la redazione che inserisce), ma con dedup: un doppione viene rifiutato
+  if (typeof ingestAppendRiga === 'function') {
+    var _rM = ingestAppendRiga(sheet, _rigaM, { canale: 'MANUALE', fonteId: 'MANUALE', senzaGate: true });
+    if (!_rM.ok) return { error: 'Bando non salvato: ' + _rM.motivo };
+    ingestChiudi('MANUALE', { ok: true });
+  } else sheet.appendRow(_rigaM);
+  return { rowIndex: sheet.getLastRow() };
 }
 
 function updateBandoRadar(b) {
-  const sheet=getSheetRadar();
-  const rowIndex=b.rowIndex;
-  if(!rowIndex) return {error:'rowIndex mancante'};
-  const values=[
-    sheet.getRange(rowIndex,COL.DATA_RILEVAMENTO).getValue(),
-    b.titolo, b.ente, b.livello, b.regione, b.settore, b.soggetti,
-    b.importo||'', b.cofin||'',
-    b.scadenza?new Date(b.scadenza):'',
-    b.status||'Nuovo', b.cliente||'', b.link||'',
-    b.note||'', b.fonte||'', b.priorita||'blu',
-    b.nascosto?'SI':'NO',
-    b.statoRecord||'attivo',  // *
-    b.urlEnte||'',            // *
-    b.lettoBando||false,      // * LETTO_BANDO
-    b.descrizione||'',       // * v4.27 DESCRIZIONE
-    b.tipoAppalto||'',       // * v4.27 TIPO_APPALTO
-  ];
-  sheet.getRange(rowIndex,1,1,values.length).setValues([values]);
-  if(b.scadenza) sheet.getRange(rowIndex,COL.SCADENZA).setNumberFormat('dd/mm/yyyy');
-  if(b.importo)  sheet.getRange(rowIndex,COL.IMPORTO).setNumberFormat('#,##0 "EUR"');
-  applyPriorityColor(sheet,rowIndex,b.priorita||'blu');
-  return {ok:true};
+  const sheet = getSheetRadar();
+  const rowIndex = Number(b.rowIndex);
+  if (!rowIndex || rowIndex < 2) return { error: 'rowIndex mancante' };
+  // aggiorna SOLO i campi ricevuti, per nome di colonna (ID e Fingerprint intoccabili)
+  const set = function (col, v) { if (v !== undefined) sheet.getRange(rowIndex, col).setValue(v); };
+  set(COL_B.TITOLO, b.titolo); set(COL_B.ENTE, b.ente); set(COL_B.LIVELLO, b.livello);
+  set(COL_B.REGIONE, b.regione); set(COL_B.SETTORE, b.settore); set(COL_B.SOGGETTI, b.soggetti);
+  set(COL_B.IMPORTO, b.importo); set(COL_B.COFIN, b.cofin);
+  if (b.scadenza !== undefined) set(COL_B.SCADENZA, b.scadenza ? new Date(b.scadenza) : '');
+  set(COL_B.STATUS, b.status); set(COL_B.URL_BANDO, b.link); set(COL_B.URL_ENTE, b.urlEnte);
+  set(COL_B.NOTE, b.note); set(COL_B.STATO_RECORD, b.statoRecord);
+  if (b.descrizione !== undefined) set(COL_B.SOMMARIO, b.descrizione);
+  return { ok: true };
 }
 
-function toggleNascostoRadar(id,nascosto) {
-  const sheet=getSheetRadar();
-  const rowIndex=parseInt(id.replace('r',''));
-  if(!rowIndex||isNaN(rowIndex)) return {error:'ID non valido'};
-  sheet.getRange(rowIndex,COL.NASCOSTO).setValue(nascosto?'SI':'NO');
-  return {ok:true};
+function toggleNascostoRadar(id, nascosto) {
+  // Bandi_v5 non ha una colonna "Nascosto": nascondere = archiviare (reversibile)
+  const sheet = getSheetRadar();
+  const rowIndex = parseInt(String(id).replace('r', ''), 10);
+  if (!rowIndex || isNaN(rowIndex) || rowIndex < 2) return { error: 'ID non valido' };
+  // v4.30.0 I8 — passa da bcvSetStato: scrive anche DataArchiviazione (purge sicura)
+  if (typeof bcvSetStato === 'function') return bcvSetStato(rowIndex, nascosto ? 'archiviato' : 'attivo');
+  sheet.getRange(rowIndex, COL_B.STATO_RECORD).setValue(nascosto ? 'archiviato' : 'attivo');
+  return { ok: true };
 }
 
 function deleteBandoRadar(id) {
@@ -1135,7 +1137,8 @@ function _createFontiBandiSheet(SS) {
   sh.setFrozenRows(1); return sh;
 }
 
-function addFonteBandi(body) {
+function addFonteBandi(body, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('addFonteBandi'); // audit P0-3: solo admin
   // v4.15 (2026-05-09): allineamento v4 -> v5. Ora scrive direttamente in FontiBandi_v5.
   // Schema 18 colonne (COL_F in Bandi_v5.js). Firma esterna invariata.
   try {
@@ -1151,25 +1154,27 @@ function addFonteBandi(body) {
     }
     const id = 'FB' + Date.now();
     // Compila riga con schema v5 a 18 colonne (default sensati per i campi non forniti).
+    // v4.30.0 B4 — schema FU17 (COL_F in Bandi_v5.js): prima mancava la colonna Tag e
+    // tutto slittava di una posizione (Attiva finiva in Priorita: fonte mai scansionata).
     const row = new Array(18).fill('');
-    row[0]  = id;                              // ID
-    row[1]  = body.nome || '';                 // Nome
-    row[2]  = body.url || '';                  // URL
-    row[3]  = body.tipo || 'RSS';              // Tipo (default RSS, modificabile)
-    row[4]  = body.categoria || '';            // Categoria
-    row[5]  = Number(body.priorita) || 2;      // Priorita (default 2=media)
-    row[6]  = true;                            // Attiva
-    row[7]  = new Date();                      // DataAggiunta
-    row[8]  = '';                              // UltimaScansione
-    row[9]  = '';                              // UltimoEsito
-    row[10] = 0;                               // NBandiTotali
-    row[11] = 0;                               // NBandiUltimoScan
-    row[12] = 0;                               // FailConsecutivi
-    row[13] = '';                              // UltimoErrore
-    row[14] = body.enteDefault || '';          // EnteDefault
-    row[15] = body.urlEnte || '';              // UrlEnte
-    row[16] = body.livello || 'Vari';          // Livello
-    row[17] = body.note || '';                 // Note
+    row[COL_F.ID - 1]               = id;
+    row[COL_F.NOME - 1]             = body.nome || '';
+    row[COL_F.URL - 1]              = body.url || '';
+    row[COL_F.TIPO - 1]             = String(body.tipo || 'RSS').toUpperCase() === 'RSS' ? 'RSS' : (body.tipo || 'RSS');
+    row[COL_F.TAG - 1]              = body.tag || '';
+    row[COL_F.CATEGORIA - 1]        = body.categoria || '';
+    row[COL_F.PRIORITA - 1]         = Number(body.priorita) || 2;
+    row[COL_F.ATTIVA - 1]           = true;
+    row[COL_F.DATA_AGGIUNTA - 1]    = new Date();
+    row[COL_F.ULTIMA_SCANSIONE - 1] = '';
+    row[COL_F.ULTIMO_ESITO - 1]     = '';
+    row[COL_F.N_BANDI_TOTALI - 1]   = 0;
+    row[COL_F.N_BANDI_ULTIMO - 1]   = 0;
+    row[COL_F.FAIL_CONSECUTIVI - 1] = 0;
+    row[COL_F.ULTIMO_ERRORE - 1]    = '';
+    row[COL_F.ENTE_DEFAULT - 1]     = body.enteDefault || '';
+    row[COL_F.LIVELLO - 1]          = body.livello || 'Vari';
+    row[COL_F.EXTRAS_JSON - 1]      = JSON.stringify({ urlEnte: body.urlEnte || '', note: body.note || '' });
     sh.appendRow(row);
     Logger.log('addFonteBandi v5: aggiunta ' + body.nome + ' (id=' + id + ')');
     return { ok: true, id: id };
@@ -1178,12 +1183,12 @@ function addFonteBandi(body) {
     return { ok: false, error: e.message };
   }
 }
-function deleteFonteBandiById(id, token) {
-  var _u = getCurrentUser_v44(token); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+function deleteFonteBandiById(id) {
+  var _u = getCurrentUser_v44(); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
   return _deleteRowById(getMainSS().getSheetByName('FontiBandi_v5'), id);
 }
-function toggleFonteBandiField(id, field, token) {
-  var _u = getCurrentUser_v44(token); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+function toggleFonteBandiField(id, field) {
+  var _u = getCurrentUser_v44(); if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
   return _toggleField(getMainSS().getSheetByName('FontiBandi_v5'), id, field);
 }
 // [22 funzioni diagnostica/migrazione estratte in DiagnosticaMigrazione.js]

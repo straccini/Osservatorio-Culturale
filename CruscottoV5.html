@@ -1,0 +1,381 @@
+<!-- v4.62.0 — Cruscotto attività del super admin (Impostazioni → Attività). Incluso da Index.html. Server: Cruscotto_v1.js -->
+<style>
+.cru{font-family:var(--font-ui);color:var(--ink)}
+.cru-head{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+.cru-tit{font:600 1.5rem/1.2 var(--font-serif);margin:0}
+.cru-sub{font-size:.8125rem;color:var(--ink-3);margin-top:4px}
+.cru-btn{border:1px solid var(--rule);background:var(--paper);color:var(--ink);font:600 13px var(--font-ui);padding:8px 14px;cursor:pointer;border-radius:6px}
+.cru-btn:hover{border-color:var(--ink-3)}
+.cru-btn.pri{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.cru-btn.acc{background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.cru-btn[disabled]{opacity:.5;cursor:default}
+.cru-btn.pic{padding:4px 10px;font-size:12px}
+.cru-dot{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:middle;margin-right:6px;background:var(--ink-3)}
+.cru-dot.rosso{background:var(--danger,oklch(0.55 0.18 27))}
+.cru-dot.giallo{background:var(--warning,oklch(0.78 0.14 80))}
+.cru-dot.verde{background:var(--pos,oklch(0.6 0.12 150))}
+.cru-dot.info{background:var(--ink-3)}
+.cru-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:0 0 22px}
+.cru-card{border:1px solid var(--rule);background:var(--paper);border-radius:8px;padding:14px 16px}
+.cru-card h4{font:600 1rem var(--font-serif);margin:0 0 6px}
+.cru-card p{margin:0;font-size:.8125rem;color:var(--ink-2);line-height:1.5}
+.cru-sez{margin:26px 0 10px;font:600 1.15rem var(--font-serif)}
+.cru-all{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}
+.cru-all li{padding:11px 0;border-bottom:1px solid var(--rule);display:flex;gap:10px;align-items:flex-start}
+.cru-all .t{flex:1;font-size:.875rem;line-height:1.5}
+.cru-all .d{display:block;font-size:.75rem;color:var(--ink-3);margin-top:2px}
+.cru-all .cru-ver,.cru-all .cru-ipo{display:block;font-size:.78rem;color:var(--ink-2);margin-top:4px;line-height:1.45}
+.cru-all .cru-ver b,.cru-all .cru-ipo b{font-weight:600;color:var(--ink)}
+.cru-act{display:flex;flex-direction:column;gap:6px;align-items:stretch;flex:0 0 auto;max-width:230px}
+.cru-btn.cons{background:var(--accent);color:var(--paper);border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft,oklch(0.92 0.04 30))}
+.cru-btn.cons:hover{filter:brightness(1.07)}
+.cru-cons-nota{font-size:.75rem;color:var(--accent);font-weight:600;margin:0 0 4px}
+.cru-tab{width:100%;border-collapse:collapse;font-size:.8125rem}
+.cru-tab th{text-align:left;font-weight:600;color:var(--ink-3);border-bottom:1px solid var(--ink-3);padding:5px 6px;white-space:nowrap}
+.cru-tab td{border-bottom:1px solid var(--rule);padding:5px 6px;vertical-align:top}
+.cru-tab td.n{text-align:right;font-variant-numeric:tabular-nums}
+.cru-tab td.zero{color:var(--danger,oklch(0.55 0.18 27));font-weight:700}
+.cru-scroll{overflow-x:auto}
+.cru-storia{display:flex;gap:3px;flex-wrap:wrap;margin:6px 0 4px}
+.cru-storia span{width:14px;height:14px;border-radius:3px;background:var(--rule)}
+.cru-storia span.rosso{background:var(--danger,oklch(0.55 0.18 27))}
+.cru-storia span.giallo{background:var(--warning,oklch(0.78 0.14 80))}
+.cru-storia span.verde{background:var(--pos,oklch(0.6 0.12 150))}
+.cru-vuoto{color:var(--ink-3);font-size:.875rem;padding:8px 0}
+.cru-err{color:var(--danger,oklch(0.55 0.18 27));font-size:.875rem}
+.cru-ov{position:fixed;inset:0;background:oklch(0.2 0.01 70 / .55);z-index:10002;display:none;align-items:flex-start;justify-content:center;padding:50px 18px;overflow-y:auto}
+.cru-ov.aperto{display:flex}
+.cru-win{background:var(--paper);border:1px solid var(--rule);max-width:640px;width:100%;padding:28px 30px 24px;position:relative;border-radius:10px;box-shadow:0 30px 70px oklch(0.2 0.01 70 / .3)}
+.cru-x{position:absolute;top:12px;right:12px;width:32px;height:32px;border:1px solid var(--rule);border-radius:50%;background:var(--paper);color:var(--ink-3);cursor:pointer;font-size:18px;line-height:1}
+.cru-win h3{font:600 1.25rem var(--font-serif);margin:0 0 10px;padding-right:30px}
+.cru-azs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.cru-box{background:var(--paper-2,oklch(0.97 0.005 70));border:1px solid var(--rule);border-radius:6px;padding:10px 12px;font-size:.8125rem;line-height:1.55;margin:10px 0;word-break:break-word}
+.cru-box b{font-weight:600}
+.cru-in{width:100%;box-sizing:border-box;border:1px solid var(--rule);background:var(--paper);color:var(--ink);font:14px var(--font-ui);padding:8px 10px;border-radius:6px}
+details.cru-det summary{cursor:pointer;font-size:.875rem;color:var(--ink-2);padding:6px 0}
+/* v4.62.0 — pulsante «Progettazione AI» del menu admin: rosso ocra, scritta bianca */
+.nav-item.oc-prog-ai{background:oklch(0.52 0.14 38) !important;color:oklch(0.99 0.004 70) !important;font-weight:600;border-radius:8px;margin:6px 0 8px}
+.nav-item.oc-prog-ai svg{color:oklch(0.99 0.004 70) !important;stroke:currentColor}
+.nav-item.oc-prog-ai:hover,.nav-item.oc-prog-ai:focus-visible{background:oklch(0.46 0.14 36) !important;color:oklch(0.99 0.004 70) !important}
+.nav-item.oc-prog-ai .lbl{color:inherit !important}
+.pai-ov{position:fixed;inset:0;background:oklch(0.2 0.01 70 / .55);z-index:10003;display:none;align-items:flex-start;justify-content:center;padding:70px 18px}
+.pai-ov.aperto{display:flex}
+.pai-win{background:var(--paper);border:1px solid var(--rule);max-width:520px;width:100%;padding:26px 28px 22px;border-radius:10px;position:relative;box-shadow:0 30px 70px oklch(0.2 0.01 70 / .3)}
+.pai-win h3{font:600 1.25rem var(--font-serif);margin:0 0 6px;padding-right:30px}
+.pai-win p{font-size:.875rem;line-height:1.55;color:var(--ink-2);margin:0 0 12px}
+.pai-scelta{display:block;text-decoration:none;border:1px solid var(--rule);border-radius:8px;padding:12px 14px;margin:0 0 10px;color:var(--ink)}
+.pai-scelta b{display:block;font-weight:600;margin-bottom:2px}
+.pai-scelta span{font-size:.8125rem;color:var(--ink-3)}
+.pai-scelta.pri{background:oklch(0.52 0.14 38);border-color:oklch(0.52 0.14 38);color:oklch(0.99 0.004 70)}
+.pai-scelta.pri span{color:oklch(0.93 0.02 50)}
+.pai-scelta:hover{filter:brightness(1.05)}
+.pai-scelta:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+
+<div class="cru" id="cruRoot">
+  <div class="cru-head">
+    <div>
+      <h3 class="cru-tit"><span class="cru-dot" id="cruSemaforo"></span>Stato delle attività</h3>
+      <div class="cru-sub" id="cruQuando">Caricamento…</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="cru-btn pri" type="button" id="cruAggiorna" onclick="OC_CRU.aggiorna()">Aggiorna ora</button>
+    </div>
+  </div>
+  <div id="cruCorpo"><div class="cru-vuoto">Caricamento del cruscotto…</div></div>
+</div>
+
+<div class="cru-ov" id="cruOv" onclick="if(event.target===this)OC_CRU.chiudi()">
+  <div class="cru-win" role="dialog" aria-modal="true" aria-labelledby="cruOvTit">
+    <button class="cru-x" type="button" aria-label="Chiudi" onclick="OC_CRU.chiudi()">&times;</button>
+    <h3 id="cruOvTit">Intervieni</h3>
+    <div id="cruOvCorpo"></div>
+  </div>
+</div>
+
+<script>
+window.OC_CRU = (function () {
+  var stato = { dati: null, allarme: null, azione: null, caricato: false };
+  function $(id) { return document.getElementById(id); }
+  function tok() { return (window.OC_SESSION && window.OC_SESSION.token) || null; }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function gas() { return (typeof google !== 'undefined' && google.script && google.script.run); }
+  function chiama(fn, args, ok, ko) {
+    if (!gas()) { if (ko) ko({ message: 'servizio non disponibile' }); return; }
+    var r = google.script.run.withSuccessHandler(ok).withFailureHandler(ko || function (e) { errore(e && e.message); });
+    r[fn].apply(r, args);
+  }
+  function errore(m) { $('cruCorpo').innerHTML = '<p class="cru-err">' + esc(m || 'Errore') + '</p>'; }
+  var NOMI = { pianificatore: 'Pianificatore', fonti: 'Fonti', risultati: 'Risultati' };
+  var ETI = { news: 'News', bandi: 'Bandi', podcastVideo: 'Podcast e video', pubblicazioni: 'Pubblicazioni', editoria: 'Editoria', norme: 'Norme' };
+  var AZ = { fonteRitesta: 'Prova di lettura', fontePausa: 'Pausa della fonte', fonteDisattiva: 'Fonte disattivata', fonteRiattiva: 'Fonte riattivata',
+             fonteSostituisciUrl: 'Indirizzo sostituito', finePausa: 'Fine pausa automatica', jobRilancia: 'Job rilanciato', jobRiattiva: 'Agente riattivato',
+             jobSospendi: 'Agente sospeso', scansione: 'Scansione lanciata' };
+  var GRAV = { rosso: 'da sistemare', giallo: 'da tenere d\'occhio', info: 'informazione', verde: 'in ordine' };
+
+  /** Mostra la scheda solo al super admin (verifica sul server). */
+  function verificaTab() {
+    var b = document.querySelector('.settings-tab[data-tab="attivita"]');
+    if (!b || !tok()) return;
+    chiama('cruscottoVisibile', [tok()], function (r) { b.hidden = !(r && r.visibile); }, function () {});
+  }
+
+  function apri() {
+    if (stato.caricato && stato.dati) return disegna(stato.dati);
+    carica();
+  }
+  function carica() {
+    $('cruQuando').textContent = 'Caricamento…';
+    chiama('cruscottoLeggi', [tok()], function (r) {
+      if (!r || r.ok === false) return errore(r && r.error === 'forbidden' ? 'Questa scheda è riservata al super admin.' : (r && r.error) || 'Lettura non riuscita');
+      stato.dati = r; stato.caricato = true; disegna(r);
+    });
+  }
+  function aggiorna() {
+    var b = $('cruAggiorna'); b.disabled = true; b.textContent = 'Controllo in corso… (fino a un minuto)';
+    chiama('cruscottoAggiornaOra', [tok()], function (r) {
+      b.disabled = false; b.textContent = 'Aggiorna ora';
+      if (!r || r.ok === false) return errore((r && r.error) || 'Aggiornamento non riuscito');
+      stato.dati = r; disegna(r);
+    }, function (e) { b.disabled = false; b.textContent = 'Aggiorna ora'; errore(e && e.message); });
+  }
+
+  function disegna(d) {
+    var f = d.foto;
+    $('cruSemaforo').className = 'cru-dot ' + (f ? f.semaforo : '');
+    if (!f) {
+      $('cruQuando').textContent = 'Nessuna foto salvata finora.';
+      $('cruCorpo').innerHTML = '<p class="cru-vuoto">La prima foto si fa stasera alle 22. Per averla subito prema «Aggiorna ora».</p>' + interventiHtml(d) ;
+      return;
+    }
+    $('cruQuando').textContent = 'Foto del ' + f.generato + (f.versione ? ' · ' + f.versione : '') + (d.msgUnico ? ' · messaggio unico serale attivo' : ' · messaggi come prima (OC_MSG_UNICO=off)');
+    var h = '';
+    // semafori
+    h += '<div class="cru-grid">' + ['pianificatore', 'fonti', 'risultati'].map(function (k) {
+      var s = (f.semafori || {})[k] || 'verde';
+      var n = (f.allarmi || []).filter(function (a) { return a.sezione === k && a.gravita !== 'info'; }).length;
+      return '<div class="cru-card"><h4><span class="cru-dot ' + s + '"></span>' + NOMI[k] + '</h4><p>' + (n ? n + (n === 1 ? ' allarme' : ' allarmi') : 'In ordine') + ' · ' + GRAV[s] + '</p></div>';
+    }).join('') + '</div>';
+    // allarmi
+    var al = f.allarmi || [];
+    h += '<h4 class="cru-sez">Allarmi</h4>';
+    if (!al.length) h += '<p class="cru-vuoto">Nessun allarme.</p>';
+    else h += '<ul class="cru-all">' + al.map(function (a, i) {
+      var c = (a.azioni && a.consigliata >= 0) ? a.azioni[a.consigliata] : null;
+      return '<li><span class="cru-dot ' + a.gravita + '" title="' + GRAV[a.gravita] + '"></span><span class="t">' + esc(a.testo) +
+        (a.dettaglio ? '<span class="d">' + esc(a.dettaglio) + '</span>' : '') +
+        (a.verifica ? '<span class="cru-ver"><b>Verifica:</b> ' + esc(a.verifica) + '</span>' : '') +
+        (a.ipotesi ? '<span class="cru-ipo"><b>Ipotesi di soluzione:</b> ' + esc(a.ipotesi) + '</span>' : '') + '</span>' +
+        '<span class="cru-act">' +
+        (c ? '<button class="cru-btn cons pic" type="button" title="Azione consigliata" onclick="OC_CRU.intervieni(' + i + ',' + a.consigliata + ')">▶ ' + esc(c.etichetta) + '</button>' : '') +
+        (a.azioni && a.azioni.length ? '<button class="cru-btn ' + (c ? '' : 'acc ') + 'pic" type="button" onclick="OC_CRU.intervieni(' + i + ')">' + (c ? 'Altre scelte' : 'Intervieni') + '</button>' : '') +
+        '</span></li>';
+    }).join('') + '</ul>';
+    // storico 8 settimane
+    if (d.storico && d.storico.length) {
+      h += '<h4 class="cru-sez">Ultime 8 settimane</h4><div class="cru-storia">' + d.storico.map(function (s) {
+        var nv = s.riepilogo && s.riepilogo.nuovi ? Object.keys(s.riepilogo.nuovi).map(function (k) { return (ETI[k] || k) + ' ' + s.riepilogo.nuovi[k]; }).join(', ') : '';
+        return '<span class="' + esc(s.semaforo) + '" title="' + esc(s.generato + ' · ' + s.nAllarmi + ' allarmi' + (nv ? ' · novità 7 gg: ' + nv : '')) + '"></span>';
+      }).join('') + '</div><p class="cru-sub">Un quadratino per ogni foto: passi sopra per i dettagli.</p>';
+    }
+    // risultati
+    h += risultatiHtml(f);
+    h += giriHtml(f);
+    h += fontiHtml(f);
+    if (d.pause && d.pause.length) {
+      h += '<h4 class="cru-sez">Fonti in pausa</h4><table class="cru-tab"><tr><th>Fonte</th><th>Torna attiva</th></tr>' + d.pause.map(function (p) {
+        return '<tr><td>' + esc(p.nome || p.url) + '</td><td>' + esc(p.fino) + '</td></tr>';
+      }).join('') + '</table>';
+    }
+    h += interventiHtml(d);
+    if (f.altreSegnalazioni && f.altreSegnalazioni.length) {
+      h += '<details class="cru-det"><summary>Tutte le segnalazioni del controllo (' + f.altreSegnalazioni.length + ')</summary><ul style="font-size:.8125rem;line-height:1.5">' +
+        f.altreSegnalazioni.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></details>';
+    }
+    if (f.riassunto && f.riassunto.length) {
+      h += '<details class="cru-det"><summary>Riassunto tecnico</summary><ul style="font-size:.8125rem;line-height:1.5">' + f.riassunto.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul></details>';
+    }
+    $('cruCorpo').innerHTML = h;
+  }
+
+  function risultatiHtml(f) {
+    var R = f.risultati;
+    if (!R || !R.fogli || !R.giorni) return '';
+    var g = R.giorni;
+    var h = '<h4 class="cru-sez">Contenuti nuovi, giorno per giorno</h4><div class="cru-scroll"><table class="cru-tab"><tr><th></th>' +
+      g.map(function (x) { return '<th>' + esc(x.slice(8, 10) + '/' + x.slice(5, 7)) + '</th>'; }).join('') + '<th>7 gg</th></tr>';
+    ['news', 'bandi', 'podcastVideo', 'pubblicazioni', 'editoria', 'norme'].forEach(function (k) {
+      var r = R.fogli[k];
+      if (!r) return;
+      if (r.totale7gg === undefined) { h += '<tr><td>' + ETI[k] + '</td><td colspan="' + (g.length + 1) + '">' + esc(r.esito) + '</td></tr>'; return; }
+      var giorn = (k === 'news' || k === 'bandi' || k === 'podcastVideo');
+      h += '<tr><td>' + ETI[k] + '</td>' + g.map(function (x, i) {
+        var v = r.perGiorno[x] || 0;
+        return '<td class="n' + (giorn && !v && i < g.length - 1 ? ' zero' : '') + '">' + v + '</td>';
+      }).join('') + '<td class="n"><b>' + r.totale7gg + '</b></td></tr>';
+    });
+    return h + '</table></div><p class="cru-sub">L\'ultima colonna (oggi) è parziale. In rosso i giorni a zero per i contenuti attesi ogni giorno.</p>';
+  }
+
+  function giriHtml(f) {
+    var G = f.giri;
+    if (!G) return '';
+    var h = '<h4 class="cru-sez">Pianificatore, ultimi 7 giorni</h4>';
+    var P = f.pianificatore || {};
+    if (P.dispatcher) h += '<p class="cru-sub" style="margin-bottom:8px">Ultimo giro: ' + esc(P.dispatcher.ultimoGiro) + (P.conteggi ? ' · ' + P.conteggi.attive + ' job attivi, ' + P.conteggi.sospese + ' sospesi' : '') + '</p>';
+    var giorni = Object.keys(G.perGiorno || {}).sort();
+    if (!giorni.length) return h + '<p class="cru-vuoto">' + esc(G.esito === 'ok' ? 'Nessun giro registrato.' : G.esito) + '</p>';
+    h += '<table class="cru-tab"><tr><th>Giorno</th><th>Giri</th><th>Job eseguiti</th><th>Falliti</th><th>Rinviati</th><th>Interrotti</th><th>Durata max</th></tr>' + giorni.map(function (k) {
+      var x = G.perGiorno[k];
+      return '<tr><td>' + esc(k.slice(8, 10) + '/' + k.slice(5, 7)) + '</td><td class="n">' + x.giri + '</td><td class="n">' + x.eseguiti + '</td><td class="n' + (x.falliti ? ' zero' : '') + '">' + x.falliti +
+        '</td><td class="n">' + x.rinviati + '</td><td class="n' + (x.interrotti ? ' zero' : '') + '">' + x.interrotti + '</td><td class="n">' + x.durataMax + ' s</td></tr>';
+    }).join('') + '</table>';
+    if (G.problemi && G.problemi.length) {
+      h += '<details class="cru-det"><summary>Job falliti o interrotti (' + G.problemi.length + ')</summary><table class="cru-tab">' + G.problemi.slice().reverse().map(function (p) {
+        return '<tr><td>' + esc(p.quando) + '</td><td>' + esc(p.fn) + '</td><td>' + esc(p.tipo) + '</td><td>' + esc(p.errore || '') + '</td></tr>';
+      }).join('') + '</table></details>';
+    }
+    return h;
+  }
+
+  function fontiHtml(f) {
+    var Fo = f.fonti;
+    if (!Fo) return '';
+    var h = '<h4 class="cru-sez">Fonti</h4>';
+    var pc = Fo.registro && Fo.registro.perCategoria;
+    if (pc) {
+      h += '<table class="cru-tab"><tr><th>Categoria</th><th>Attive</th><th>Lette in 7 gg</th><th>In errore (3+)</th><th>Silenti da 30 gg</th></tr>' + Object.keys(pc).filter(function (c) { return pc[c].attive; }).map(function (c) {
+        var x = pc[c];
+        return '<tr><td>' + esc(c) + '</td><td class="n">' + x.attive + '</td><td class="n">' + x.scansionate7gg + '</td><td class="n' + (x.fail3piu ? ' zero' : '') + '">' + x.fail3piu + '</td><td class="n">' + x.silenti + '</td></tr>';
+      }).join('') + '</table>';
+    } else if (Fo.registro) h += '<p class="cru-vuoto">' + esc(Fo.registro.esito) + '</p>';
+    var FB = Fo.fontiBandi;
+    if (FB && FB.attive !== undefined) h += '<p class="cru-sub" style="margin-top:8px">Fonti bandi: ' + FB.scansionate7gg + ' lette su ' + FB.attive + ' attive · ' + FB.fail3piuAttive + ' in errore · ' + FB.autoDisattivateDopoErrori + ' spente da sole dopo 3 errori.</p>';
+    return h;
+  }
+
+  function interventiHtml(d) {
+    var I = d.interventi || [];
+    var h = '<h4 class="cru-sez">Interventi recenti</h4>';
+    if (!I.length) return h + '<p class="cru-vuoto">Nessun intervento finora.</p>';
+    return h + '<div class="cru-scroll"><table class="cru-tab"><tr><th>Quando</th><th>Azione</th><th>Oggetto</th><th>Esito</th><th></th></tr>' + I.map(function (x) {
+      return '<tr><td>' + esc(x.quando) + '</td><td>' + esc(AZ[x.azione] || x.azione) + '</td><td style="word-break:break-all">' + esc(x.oggetto) + '</td><td>' + esc(x.esito) +
+        (x.annullato ? '<br><i>annullato il ' + esc(x.annullato) + '</i>' : '') + '</td><td>' +
+        (x.annullabile ? '<button class="cru-btn pic" type="button" onclick="OC_CRU.annulla(\'' + esc(x.id) + '\')">Annulla</button>' : '') + '</td></tr>';
+    }).join('') + '</table></div>';
+  }
+
+  // ---- Intervieni ----
+  function intervieni(i, subito) {
+    var a = stato.dati && stato.dati.foto && stato.dati.foto.allarmi[i];
+    if (!a) return;
+    stato.allarme = a; stato.azione = null;
+    var cons = (typeof a.consigliata === 'number') ? a.consigliata : -1;
+    $('cruOvTit').textContent = 'Intervieni';
+    $('cruOvCorpo').innerHTML = '<div class="cru-box">' + esc(a.testo) + (a.dettaglio ? '<br><span style="color:var(--ink-3)">' + esc(a.dettaglio) + '</span>' : '') +
+        (a.verifica ? '<br><b>Verifica:</b> ' + esc(a.verifica) : '') + (a.ipotesi ? '<br><b>Ipotesi di soluzione:</b> ' + esc(a.ipotesi) : '') + '</div>' +
+      '<p style="font-size:.875rem;margin:12px 0 4px">Scelga che cosa fare. Prima di ogni modifica vedrà un\'anteprima e potrà annullarla in seguito.</p>' +
+      (cons >= 0 ? '<p class="cru-cons-nota">▶ Il pulsante evidenziato è l\'azione consigliata.</p>' : '') +
+      '<div class="cru-azs">' + a.azioni.map(function (z, j) { return '<button class="cru-btn' + (j === cons ? ' cons' : '') + '" type="button" onclick="OC_CRU.scegli(' + j + ')">' + (j === cons ? '▶ ' : '') + esc(z.etichetta) + '</button>'; }).join('') + '</div>' +
+      '<div id="cruOvPasso"></div>';
+    $('cruOv').classList.add('aperto');
+    if (typeof subito === 'number' && a.azioni[subito]) scegli(subito);
+  }
+  function scegli(j) {
+    var z = JSON.parse(JSON.stringify(stato.allarme.azioni[j]));
+    stato.azione = z;
+    if (z.tipo === 'fonteSostituisciUrl') {
+      $('cruOvPasso').innerHTML = '<p style="font-size:.875rem;margin:10px 0 6px">Indirizzo attuale: <b style="word-break:break-all">' + esc(z.url) + '</b><br>' +
+        (z.nuovoUrl ? 'Ho trovato un feed alternativo che risponde: è già scritto qui sotto. Può cambiarlo; lo verifico di nuovo prima di sostituirlo.' : 'Scriva il nuovo indirizzo del feed: lo verifico prima di sostituirlo.') + '</p>' +
+        '<input class="cru-in" id="cruNuovoUrl" type="url" placeholder="https://…/feed/" value="' + esc(z.nuovoUrl || '') + '">' +
+        '<div class="cru-azs"><button class="cru-btn pri" type="button" onclick="OC_CRU.anteprima()">Verifica e mostra l\'anteprima</button></div><div id="cruOvEsito"></div>';
+      return;
+    }
+    $('cruOvPasso').innerHTML = '<div id="cruOvEsito"><p class="cru-vuoto">Preparo l\'anteprima…</p></div>';
+    anteprima();
+  }
+  function anteprima() {
+    var z = stato.azione;
+    if (z.tipo === 'fonteSostituisciUrl') {
+      z.nuovoUrl = ($('cruNuovoUrl').value || '').trim();
+      if (!z.nuovoUrl) return;
+      $('cruOvEsito').innerHTML = '<p class="cru-vuoto">Verifico il nuovo indirizzo…</p>';
+    }
+    chiama('cruscottoAnteprima', [tok(), z], function (r) {
+      if (!r || r.ok === false) { $('cruOvEsito').innerHTML = '<p class="cru-err">' + esc((r && r.error) || 'Anteprima non riuscita') + '</p>'; return; }
+      if (r.sola) { $('cruOvEsito').innerHTML = '<div class="cru-box">' + esc(r.messaggio) + '</div>'; registraProva(z, r); return; }
+      $('cruOvEsito').innerHTML = '<div class="cru-box"><b>Che cosa succede</b><br>' + esc(r.descrizione) +
+        (r.prima ? '<br><br><b>Prima:</b> ' + esc(r.prima) : '') + (r.dopo ? '<br><b>Dopo:</b> ' + esc(r.dopo) : '') +
+        (r.verifica && r.verifica.feed ? '<br><b>Verifica:</b> feed valido, ' + r.verifica.voci + ' voci' : '') +
+        (r.avviso ? '<br><br><b>Nota:</b> ' + esc(r.avviso) : '') + '</div>' +
+        '<div class="cru-azs"><button class="cru-btn acc" type="button" id="cruConferma" onclick="OC_CRU.conferma()">Confermo</button><button class="cru-btn" type="button" onclick="OC_CRU.chiudi()">Lascio stare</button></div>';
+    }, function (e) { $('cruOvEsito').innerHTML = '<p class="cru-err">' + esc(e && e.message) + '</p>'; });
+  }
+  /** La prova di lettura non modifica nulla, ma resta nel registro. */
+  function registraProva(z) {
+    chiama('cruscottoEsegui', [tok(), z, true], function () { ricaricaInterventi(); }, function () {});
+  }
+  function conferma() {
+    var b = $('cruConferma'); if (b) { b.disabled = true; b.textContent = 'In corso…'; }
+    chiama('cruscottoEsegui', [tok(), stato.azione, true], function (r) {
+      $('cruOvEsito').innerHTML = (r && r.ok)
+        ? '<div class="cru-box"><b>Fatto.</b> ' + esc(r.messaggio || r.descrizione || '') + (r.idIntervento ? '<br>Registrato come ' + esc(r.idIntervento) + (r.annulla ? ': si può annullare da «Interventi recenti».' : '.') : '') + '</div>'
+        : '<p class="cru-err">' + esc((r && r.error) || 'Non riuscito') + '</p>';
+      ricaricaInterventi();
+    }, function (e) { $('cruOvEsito').innerHTML = '<p class="cru-err">' + esc(e && e.message) + '</p>'; });
+  }
+  function annulla(id) {
+    if (!confirm('Rimetto com\'era prima l\'intervento ' + id + '?')) return;
+    chiama('cruscottoAnnulla', [tok(), id], function (r) {
+      if (!r || !r.ok) alert((r && r.error) || 'Annullamento non riuscito');
+      ricaricaInterventi();
+    });
+  }
+  function ricaricaInterventi() {
+    chiama('cruscottoLeggi', [tok()], function (r) { if (r && r.ok !== false) { stato.dati = r; disegna(r); } }, function () {});
+  }
+  function chiudi() { $('cruOv').classList.remove('aperto'); }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('cruOv') && $('cruOv').classList.contains('aperto')) chiudi(); });
+
+  return { verificaTab: verificaTab, apri: apri, aggiorna: aggiorna, intervieni: intervieni, scegli: scegli, anteprima: anteprima, conferma: conferma, annulla: annulla, chiudi: chiudi };
+})();
+
+// v4.62.0 — «Progettazione AI» (menu laterale, solo admin): apre Progetti Sinopia
+(function () {
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function ov() {
+    var o = document.getElementById('paiOv');
+    if (o) return o;
+    o = document.createElement('div');
+    o.id = 'paiOv'; o.className = 'pai-ov';
+    o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'paiTit');
+    o.innerHTML = '<div class="pai-win"><button class="cru-x" type="button" aria-label="Chiudi" onclick="OC_PAI.chiudi()">×</button>' +
+      '<h3 id="paiTit">Progettazione AI</h3><div id="paiCorpo"><p>Preparo i collegamenti…</p></div></div>';
+    o.addEventListener('click', function (e) { if (e.target === o) chiudi(); });
+    document.body.appendChild(o);
+    return o;
+  }
+  function chiudi() { var o = document.getElementById('paiOv'); if (o) o.classList.remove('aperto'); }
+  function disegna(r) {
+    var c = document.getElementById('paiCorpo');
+    if (!r || r.ok === false) { c.innerHTML = '<p class="cru-err">' + esc((r && r.error) === 'forbidden' ? 'Riservato agli amministratori.' : 'Collegamento non disponibile.') + '</p>'; return; }
+    c.innerHTML = '<p>La piattaforma «Progetti Sinopia» si apre in una scheda nuova. L\'Osservatorio resta aperto qui.</p>' +
+      '<a class="pai-scelta pri" href="' + esc(r.condivisa) + '" target="_blank" rel="noopener"><b>Apri Progetti Sinopia</b><span>Versione condivisa, da qualsiasi computer (serve l\'accesso a Claude).</span></a>' +
+      '<a class="pai-scelta" href="' + esc(r.locale) + '" target="_blank" rel="noopener"><b>Versione su questo PC</b><span>Prima avvii la piattaforma: doppio clic su «Avvia piattaforma» nella cartella «Piattaforma progettazione». Se la cartella non c\'è, va scaricata e installata.</span></a>';
+  }
+  function apri() {
+    ov().classList.add('aperto');
+    var tok = (window.OC_SESSION && window.OC_SESSION.token) || null;
+    if (typeof google === 'undefined' || !google.script || !google.script.run) { disegna({ ok: false }); return; }
+    google.script.run.withSuccessHandler(disegna).withFailureHandler(function () { disegna({ ok: false }); }).progettazioneLink(tok);
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('[data-action="apriProgettazione"]');
+    if (!el || el.hidden) return;
+    e.preventDefault(); e.stopPropagation();
+    apri();
+  }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') chiudi(); });
+  window.OC_PAI = { apri: apri, chiudi: chiudi };
+})();
+</script>

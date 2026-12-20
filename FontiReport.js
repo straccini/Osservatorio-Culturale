@@ -179,9 +179,28 @@ function _frBandiLink_() {
 // #2 — auto-iscrizione di un feed RSS news verificato (chiamata dal discovery)
 // Gate: HTTP 200 + contenuto RSS + non già presente. Audit in Note.
 // ----------------------------------------------------------------------------
+// v4.56.1 (audit P0-3) — filtro URL prima del fetch: solo http(s) verso host pubblici.
+// Rifiuta credenziali nell'URL, localhost/.internal/.local, nomi senza dominio,
+// IP letterali privati/loopback/link-local (169.254 = metadata), IPv6 letterali e IP in forme numeriche strane.
+function _frUrlFeedAmmesso_(url) {
+  var m = /^https?:\/\/([^\/?#]+)/i.exec(String(url || '').trim());
+  if (!m || m[1].indexOf('@') >= 0 || m[1].charAt(0) === '[') return false;
+  var host = m[1].replace(/:\d+$/, '').replace(/\.$/, '').toLowerCase();
+  if (!host || host.indexOf('.') < 0 || host === 'localhost' || /\.(localhost|internal|local)$/.test(host)) return false;
+  var ip = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ip) {
+    var a = +ip[1], b = +ip[2];
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127));
+  }
+  return !/^[0-9.]+$/.test(host) && !/^0x/i.test(host);
+}
+
 function fontiAggiungiFeedVerificato(url, nome, ambito, gruppo) {
+  if (!_ocSoloInterno_()) return _ocVietato_('fontiAggiungiFeedVerificato'); // v4.56.1 audit P0-3: era pubblica
   try {
     if (!url || !/^https?:\/\//i.test(url)) return { ok: false, error: 'URL non valido' };
+    if (!_frUrlFeedAmmesso_(url)) return { ok: false, error: 'URL non ammesso (host privato o non valido)' };
     var sh = (typeof _qaSheet_ === 'function') ? _qaSheet_('FontiFeed') : getMainSS().getSheetByName('FontiFeed');
     if (!sh) return { ok: false, error: 'FontiFeed assente' };
     var v = sh.getDataRange().getValues(); var h = v[0];
@@ -229,6 +248,59 @@ function fontiAggiungiBatch() {
   });
   var aggiunte = esiti.filter(function(e) { return e.esito === 'AGGIUNTA'; }).length;
   Logger.log('fontiAggiungiBatch: ' + aggiunte + '/' + candidati.length + ' aggiunte\n' + JSON.stringify(esiti, null, 2));
+  return { ok: true, aggiunte: aggiunte, totale: candidati.length, esiti: esiti };
+}
+
+/**
+ * v4.61.4 — Feed delle istituzioni di riferimento (Fitzcarraldo, Fondazione Scuola Patrimonio,
+ * ANCI, Symbola, Federculture), verificati uno per uno l'08/12/2026 (HTTP 200 + RSS valido).
+ * Mancavano proprio i feed più utili: le ricerche Symbola (non la rassegna di /feed/), le aree
+ * ANCI Cultura e turismo e Piccoli comuni, l'Osservatorio Culturale del Piemonte (ricerche
+ * Fitzcarraldo), il Rapporto annuale Federculture. CoopCulture non ha feed: non è inclusa.
+ * Da eseguire UNA volta dall'editor. Scrive nel RegistroFonti (categoria news), il registro
+ * unico letto dagli scanner: il vecchio foglio FontiFeed non esiste più (v4.61.5, prima la
+ * funzione falliva con «FontiFeed assente»). Ogni candidato è ritestato (HTTP 200 + RSS) e
+ * saltato se l'URL è già nel registro, quindi rilanciarla non crea doppioni.
+ */
+function fontiAggiungiBatchIstituzioni() {
+  if (typeof _ocSoloInterno_ === 'function' && !_ocSoloInterno_()) return _ocVietato_('fontiAggiungiBatchIstituzioni');
+  var sh = _rfSheet_(false);
+  if (!sh) return { ok: false, error: 'RegistroFonti assente' };
+  var header = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim(); });
+  var presenti = _rfIndiceUrl_(sh);
+  var etichetta = function (n) { return (typeof AMBITO_LABEL !== 'undefined' && AMBITO_LABEL[n]) ? AMBITO_LABEL[n] : ''; };
+  var candidati = [
+    { url: 'https://symbola.net/feed/?post_type=ricerca',                                        nome: 'Fondazione Symbola - Ricerche',          ambito: 5 },
+    { url: 'https://www.anci.it/category/aree-tematiche/cultura-e-turismo/feed/',                nome: 'ANCI - Cultura e turismo',               ambito: 4 },
+    { url: 'https://www.anci.it/category/aree-tematiche/piccoli-comuni-e-gestioni-associate/feed/', nome: 'ANCI - Piccoli comuni',              ambito: 4 },
+    { url: 'https://www.ocp.piemonte.it/feed/',                                                  nome: 'Osservatorio Culturale del Piemonte',    ambito: 4 },
+    { url: 'https://www.federculture.it/category/rapporto-annuale-edizioni/feed/',               nome: 'Federculture - Rapporto annuale',        ambito: 5 },
+    { url: 'https://www.fitzcarraldo.it/feed/',                                                  nome: 'Fondazione Fitzcarraldo',                ambito: 4 },
+    { url: 'https://www.fondazionescuolapatrimonio.it/categoria/editoria/feed/',                 nome: 'Fondazione Scuola Patrimonio - Editoria', ambito: 1 }
+  ];
+  var righe = [];
+  var esiti = candidati.map(function(c) {
+    try {
+      if (presenti[_rfNorm_(c.url)]) return { nome: c.nome, esito: 'saltata: già presente' };
+      var resp = UrlFetchApp.fetch(c.url, { muteHttpExceptions: true, followRedirects: true,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Feedfetcher/4.0)' } });
+      if (resp.getResponseCode() !== 200) return { nome: c.nome, esito: 'saltata: HTTP ' + resp.getResponseCode() };
+      var ct = resp.getContentText('UTF-8') || '';
+      if (ct.indexOf('<rss') < 0 && ct.indexOf('<feed') < 0) return { nome: c.nome, esito: 'saltata: non è un feed RSS' };
+      var sito = (/^https?:\/\/[^\/]+/i.exec(c.url) || [''])[0];
+      righe.push(_rfRiga_(header, {
+        id: 'RF' + Date.now() + righe.length, categoria: 'news', nome: c.nome, ente: c.nome.split(' - ')[0],
+        urlFeed: c.url, urlSito: sito, formato: 'rss', lingua: 'it', copertura: 'nazionale', tier: 'A',
+        priorita: 1, ambiti: etichetta(c.ambito), stato: 'attiva', origine: 'istituzioni-2026-12',
+        note: 'v4.61.4 — feed verificato l\'08/12/2026'
+      }));
+      presenti[_rfNorm_(c.url)] = true;
+      return { nome: c.nome, esito: 'AGGIUNTA' };
+    } catch (e) { return { nome: c.nome, esito: 'saltata: ' + e.message }; }
+  });
+  if (righe.length) sh.getRange(sh.getLastRow() + 1, 1, righe.length, header.length).setValues(righe);
+  var aggiunte = righe.length;
+  Logger.log('fontiAggiungiBatchIstituzioni: ' + aggiunte + '/' + candidati.length + ' aggiunte\n' + JSON.stringify(esiti, null, 2));
   return { ok: true, aggiunte: aggiunte, totale: candidati.length, esiti: esiti };
 }
 

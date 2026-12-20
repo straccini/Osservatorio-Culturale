@@ -189,7 +189,7 @@ function trStatoApprovatori(token) {
     riccardo: p.getProperty(TR_PROP_CHAT_RICCARDO) || '(non configurato)',
     redattoriAbilitati: p.getProperty('OC_EDITOR_EMAILS') || '(nessuno)',
     nota: 'Gli approvatori Telegram ricevono la proposta con i link Pubblica/Scarta. ' +
-          'I redattori in OC_EDITOR_EMAILS possono agire anche dall\'app, sezione Segnalazioni.'
+          'I redattori in OC_EDITOR_EMAILS possono agire anche dall\'app, Impostazioni > Trend in evidenza.'
   };
 }
 

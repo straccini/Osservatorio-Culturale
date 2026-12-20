@@ -220,6 +220,7 @@ function _aspPublishLI_(testo) {
  * @param {Object} [opts] { cap:number (default 3), soloPonte:bool }
  */
 function socialPubblicaApprovati(opts) {
+  if (!_ocSoloInterno_()) return _ocVietato_('socialPubblicaApprovati'); // v4.28.64 SEC
   opts = opts || {};
   var cap = (opts.cap === undefined) ? 3 : Number(opts.cap);
   var rep = { ok: true, esaminati: 0, pubblicatiIG: 0, pubblicatiLI: 0, ponte: 0, errori: [] };

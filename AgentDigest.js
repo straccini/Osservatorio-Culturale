@@ -28,7 +28,14 @@ var AGENT_DELIVERY_HEADERS = ['ID', 'Email', 'AgenteID', 'AgenteCodice', 'Data',
  * Verifica quali agenti devono inviare oggi e lancia l'invio per ciascuno.
  * Da installare come trigger giornaliero (07:00).
  */
-function sendAgentEmails() {
+function sendAgentEmails(e) {
+  // v4.55.0 PRIVACY — invio di massa: solo admin (token), proprietario, chiamata fidata o trigger reale.
+  var tok = (typeof e === 'string') ? e : (e && e.token);
+  if (!_ocSoloInterno_(tok) && !_ocDaTrigger_(e)) return _ocVietato_('sendAgentEmails');
+  return _sendAgentEmails_();
+}
+
+function _sendAgentEmails_() {
   var today = new Date();
   var results = [];
 
@@ -100,6 +107,8 @@ function _sendForAgent_(agenteId, opts) {
 
     destinatari.forEach(function(dest) {
       try {
+        // v4.28.65 GDPR — mai ai disiscritti
+        if (typeof _ocEDisiscritto_ === 'function' && _ocEDisiscritto_(dest.email)) return;
         if (typeof _digestWasRecentlySent_ === 'function' && _digestWasRecentlySent_(dest.email)) {
           Logger.log('[DIGEST] Skip (dedup): ' + dest.email);
           return;
@@ -110,6 +119,10 @@ function _sendForAgent_(agenteId, opts) {
         // tutti i destinatari di questo giro vedono lo stesso bacino).
         if (relevant && relevant.ok && typeof ddFilterNotSent === 'function') {
           relevant.items = ddFilterNotSent('profilati', 'item', relevant.items);
+        }
+        // v4.28.68 — SUPERVISIONE: contenuti degli agenti (profilati) controllati uno a uno
+        if (relevant && relevant.ok && typeof _pertControllaDigest_ === 'function') {
+          relevant.items = _pertControllaDigest_(relevant.items, 'profilati', 'agente ' + agenteId);
         }
         if (!relevant.ok || relevant.items.length === 0) return;
 
@@ -135,8 +148,8 @@ function _sendForAgent_(agenteId, opts) {
           }
 
           // CRM hook
-          if (typeof crm_recordEvent === 'function') {
-            crm_recordEvent(dest.responseId || dest.email, 'digest_sent', 1, { agente: agent.codice });
+          if (typeof crm_recordEvent_ === 'function') {
+            crm_recordEvent_(dest.responseId || dest.email, 'digest_sent', 1, { agente: agent.codice });
           }
           _ddAgentItems = _ddAgentItems.concat(relevant.items); // v4.27.48
         }
@@ -279,7 +292,7 @@ function _buildAgentEmailHtml_(agent, items, dest, museo) {
     + 'Ricevi questa email in base al tuo profilo MuseMu Matrix.</p>';
   // Unsubscribe link (HMAC-signed)
   if (dest.email && typeof _digestUnsubFooter_ === 'function') {
-    html += _digestUnsubFooter_(dest.email, { style: 'standard' });
+    html += _digestUnsubFooter_(dest.email, { style: 'standard', canale: 'agenti' });
   }
   // Link modifica preferenze
   if (appUrl) {

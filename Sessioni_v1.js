@@ -23,8 +23,8 @@
  *  Endpoint pubblici (chiamabili da frontend o GAS editor):
  *    createSessione(email, source)             → magic-link
  *    validaSessione(token)                     → {livello, email, giorniResidui, permanente}
- *    getSessioneByEmail(email)                 → ricerca esistente
- *    upgradeAPermanente(email)                 → quando si completa Matrix
+ *    _getSessioneByEmail_(email)              → ricerca esistente
+ *    _upgradeAPermanente_(email)              → quando si completa Matrix
  *    cleanupSessioniScadute()                  → cron giornaliero
  *    setupSessioniSheet()                      → admin one-shot
  * ============================================================================
@@ -51,7 +51,25 @@ var OC_SESSIONE_DURATA_TEMPORANEA_GG = 7; // @deprecated v4.18.47
  * @param {string} source - 'matrix' | 'prenotazione' | 'manual_admin'
  * @return {Object} { ok, token, magicLink, livello, permanente, scadenza }
  */
+/**
+ * v4.28.64 SEC — Versione PUBBLICA (google.script.run): unico uso dal frontend
+ * è la conferma dopo la registrazione. Non restituisce MAI token né magic link
+ * (prima restituiva il token della sessione esistente di qualsiasi email →
+ * presa di controllo dell'account). Il link arriva solo via email.
+ */
 function createSessione(email, source) {
+  if (String(source || '').toLowerCase() !== 'registrazione') return { ok:false, error:'source non autorizzata' };
+  var r = _createSessione_(email, 'registrazione');
+  return { ok: !!(r && r.ok), error: r && r.error, message: 'magic_link_inviato' };
+}
+
+/**
+ * Implementazione interna (solo server). Restituisce token/magicLink al
+ * chiamante server-side; `nuova` = true se la sessione è stata creata ora.
+ * NB: i chiamanti che rispondono al client devono esporre il magicLink solo
+ * quando `nuova` è true (altrimenti consegnerebbero la sessione di un altro).
+ */
+function _createSessione_(email, source) {
   try {
     if (!email || !String(email).trim()) return { ok:false, error:'email_mancante' };
     email = String(email).trim().toLowerCase();
@@ -98,6 +116,7 @@ function createSessione(email, source) {
         livello: 1,
         permanente: true,
         scadenza: null,
+        nuova: false,
         message: 'sessione esistente aggiornata'
       };
     }
@@ -130,7 +149,8 @@ function createSessione(email, source) {
       magicLink: magicUrl,
       livello: 1,
       permanente: true,
-      scadenza: null
+      scadenza: null,
+      nuova: true
     };
   } catch(e) {
     Logger.log('createSessione errore: ' + e.message);
@@ -324,11 +344,22 @@ function statoLoginPubblico() {
   return { ok:true, enabled: isPublicLoginEnabled_() };
 }
 
+/** v4.58.0 — ogni richiesta di accesso finisce nel registro AccessiLog (controllo del mattino). */
 function loginConEmail(email) {
+  var r = _loginConEmailCore_(email);
+  if (typeof _ocLogAccesso_ === 'function') _ocLogAccesso_(email, r, 'login');
+  return r;
+}
+
+function _loginConEmailCore_(email) {
   try {
     if (!email || !String(email).trim()) return { ok:false, error:'email_mancante' };
     email = String(email).trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok:false, error:'email_non_valida' };
+    // v4.55.0 PRIVACY — limite tentativi: il login invia un'email e rivela se un indirizzo è registrato
+    if (_rateLimited_('login_' + email.substring(0, 120), 5, 3600) || _rateLimited_('login_tot', 200, 3600)) {
+      return { ok:false, error:'troppe_richieste', message:'Troppe richieste di accesso. Riprova tra un\'ora.' };
+    }
 
     // Cerca nel foglio Utenti
     var utente = (typeof getUtenteByEmail_ === 'function') ? getUtenteByEmail_(email) : null;
@@ -393,25 +424,21 @@ function loginConEmail(email) {
       ]);
     }
 
-    // v4.22 — Admin/editor: login diretto (token restituito). Utenti normali: solo magic link email.
-    if (livello >= 2) {
-      // Admin/editor: accesso diretto senza magic link
-      Logger.log('[AUTH] loginConEmail DIRETTO (admin/editor): ' + email + ' livello=' + livello);
-      return {
-        ok: true,
-        token: token,
-        livello: livello,
-        email: email,
-        nome: utente.nome || email.split('@')[0],
-        ruolo: utente.ruolo || 'admin',
-        permanente: true,
-        matrixCompletato: !!(existing && existing.matrix_completato),
-        directLogin: true
-      };
-    }
-    // Utenti normali: magic link via email (token NON restituito)
+    // v4.28.64 SEC — anche admin/editor ricevono SOLO il magic link via email.
+    // Prima il token admin veniva restituito a chiunque digitasse un'email in
+    // lista admin (presa di controllo anonima). La sessione resta permanente:
+    // il link serve solo al primo accesso da un nuovo browser.
+    // Magic link via email (token NON restituito)
     var magicUrl = _buildMagicLink_(token);
-    _sendMagicLinkEmail_(email, magicUrl, 'login', true, null);
+    // v4.57.3 — l'invio può fallire (quota Gmail giornaliera esaurita): se l'email
+    // non parte NON dichiarare "link inviato", altrimenti il lettore resta in un
+    // vicolo cieco (aspetta un link che non arriva e riprova bruciando il rate
+    // limit). Il frontend mappa già 'quota_email' e 'invio_email' a un messaggio.
+    var _sm = _sendMagicLinkEmail_(email, magicUrl, 'login', true, null);
+    if (!_sm || _sm.ok === false) {
+      Logger.log('[AUTH] loginConEmail invio NON riuscito (' + ((_sm && _sm.error) || 'ignoto') + '): ' + email);
+      return { ok:false, error: (_sm && _sm.error) || 'invio_email' };
+    }
     Logger.log('[AUTH] loginConEmail magic-link inviato: ' + email);
     return {
       ok: true,
@@ -423,6 +450,78 @@ function loginConEmail(email) {
     Logger.log('loginConEmail errore: ' + e.message);
     return { ok:false, error: e.message };
   }
+}
+
+/**
+ * v4.57.4 — Ingresso unico dal riquadro "Entra" (login = registrazione).
+ * Prima il riquadro chiamava solo loginConEmail: chi non era nel foglio Utenti
+ * riceveva "Non riusciamo a registrarti ora" (la registrazione promessa non
+ * avveniva) e chi era già iscritto doveva comunque spuntare l'informativa.
+ * Ora:
+ *  - utente attivo                  -> link di accesso, nessuna spunta richiesta;
+ *  - già iscritto altrove (newsletter, preferenze privacy, prenotazioni) o in
+ *    attesa (pending)               -> registrato/attivato come lettore senza
+ *                                      ripetere il consenso (già dato);
+ *  - indirizzo nuovo                -> serve la spunta dell'informativa
+ *                                      (verificata anche qui, lato server).
+ * Sospesi e rifiutati restano bloccati.
+ */
+function entraORegistrati(email, nome, consensoPrivacy) {
+  var r = _entraORegistratiCore_(email, nome, consensoPrivacy);
+  if (typeof _ocLogAccesso_ === 'function') _ocLogAccesso_(email, r, 'entra');
+  return r;
+}
+
+function _entraORegistratiCore_(email, nome, consensoPrivacy) {
+  var segna = function (fonte) { try { if (typeof _ocUtentiSegnaPrivacy_ === 'function') _ocUtentiSegnaPrivacy_(email, fonte); } catch (_) {} };
+  var r = _loginConEmailCore_(email);
+  if (r && r.ok) {
+    if (consensoPrivacy) segna('ingresso');   // v4.58.0 — un attivo che spunta l'informativa: la registriamo
+    return r;
+  }
+  var err = r && r.error;
+  var stato = String((r && r.stato) || '').toLowerCase();
+  var pending = (err === 'account_non_attivo' && stato === 'pending');
+  // v4.58.0 — scollegato (2 solleciti privacy senza risposta): rientra solo spuntando l'informativa
+  var scollegato = (err === 'account_non_attivo' && stato === 'scollegato');
+  if (err !== 'email_non_registrata' && !pending && !scollegato) return r;
+
+  email = String(email || '').trim().toLowerCase();
+  var giaIscritto = !scollegato && (pending || _ocGiaIscritto_(email));
+  if (!consensoPrivacy && !giaIscritto) return { ok:false, error:'serve_consenso', stato: stato || undefined };
+
+  var reg = _autoRegisterUser_(email, String(nome || '').trim(), giaIscritto ? 'ingresso-iscritto' : 'ingresso', { newsletter:false, noWelcome:true });
+  if (!reg || !reg.ok) return reg || { ok:false, error:'registrazione' };
+  Logger.log('[AUTH] entraORegistrati: ' + (reg.action || '') + ' ' + email + (giaIscritto ? ' (già iscritto)' : ''));
+  segna(consensoPrivacy ? 'ingresso' : 'ingresso-iscritto');
+  return _loginConEmailCore_(email);
+}
+
+/** v4.57.4 — L'indirizzo ha già un rapporto con l'Osservatorio (consenso già raccolto)? */
+function _ocGiaIscritto_(email) {
+  email = String(email || '').trim().toLowerCase();
+  if (!email) return false;
+  var ss;
+  try { ss = getMainSS(); } catch (e) { return false; }
+  var fogli = [
+    { nome: (typeof SH !== 'undefined' && SH.MAILING) || 'MailingList', col: 'Email' },
+    { nome: 'PreferenzePrivacy', col: 'email' },
+    { nome: 'RichiestePrenotazione', col: 'email' }
+  ];
+  for (var f = 0; f < fogli.length; f++) {
+    try {
+      var sh = ss.getSheetByName(fogli[f].nome);
+      if (!sh || sh.getLastRow() < 2) continue;
+      var h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(function (x) { return String(x || '').trim().toLowerCase(); });
+      var c = h.indexOf(fogli[f].col.toLowerCase());
+      if (c < 0) continue;
+      var vals = sh.getRange(2, c + 1, sh.getLastRow() - 1, 1).getValues();
+      for (var i = 0; i < vals.length; i++) {
+        if (String(vals[i][0] || '').trim().toLowerCase() === email) return true;
+      }
+    } catch (e) { Logger.log('_ocGiaIscritto_ ' + fogli[f].nome + ': ' + e.message); }
+  }
+  return false;
 }
 
 /**
@@ -453,7 +552,7 @@ function invalidaSessione(token) {
  * @param {string} email
  * @return {Object} {ok, upgraded, newSession?, magicLink}
  */
-function upgradeAPermanente(email) {
+function _upgradeAPermanente_(email) { // v4.28.64 SEC — interna: restituisce il magic link della sessione
   try {
     if (!email) return { ok:false, error:'email_mancante' };
     email = String(email).trim().toLowerCase();
@@ -475,8 +574,8 @@ function upgradeAPermanente(email) {
       return { ok:true, upgraded:true, magicLink:_buildMagicLink_(sess.token) };
     }
     // Non esiste: crea nuova sessione permanente con source='matrix'
-    var r = createSessione(email, 'matrix');
-    return { ok:r.ok, upgraded:false, newSession:true, magicLink:r.magicLink };
+    var r = _createSessione_(email, 'matrix');
+    return { ok:r.ok, upgraded:false, newSession:!!r.nuova, magicLink:r.magicLink };
   } catch(e) { return { ok:false, error: e.message }; }
 }
 
@@ -890,7 +989,7 @@ function updateDigestPreferences(token, prefs) {
  * Cerca sessione per email (utility per altri moduli).
  * @return {Object|null}
  */
-function getSessioneByEmail(email) {
+function _getSessioneByEmail_(email) {
   if (!email) return null;
   try {
     var sh = _getOrCreateSessioniSheet_();
@@ -1054,7 +1153,7 @@ function testMagicLinkE2E(opts, token) {
       var oldSendFn = _sendMagicLinkEmail_;
       // Override globale temporaneo (non funziona in GAS — meglio non bypassare).
       // Alternativa: chiamiamo direttamente, MailApp ha limite 100/giorno, ok per 1 test
-      createResult = createSessione(emailTest, 'manual_admin');
+      createResult = _createSessione_(emailTest, 'manual_admin');
       return {
         ok: createResult.ok,
         token_creato: createResult.token,
@@ -1063,7 +1162,7 @@ function testMagicLinkE2E(opts, token) {
         emailInviata: 'sì (anche in dryRun, perché MailApp non si può disabilitare)'
       };
     }
-    createResult = createSessione(emailTest, 'manual_admin');
+    createResult = _createSessione_(emailTest, 'manual_admin');
     return {
       ok: createResult.ok,
       token_creato: createResult.token,
@@ -1116,7 +1215,7 @@ function testMagicLinkE2E(opts, token) {
 
   // STEP 8: simula upgradeAPermanente
   step('8_upgradeAPermanente', function() {
-    var upg = upgradeAPermanente(emailTest);
+    var upg = _upgradeAPermanente_(emailTest);
     return {
       ok: upg.ok,
       upgraded: upg.upgraded,
@@ -1257,7 +1356,7 @@ function _sendMagicLinkEmail_(email, magicUrl, source, permanente, scadenza) {
       // Body
       + '<tr><td style="padding:32px">'
       + '<h1 style="font-family:Georgia,serif;font-weight:500;font-size:22px;line-height:1.3;color:#3A2818;margin:0 0 18px">La tua area Sinopia è pronta</h1>'
-      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">Grazie per il tuo ' + sourceLabel + '. Da ora hai accesso completo a Sinopia: tutti i bandi, news, podcast, video e libri dell\'Osservatorio Culturale, oltre alla tua area personale.</p>'
+      + '<p style="font-size:15px;line-height:1.6;color:#5C4332;margin:0 0 14px">Grazie per il tuo ' + sourceLabel + '. Da ora hai accesso completo a Sinopia: tutte le news, i bandi, i podcast, i video e i libri dell\'Osservatorio Culturale, oltre alla tua area personale.</p>'
       + '<p style="font-size:13.5px;line-height:1.6;color:#5C4332;margin:0 0 26px">' + scadenzaTesto + '</p>'
       // CTA
       + '<table cellpadding="0" cellspacing="0" style="margin:0 auto 26px"><tr><td style="background:#8B3A1F;border-radius:8px">'
@@ -1300,8 +1399,10 @@ function _sendMagicLinkEmail_(email, magicUrl, source, permanente, scadenza) {
       name: 'Sinopia · Osservatorio Culturale'
     });
     Logger.log('Magic-link email inviata a ' + email);
+    return { ok: true };
   } catch(e) {
     Logger.log('_sendMagicLinkEmail_ errore: ' + e.message);
+    return { ok: false, error: 'invio_email' };
   }
 }
 

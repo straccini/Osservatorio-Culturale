@@ -103,6 +103,10 @@
   --border:var(--rule);
   --border-strong:var(--rule-2);
   --ink-2-alias:var(--ink-2);
+  /* v5 Fase 1 (19/10/2026) — token richiamati da Index.html ma mai dichiarati */
+  --line:var(--rule);
+  --sinopia:var(--accent);
+  --cobalt-light:var(--cobalt-soft);
 
   /* v4.28.36: token mancanti — usati in sidebar hamburger e dark mode */
   --paper-1:var(--paper);
@@ -1319,6 +1323,12 @@ body.is-home-page .topbar-search{display:none}
 .br-menu button{display:block;width:100%;text-align:left;border:none;background:transparent;color:var(--ink-2);padding:9px 14px;font-size:13px;cursor:pointer;font-family:inherit}
 .br-menu button:hover{background:var(--accent-soft)}
 .br-menu .br-menu-del{color:var(--accent);border-top:1px solid var(--rule)}
+/* v4.48.0 — azioni a icone visibili (sostituiscono il menu a tre puntini) */
+.br-acts-icons{display:flex;gap:4px;flex-shrink:0;align-items:center}
+.br-ico{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--rule);background:transparent;color:var(--ink-3);border-radius:8px;width:34px;height:32px;font-size:16px;line-height:1;cursor:pointer;padding:0;font-family:inherit}
+.br-ico:hover{border-color:var(--ink-3);color:var(--ink);background:var(--accent-soft)}
+.br-ico-rac[data-rac-on="1"]{color:var(--accent);border-color:var(--accent)}
+.br-ico-del:hover{color:var(--accent);border-color:var(--accent)}
 /* etichette righe filtri avanzati (struttura modello v4) */
 .bfa-lab{font-size:10px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--ink-3);min-width:96px}
 @media(max-width:700px){ .bfa-lab{min-width:100%} }
@@ -3511,7 +3521,7 @@ button:focus-visible:not(.btn):not(.br-act):not(.nav-item):not(.filter-chip):not
 }
 
 /* ==========================================================
-   HOME LIST ROW — bandi, news, podcast in lista riga
+   HOME LIST ROW — news, bandi, podcast in lista riga
    ========================================================== */
 .home-list-row {
   display: grid;
@@ -4374,4 +4384,28 @@ button:focus-visible:not(.btn):not(.br-act):not(.nav-item):not(.filter-chip):not
   background-color:var(--surface);
 }
 
+
+/* v4.31.2 — toolbar Radar Bandi: stili spostati dal markup inline alle classi bt-* (valori identici).
+   La shell v5 li ridefinisce in ComponentsV5 senza !important. */
+#bandiVistaRow .bt-seg{display:inline-flex;border:1.5px solid var(--cobalt);border-radius:999px;overflow:hidden}
+#bandiVistaRow .bt-seg-btn{border:none;background:transparent;color:var(--cobalt);font-size:12.5px;font-weight:700;padding:6px 16px;cursor:pointer;font-family:inherit}
+#bandiVistaRow .bt-seg-btn-anim{transition:background .2s,color .2s}
+#bandiVistaRow .bt-seg-btn-sep{border-left:1.5px solid var(--cobalt)}
+#bandiVistaRow .bt-chips{display:inline-flex;gap:0;margin-left:auto;border:1.5px solid var(--rule-2);border-radius:999px;overflow:hidden}
+#bandiVistaRow .bt-chip.filter-chip{border:none;border-radius:0;margin:0;background:transparent;color:var(--ink-2);font-size:12px;font-weight:600;padding:6px 14px;cursor:pointer;font-family:inherit}
+#bandiVistaRow .bt-chip-sep.filter-chip{border-left:1px solid var(--rule-2)}
+#bandiVistaRow .bt-more{border:1.5px solid var(--rule-2);background:transparent;color:var(--ink-3);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+
+/* v4.37.3 — Carosello Social Wall (home + pagina) */
+.sw-car{ position:relative; margin:8px 0 10px; }
+.sw-car-track{ display:flex; gap:14px; overflow-x:auto; scroll-behavior:smooth; padding:4px 2px 14px; }
+.sw-car-track::-webkit-scrollbar{ height:8px; }
+.sw-car-track::-webkit-scrollbar-thumb{ background:var(--rule-2); border-radius:4px; }
+.sw-car-track > .sw-tile{ flex:0 0 262px; width:262px; }
+.sw-car-all{ flex:0 0 130px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; border:1px dashed var(--rule-2); border-radius:12px; cursor:pointer; color:var(--accent); font-weight:600; font-size:14px; background:var(--paper); }
+.sw-car-all .arr{ font-size:22px; }
+.sw-car-arrow{ position:absolute; top:36%; z-index:3; width:36px; height:36px; border-radius:50%; border:1px solid var(--rule); background:var(--paper); color:var(--ink-2); cursor:pointer; display:flex; align-items:center; justify-content:center; font-size:22px; line-height:1; box-shadow:0 2px 10px rgba(0,0,0,.12); }
+.sw-car-arrow.prev{ left:-8px; }
+.sw-car-arrow.next{ right:-8px; }
+@media (max-width:640px){ .sw-car-arrow{ display:none; } }
 </style>

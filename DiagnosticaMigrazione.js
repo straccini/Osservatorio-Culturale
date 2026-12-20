@@ -255,7 +255,8 @@ function diagUtentiSheets() {
  * v4.25.15 — Corregge OptInMatrix: true SOLO per email in ContactsMatrix.
  * Rimuove OptInMatrix=true per utenti che sono solo in ProfiliPro/Sessioni.
  */
-function correggiOptInMatrix() {
+function correggiOptInMatrix(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('correggiOptInMatrix'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('=== CORREGGI OptInMatrix ===');
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
 
@@ -332,7 +333,8 @@ function diagUtentiOptIn() {
  * 2. Aggiunge gli utenti mancanti
  * 3. Aggiorna OptInMatrix=true per chi ha compilato Matrix
  */
-function recuperaProfilati() {
+function recuperaProfilati(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('recuperaProfilati'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   Logger.log('=== RECUPERA PROFILATI ===');
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
 

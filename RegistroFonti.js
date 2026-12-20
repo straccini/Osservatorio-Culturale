@@ -418,16 +418,17 @@ function rfConfronto() {
     // produzione legge i fogli legacy, quindi confrontare con _ffReadFromFeed_
     // darebbe un verde falso. Si usa getFeedSources neutralizzando SOLO il
     // flag registro, così la baseline è davvero ciò che gira adesso.
-    var props = PropertiesService.getScriptProperties();
-    var flagPrec = props.getProperty(RF_FLAG_PROP);
+    // v4.62.1 — SOLA LETTURA: prima si spegneva davvero USE_REGISTRO_FONTI
+    // per qualche istante (pagina pubblica ?diag=confronto): uno scanner in
+    // corso poteva trovare 0 fonti, e due confronti simultanei potevano
+    // lasciare il registro spento. Ora si chiede a getFeedSources di
+    // ignorare il registro senza scrivere nulla.
     var vecchie = [], nuove = [];
     try {
       box.flagFontiFeed = (typeof isFontiFeedEnabled_ === 'function') ? isFontiFeedEnabled_(tipo) : null;
-      props.setProperty(RF_FLAG_PROP, 'false');       // baseline = stato attuale
-      vecchie = getFeedSources(tipo);
+      vecchie = getFeedSources(tipo, { ignoraRegistro: true });
       box.baseline = box.flagFontiFeed ? 'FontiFeed' : 'legacy';
     } catch (e) { box.errore = e.message; }
-    finally { props.setProperty(RF_FLAG_PROP, flagPrec === null ? 'false' : flagPrec); }
 
     try { nuove = rfLeggi(MAPPA[tipo]); } catch (e2) { box.errore = (box.errore || '') + ' ' + e2.message; }
     box.fontiOggi = vecchie.length;
@@ -789,3 +790,113 @@ var _rfSeedHardcoded_ = function() {
   });
   return out;
 };
+
+// ---------------------------------------------------------------------------
+// v4.28.60 — Backfill colonna 'Ambiti' per le fonti NEWS (fix filtro tematiche)
+//
+// PROBLEMA: 475 delle 500 news più recenti in Items hanno Ambito vuoto, quindi
+// il filtro "Tutte le tematiche" della pagina News esclude quasi tutto. Causa:
+// le fonti news migrate nel RegistroFonti hanno la colonna 'Ambiti' vuota
+// (il valore numerico 1-5 della migrazione è finito sotto la colonna 'Origine'
+// per un disallineamento di schema, e rfFixCampiOperativi svuota i numeri).
+//
+// La colonna 'Ambiti' contiene ETICHETTE (vedi rfFixCampiOperativi Fix 2, che
+// cancella i numeri): scriviamo quindi AMBITO_LABEL[n]. Il frontend riclassifica
+// l'etichetta col regex di _ambNum_, e saveItem la propaga alle nuove news.
+//
+// Ordine di assegnazione per ogni fonte senza ambito:
+//   1) mappa esplicita per testata (curata a mano, la più affidabile)
+//   2) parole chiave su Nome + Tematica
+//   3) valore 1-5 recuperato dalla colonna 'Origine' (curatela della migrazione)
+//   (v4.28.63: rimosso il default 1 — le fonti non classificabili restano vuote)
+// Idempotente: le etichette già presenti non vengono toccate.
+// ---------------------------------------------------------------------------
+
+var RF_AMBITI_MAPPA_FONTI = [
+  { re: /iidea|archeolab|\baiem\b/i,                                                        amb: 2 },
+  { re: /agenda dig|ai news|mit technology|we make money|culture digitali|europeana|cordis|tafter|agcult|agenziacult/i, amb: 5 },
+  { re: /symbola|federculture|fondazion|welfare|europa creativa|europafacile|anci |cultural found|coe culture/i,        amb: 4 },
+  { re: /artribune|exibart|archdaily|designboom|hyperallergic|artspecialday|frizzifrizzi|artnet|artnews|artforum|artsy|flash art|arte\.it|itinerari arte|finestre sull|giornale dell'arte|art newspaper|v&a|artefatti|domus|patrimonio culturale/i, amb: 3 }
+];
+
+/** Parole chiave su nome+tematica della fonte (specifiche prima di generiche). */
+function _rfAmbitoDaTesto_(t) {
+  var v = String(t || '').toLowerCase();
+  if (/inclusi|accessib|gaming|disabilit|\blis\b|\bcaa\b/.test(v))                         return 2;
+  if (/\bai\b|intelligenza|digital|tecnolog|innovaz|governance|fundrais/.test(v))          return 5;
+  if (/welfare|comunit|partecipaz|audience|sociale/.test(v))                               return 4;
+  if (/mostr|exhib|\barte\b|\bart\b|museo|musei|museum|patrimoni|heritage|archeolog|design|architett|cinema|teatro|music|libr|editoria|letteratur/.test(v)) return 3;
+  if (/identit|narrazion|storytelling|tendenz/.test(v))                                    return 1;
+  return 0;
+}
+
+function rfBackfillAmbiti(opts) {
+  opts = opts || {};
+  var dryRun = opts.dryRun === true;
+  var sh = _rfSheet_(false);
+  if (!sh || sh.getLastRow() < 2) return { ok: false, errore: 'RegistroFonti assente o vuoto' };
+
+  var v = sh.getDataRange().getValues();
+  var h = v[0].map(function (x) { return String(x || '').trim(); });
+  var iCat = h.indexOf('Categoria'), iNome = h.indexOf('Nome'), iAmb = h.indexOf('Ambiti'),
+      iTema = h.indexOf('Tematica'), iOrig = h.indexOf('Origine');
+  if (iCat < 0 || iNome < 0 || iAmb < 0) return { ok: false, errore: 'colonne Categoria/Nome/Ambiti assenti' };
+
+  var ricalcola = opts.ricalcola === true;
+  var rep = { ok: true, dryRun: dryRun, ricalcola: ricalcola, esaminate: 0, aggiornate: 0, invariate: 0,
+              nonClassificabili: 0, svuotate: 0,
+              perAmbito: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, esempi: [] };
+  // batch write: 1 setValues sull'intera colonna anziché N setValue (v4.28.44)
+  var colAmb = v.slice(1).map(function (row) { return [row[iAmb]]; });
+
+  for (var r = 1; r < v.length; r++) {
+    if (String(v[r][iCat] || '').toLowerCase() !== 'news') continue;
+    rep.esaminate++;
+
+    var attuale = String(v[r][iAmb] || '').trim();
+    // v4.28.63 — ricalcola: le fonti con etichetta ambito 1 possono averla avuta
+    // dal vecchio default; si rivalutano (e si svuotano se non classificabili).
+    var rivaluta = ricalcola && attuale === String(AMBITO_LABEL[1]);
+    if (attuale && !/^\d+$/.test(attuale) && !rivaluta) { rep.invariate++; continue; } // etichetta già presente
+    if (rivaluta) attuale = '';
+
+    var nome = String(v[r][iNome] || '');
+    var tema = iTema >= 0 ? String(v[r][iTema] || '') : '';
+    var orig = iOrig >= 0 ? String(v[r][iOrig] || '').trim() : '';
+
+    var n = 0;
+    if (/^[1-5]$/.test(attuale)) n = Number(attuale); // numero già in colonna → traduci in etichetta
+    if (!n) { for (var m = 0; m < RF_AMBITI_MAPPA_FONTI.length; m++) { if (RF_AMBITI_MAPPA_FONTI[m].re.test(nome)) { n = RF_AMBITI_MAPPA_FONTI[m].amb; break; } } }
+    if (!n) n = _rfAmbitoDaTesto_(nome + ' ' + tema);
+    if (!n && /^[1-5]$/.test(orig)) n = Number(orig);
+    // v4.28.63 — niente più default 1: una fonte non classificabile resta senza
+    // ambito, così saveItem classifica le sue news dal testo dell'articolo.
+    if (rivaluta && n === 1) { rep.invariate++; continue; }
+    if (rivaluta && !n) {
+      colAmb[r - 1] = [''];
+      rep.aggiornate++; rep.svuotate++;
+      if (rep.esempi.length < 12) rep.esempi.push(nome + ' : 1 → vuoto');
+      continue;
+    }
+    if (!n) { rep.nonClassificabili++; continue; }
+
+    var label = (typeof AMBITO_LABEL !== 'undefined' && AMBITO_LABEL[n]) ? AMBITO_LABEL[n] : String(n);
+    colAmb[r - 1] = [label];
+    rep.aggiornate++;
+    rep.perAmbito[n]++;
+    if (rep.esempi.length < 12) rep.esempi.push(nome + ' → ' + n + ' (' + label + ')');
+  }
+
+  if (!dryRun && rep.aggiornate > 0) {
+    // v4.28.63 — scrittura a colonna intera da snapshot: se nel frattempo le
+    // righe sono cambiate (aggiunte/cancellate/riordinate) i valori finirebbero
+    // sulle righe sbagliate. Ricontrolla la colonna Nome e annulla se diversa.
+    if (!_ocStessaColonna_(sh, iNome, v)) {
+      return { ok: false, errore: 'RegistroFonti modificato durante il backfill: nessuna scrittura, riprovare.' };
+    }
+    sh.getRange(2, iAmb + 1, colAmb.length, 1).setValues(colAmb);
+  }
+  rep.nota = dryRun ? 'Anteprima: nessuna scrittura. Le NUOVE news erediteranno l\'ambito dalla fonte; le news già in archivio restano classificate dal fallback frontend.' :
+                      'Ambiti scritti. Le news raccolte d\'ora in poi nascono classificate.';
+  return rep;
+}

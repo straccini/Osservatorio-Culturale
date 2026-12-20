@@ -118,6 +118,7 @@ function trendProponi(opts) {
     // Candidata: news ultime 72h, non archiviata, Score più alto, mai proposta
     var cand = _trSelezionaCandidata_(proposteIds);
     if (!cand) { out.motivoSkip = 'nessuna candidata nelle ultime 72h'; return out; }
+    if (cand.skip) { out.motivoSkip = cand.skip; return out; }
 
     var id = 'TR' + Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Europe/Rome', 'yyyyMMddHHmm');
     var token = Utilities.getUuid().replace(/-/g, '');
@@ -171,7 +172,9 @@ function _trAutopilotaOn_() {
  * richiesta Silvano 29/07): non il semplice score, ma la notizia più "da
  * tendenza" — progetti complessi, territoriali, modelli partecipativi,
  * progetti originali anche esteri, di interesse anche per un pubblico tecnico.
- * Claude sceglie tra le top candidate; fallback allo score se l'API non risponde.
+ * Claude sceglie tra le top candidate. v4.40.1: se l'API non risponde (es.
+ * limite di spesa esaurito) NON si ripiega più sullo score — proponeva annunci
+ * di mostre, l'opposto dei criteri — ma si salta il giro: ritorna {skip}.
  * Finestra 72h; se le candidate sono poche (<8) si allarga a 7 giorni.
  */
 function _trSelezionaCandidata_(proposteIds) {
@@ -199,44 +202,45 @@ function _trSelezionaCandidata_(proposteIds) {
   // ── Scelta editoriale con Claude ──
   try {
     var apiKey = (typeof _claudeKey_ === 'function') ? _claudeKey_() : '';
-    if (apiKey && typeof _claudeApiCall_ === 'function') {
-      var lista = top.map(function (c, i) {
-        return (i + 1) + '. [id:' + c.id + '] ' + c.titolo + ' — ' + c.fonte
-          + (c.sommario ? '\n   ' + c.sommario.substring(0, 220) : '');
-      }).join('\n');
-      var prompt = 'Sei il curatore editoriale dell\'Osservatorio Culturale Sinopia (musei, patrimonio, '
-        + 'politiche culturali). Scegli UNA sola notizia da mettere "in evidenza" come TREND.\n\n'
-        + 'CRITERI, in ordine di priorità:\n'
-        + '1. Progetti culturali COMPLESSI e strutturati (non singole mostre o eventi spot)\n'
-        + '2. Dimensione TERRITORIALE: rigenerazione, borghi, reti locali, sviluppo a base culturale\n'
-        + '3. MODELLI PARTECIPATIVI: co-progettazione, comunità, governance condivisa\n'
-        + '4. Progetti ORIGINALI o internazionali che aprono prospettive nuove\n'
-        + '5. Interesse anche per un pubblico TECNICO (progettisti, funzionari, operatori museali)\n\n'
-        + 'EVITA: semplici annunci di mostre, anniversari, gossip culturale, notizie locali senza modello replicabile.\n\n'
-        + 'CANDIDATE:\n' + lista + '\n\n'
-        + 'Rispondi SOLO con JSON: {"id":"<id scelto>","motivo":"<max 25 parole, in italiano>"}. '
-        + 'Se nessuna merita davvero l\'evidenza, {"id":null,"motivo":"..."}.';
-      var model = (typeof OC_CLAUDE_MODEL !== 'undefined') ? OC_CLAUDE_MODEL : 'claude-haiku-4-5-20251001';
-      var r = _claudeApiCall_(apiKey, model, prompt, 300, 2);
-      var js = (typeof _cleanParseJson_ === 'function') ? _cleanParseJson_(r.text) : null;
-      if (js && js.id) {
-        for (var k = 0; k < top.length; k++) {
-          if (String(top[k].id) === String(js.id)) {
-            top[k].motivo = String(js.motivo || '').substring(0, 200);
-            Logger.log('[trend] scelta editoriale Claude: ' + top[k].titolo + ' — ' + top[k].motivo);
-            return top[k];
-          }
+    if (!apiKey || typeof _claudeApiCall_ !== 'function') return { skip: 'Claude non configurato: giro saltato' };
+    var lista = top.map(function (c, i) {
+      return (i + 1) + '. [id:' + c.id + '] ' + c.titolo + ' — ' + c.fonte
+        + (c.sommario ? '\n   ' + c.sommario.substring(0, 220) : '');
+    }).join('\n');
+    var prompt = 'Sei il curatore editoriale dell\'Osservatorio Culturale Sinopia (musei, patrimonio, '
+      + 'politiche culturali). Scegli UNA sola notizia da mettere "in evidenza" come TREND.\n\n'
+      + 'CRITERI, in ordine di priorità:\n'
+      + '1. Progetti culturali COMPLESSI e strutturati (non singole mostre o eventi spot)\n'
+      + '2. Dimensione TERRITORIALE: rigenerazione, borghi, reti locali, sviluppo a base culturale\n'
+      + '3. MODELLI PARTECIPATIVI: co-progettazione, comunità, governance condivisa\n'
+      + '4. Progetti ORIGINALI o internazionali che aprono prospettive nuove\n'
+      + '5. Interesse anche per un pubblico TECNICO (progettisti, funzionari, operatori museali)\n\n'
+      + 'EVITA: semplici annunci di mostre, anniversari, gossip culturale, notizie locali senza modello replicabile.\n\n'
+      + 'CANDIDATE:\n' + lista + '\n\n'
+      + 'Rispondi SOLO con JSON: {"id":"<id scelto>","motivo":"<max 25 parole, in italiano>"}. '
+      + 'Se nessuna merita davvero l\'evidenza, {"id":null,"motivo":"..."}.';
+    var model = (typeof OC_CLAUDE_MODEL !== 'undefined') ? OC_CLAUDE_MODEL : 'claude-haiku-4-5-20251001';
+    var r = _claudeApiCall_(apiKey, model, prompt, 300, 2);
+    if (r.fallback) return { skip: 'Claude non risponde (es. limite API esaurito): giro saltato' };
+    var js = (typeof _cleanParseJson_ === 'function') ? _cleanParseJson_(r.text) : null;
+    if (js && js.id) {
+      for (var k = 0; k < top.length; k++) {
+        if (String(top[k].id) === String(js.id)) {
+          top[k].motivo = String(js.motivo || '').substring(0, 200);
+          Logger.log('[trend] scelta editoriale Claude: ' + top[k].titolo + ' — ' + top[k].motivo);
+          return top[k];
         }
       }
-      if (js && js.id === null) {
-        Logger.log('[trend] Claude: nessuna candidata all\'altezza — ' + (js.motivo || ''));
-        return null; // meglio saltare un giro che proporre una notizia debole
-      }
     }
-  } catch (e) { Logger.log('[trend] selezione Claude fallita, fallback score: ' + e.message); }
-
-  // Fallback: score più alto
-  return top[0];
+    if (js && js.id === null) {
+      Logger.log('[trend] Claude: nessuna candidata all\'altezza — ' + (js.motivo || ''));
+      return { skip: 'Claude: nessuna candidata all\'altezza — ' + String(js.motivo || '').substring(0, 200) }; // meglio saltare un giro che proporre una notizia debole
+    }
+    return { skip: 'risposta di Claude non valida: giro saltato' };
+  } catch (e) {
+    Logger.log('[trend] selezione Claude fallita: ' + e.message);
+    return { skip: 'errore nella selezione Claude: ' + e.message };
+  }
 }
 
 /** @private Elimina proposte pendenti più vecchie di 14 giorni. */
@@ -283,6 +287,7 @@ function trendEsegui(id, azione, auth) {
     if (azione === 'pubblica') {
       var ev = { itemId: String(v[row][1] || ''), titolo: titolo, fonte: String(v[row][3] || ''),
                  url: String(v[row][4] || ''), dataPubblicazione: new Date().toISOString() };
+      try { if (typeof _extractOgImage_ === 'function' && ev.url) { var _oi = _extractOgImage_(ev.url); if (_oi && _oi.imageUrl) ev.ogImage = _oi.imageUrl; else ev._noimg = true; } } catch (_e) {}
       PropertiesService.getScriptProperties().setProperty('OC_TREND_EVIDENZA', JSON.stringify(ev));
       sh.getRange(row + 1, 7).setValue('pubblicata');
       sh.getRange(row + 1, 9).setValue(new Date());
@@ -315,33 +320,23 @@ function trendRimuoviEvidenza(adminToken) {
 function getTrendInEvidenza() {
   try {
     var raw = PropertiesService.getScriptProperties().getProperty('OC_TREND_EVIDENZA');
-    if (raw) { var o = JSON.parse(raw); if (o && o.titolo) return o; }
-  } catch (e) {}
-  // v4.36 — RETE DI SICUREZZA: se la property manca o è vuota ma nel foglio una
-  // proposta risulta 'pubblicata', ricostruisci l'evidenza dal foglio (e ripristina
-  // la property). Evita il box vuoto in home quando la pubblicazione ha aggiornato
-  // il foglio ma non la property (o la property è stata persa).
-  try {
-    var sh = _trSheet_();
-    if (sh.getLastRow() < 2) return null;
-    var v = sh.getDataRange().getValues();
-    for (var i = v.length - 1; i >= 1; i--) {
-      if (String(v[i][6] || '') === 'pubblicata') {
-        var d = v[i][8];
-        var ev = {
-          itemId: String(v[i][1] || ''),
-          titolo: String(v[i][2] || ''),
-          fonte: String(v[i][3] || ''),
-          url: String(v[i][4] || ''),
-          dataPubblicazione: (d instanceof Date) ? d.toISOString() : String(d || '')
-        };
-        if (!ev.titolo) continue;
-        try { PropertiesService.getScriptProperties().setProperty('OC_TREND_EVIDENZA', JSON.stringify(ev)); } catch (_) {}
-        return ev;
-      }
+    if (!raw) return null;
+    var ev = JSON.parse(raw);
+    // Arricchimento immagine (una tantum: estrae og:image dalla fonte e la mette in cache)
+    var OGVER = 2;
+    if (ev && ev.url && !ev.ogImage && ev._ogVer !== OGVER) {
+      try {
+        if (typeof _extractOgImage_ === 'function') {
+          var info = _extractOgImage_(ev.url);
+          if (info && info.imageUrl) ev.ogImage = info.imageUrl;
+          ev._ogVer = OGVER;
+          PropertiesService.getScriptProperties().setProperty('OC_TREND_EVIDENZA', JSON.stringify(ev));
+        }
+      } catch (e2) {}
     }
-  } catch (e) {}
-  return null;
+    if (typeof _ocRiparaTesto_ === 'function') { ev.titolo = _ocRiparaTesto_(ev.titolo); ev.fonte = _ocRiparaTesto_(ev.fonte); }   // v4.61.2b — lettere rovinate
+    return ev;
+  } catch (e) { return null; }
 }
 
 /** Lista proposte per l'area di gestione admin (ultime 25, più recenti prima). */

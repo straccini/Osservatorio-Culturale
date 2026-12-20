@@ -118,6 +118,66 @@ var COL_B_HEADERS = [
 ];
 
 /**
+ * v4.28.73 — RIGA DI UN BANDO COSTRUITA PER NOME DI COLONNA (unica per tutti
+ * gli scrittori). Prima diversi moduli (monitor regionale, monitor GAL, scanner
+ * legacy, TED, esiti TED, CRUD RADAR) scrivevano array POSIZIONALI da 26 valori
+ * su 27 colonne (manca TipoBando, col 9): tutto slittava di una colonna, la
+ * Scadenza conteneva "AGR"/"GAL"/"ScannerBandi" e il bando spariva dall'app.
+ * @param {Object} c  campi: id, fingerprint, titolo, ente, livello, regione, settore,
+ *   tipoBando, soggetti, importo, cofin, scadenza, fonteId, fonteNome, urlBando,
+ *   urlEnte, sommario, ambito, priorita, status, statoRecord, note, extra:{Colonna: valore}
+ * @param {Sheet} [sh] foglio di destinazione (per le colonne extra oltre COL_B)
+ */
+function _bandoRigaV5_(c, sh) {
+  c = c || {};
+  var head = null, nCol = COL_B_HEADERS.length;
+  if (sh) {
+    try {
+      nCol = Math.max(nCol, sh.getLastColumn());
+      head = sh.getRange(1, 1, 1, nCol).getValues()[0].map(function (h) { return String(h || '').trim(); });
+    } catch (e) { head = null; }
+  }
+  var r = new Array(nCol);
+  for (var i = 0; i < nCol; i++) r[i] = '';
+  var put = function (col, v) { if (v !== undefined && v !== null) r[col - 1] = v; };
+  put(COL_B.ID, c.id || ('BV' + Date.now() + Math.random().toString(36).substring(2, 5)));
+  put(COL_B.FINGERPRINT, c.fingerprint || '');
+  put(COL_B.DATA_RILEVAMENTO, c.dataRilevamento || new Date());
+  put(COL_B.TITOLO, String(c.titolo || '').substring(0, 500));
+  put(COL_B.ENTE, String(c.ente || ''));
+  put(COL_B.LIVELLO, String(c.livello || ''));
+  put(COL_B.REGIONE, String(c.regione || ''));
+  put(COL_B.SETTORE, String(c.settore || ''));
+  put(COL_B.TIPO_BANDO, String(c.tipoBando || ((typeof _classificaTipoBando_ === 'function') ? _classificaTipoBando_(c) : '')));
+  put(COL_B.SOGGETTI, c.soggetti || '');
+  put(COL_B.IMPORTO, c.importo || '');
+  put(COL_B.COFIN, c.cofin || '');
+  put(COL_B.SCADENZA, c.scadenza || '');
+  put(COL_B.FONTE_ID, String(c.fonteId || ''));
+  put(COL_B.FONTE_NOME, String(c.fonteNome || ''));
+  put(COL_B.URL_BANDO, String(c.urlBando || ''));
+  put(COL_B.URL_ENTE, String(c.urlEnte || ''));
+  put(COL_B.SOMMARIO, String(c.sommario || '').substring(0, 1000));
+  put(COL_B.AMBITO, c.ambito || '');
+  put(COL_B.PRIORITA_REGIONALE, c.priorita || '');
+  put(COL_B.STATUS, c.status || 'nuovo_da_triage');
+  put(COL_B.STATO_RECORD, c.statoRecord || 'attivo');
+  put(COL_B.LETTO, false);
+  put(COL_B.SALVATO, false);
+  put(COL_B.NOTE, c.note || '');
+  if (c.extra && head) {
+    Object.keys(c.extra).forEach(function (k) { var j = head.indexOf(k); if (j >= 0) r[j] = c.extra[k]; });
+  }
+  // sicurezza testi esterni (formula injection) sui campi liberi
+  if (typeof _sanitizeForCell_ === 'function') {
+    [COL_B.TITOLO, COL_B.ENTE, COL_B.SOMMARIO, COL_B.FONTE_NOME, COL_B.NOTE].forEach(function (col) {
+      if (typeof r[col - 1] === 'string') r[col - 1] = _sanitizeForCell_(r[col - 1]);
+    });
+  }
+  return r;
+}
+
+/**
  * v4.25 — Classifica il tipo di bando (finanziamento/servizio/fornitura/lavori).
  * Usa keyword matching su titolo + settore + sommario + fonte.
  * @param {Object} bando — { titolo, settore, sommario, fonteNome }
@@ -1125,9 +1185,10 @@ function _saveBandoV5_(ss, shBandi, bandoRaw, fonteId, fonteNome, fingerprints) 
   riga[COL_B.SALVATO - 1]          = false;
   riga[COL_B.NOTE - 1]             = '';
 
-  shBandi.appendRow(riga);
+  // v4.31.0 — ingresso unico: la riga passa da ingestAppendRiga (dedup anche per URL/impronta cross-canale)
+  var _r5 = (typeof ingestAppendRiga === 'function') ? ingestAppendRiga(shBandi, riga, { canale: 'V5', fonteId: fonteId, fonteNome: fonteNome }) : (shBandi.appendRow(riga), { ok: true });
   fingerprints[fp] = true;
-  return true;
+  return !!_r5.ok;
 }
 
 function _classificaAmbitoV5_(settore, titolo) {
@@ -1232,8 +1293,9 @@ function _scanSingolaFonte_(ss, shFonti, shBandi, shLog, fonte, rowIdx, fingerpr
 
   try {
     var bandi = [];
-    if (fonte.tipo === 'RSS')     bandi = _parseFonteRSS_(fonte);
-    else if (fonte.tipo === 'Sitemap') bandi = _parseFonteSitemap_(fonte);
+    var _tipoF = String(fonte.tipo || '').toUpperCase(); // v4.30.0 B7 — confronto senza distinzione di maiuscole
+    if (_tipoF === 'RSS')          bandi = _parseFonteRSS_(fonte);
+    else if (_tipoF === 'SITEMAP') bandi = _parseFonteSitemap_(fonte);
     else                          bandi = _parseFonteHTML_(fonte);
 
     bandi.forEach(function(b) {
@@ -1296,7 +1358,8 @@ function scanFontiTutte() {
   for (var r = 1; r < rows.length; r++) {
     var row = rows[r];
     if (!row[COL_F.ID - 1]) continue;
-    if (!row[COL_F.ATTIVA - 1]) continue;  // disattivate: skip
+    var _attF = row[COL_F.ATTIVA - 1]; // v4.30.0 B6 — stessa semantica di Fonti_v1/ScannerRss (la stringa 'FALSE' era 'attiva')
+    if (!(_attF === true || String(_attF).toUpperCase() === 'TRUE')) continue;  // disattivate: skip
 
     var ultimaScan = row[COL_F.ULTIMA_SCANSIONE - 1];
     var ultimoEsito = row[COL_F.ULTIMO_ESITO - 1];
@@ -1372,6 +1435,7 @@ function scanFontiTutte() {
     }
   } catch(eQc) { Logger.log('  ⚠ Quality check post-scan FALLITO: ' + eQc.message); }
 
+  if (typeof ingestChiudi === 'function') ingestChiudi('V5', { fontiOk: totaleOk, fontiFail: totaleFail, saltate: totaleSaltate, nuovi: totaleNuovi }); // v4.31.0
   return { ok: totaleOk, fail: totaleFail, saltate: totaleSaltate, nuovi: totaleNuovi, qualityCheck: qcResult };
 }
 
@@ -1558,19 +1622,16 @@ function riparaURLFonti() {
       'https://www.wikimedia.it/cosa-facciamo/partnership/',
       'https://meta.wikimedia.org/wiki/Wikimedia_Italia/Bandi'
     ],
+    // v4.61.4 — indirizzi verificati l'08/12/2026: tolti quelli che rispondono 404.
     'f_fondazione_symbola_bandi': [
-      'https://symbola.net/bandi/',
-      'https://symbola.net/opportunita/',
-      'https://symbola.net/notizie/'
+      'https://symbola.net/feed/'
     ],
     'f_fondazione_symbola_notizie': [
-      'https://symbola.net/notizie/',
       'https://symbola.net/feed/'
     ],
     'f_fondazione_fitzcarraldo': [
-      'https://www.fitzcarraldo.it/bandi/',
-      'https://www.fitzcarraldo.it/ricerca/',
-      'https://www.fitzcarraldo.it/opportunita/'
+      'https://www.fitzcarraldo.it/feed/',
+      'https://www.fitzcarraldo.it/ricerca/'
     ],
     'f_fondazione_compagnia_di_san_paolo': [
       'https://www.compagniadisanpaolo.it/bandi/',
@@ -1584,8 +1645,7 @@ function riparaURLFonti() {
       'https://www.ilgiornaledellefondazioni.com'
     ],
     'f_federculture_bandi': [
-      'https://www.federculture.it/bandi/',
-      'https://www.federculture.it/opportunita/',
+      'https://www.federculture.it/feed/',
       'https://www.federculture.it'
     ],
     'f_mab_italia_bandi': [
@@ -1809,7 +1869,8 @@ function getLastFontiUpdate() {
     if (!sh) return { ok: false, err: 'Foglio FontiBandi_v5 non trovato' };
     var vals = sh.getDataRange().getValues();
     if (vals.length < 2) return { ok: true, lastUpdate: null, totale: 0, attive: 0, silenti: 0, labelBreve: 'nessuna fonte' };
-    var maxTs = 0, totale = 0, attive = 0, silenti = 0;
+    var maxTs = 0, totale = 0, attive = 0, silenti = 0, controllateOggi = 0; // v4.30.0 D1
+    var _oggi0 = new Date(); _oggi0.setHours(0, 0, 0, 0);
     for (var r = 1; r < vals.length; r++) {
       if (!vals[r][COL_F.ID - 1]) continue;
       totale++;
@@ -1819,6 +1880,7 @@ function getLastFontiUpdate() {
       if (ts) {
         var ms = (ts instanceof Date) ? ts.getTime() : new Date(ts).getTime();
         if (ms > maxTs) maxTs = ms;
+        if (ms >= _oggi0.getTime()) controllateOggi++;
       }
     }
     var label = '—';
@@ -1832,6 +1894,7 @@ function getLastFontiUpdate() {
     }
     return {
       ok: true,
+      controllateOggi: controllateOggi, // v4.30.0 D1
       lastUpdate: maxTs ? new Date(maxTs).toISOString() : null,
       totale: totale,
       attive: attive,
@@ -1963,6 +2026,107 @@ function _fmtBreveV5_(v) {
 // isBandiV5Active()       → true se switchover attivo
 // ============================================================================
 
+
+// ============================================================================
+// v4.28.76 — RADAR BANDI: classificazione geografica e pulizia dell'esposizione
+// ----------------------------------------------------------------------------
+// Prima la pagina decideva "Italia/Europa" con una regex sul campo livello che
+// riconosceva solo "EU": i bandi TED (scritti con livello "UE") e le gare di
+// altri Paesi finivano nella lista Italia. Ora il server classifica ogni bando
+// una volta sola: geo = IT | UE (programmi europei) | ESTERO (gare di un altro
+// Paese), regioneStd = una delle 20 regioni (o '' se nazionale), paese.
+// ============================================================================
+var RADAR_REGIONI = ['Abruzzo','Basilicata','Calabria','Campania','Emilia-Romagna','Friuli-Venezia Giulia','Lazio','Liguria',
+  'Lombardia','Marche','Molise','Piemonte','Puglia','Sardegna','Sicilia','Toscana','Trentino-Alto Adige','Umbria',"Valle d'Aosta",'Veneto'];
+var RADAR_PAESI = {
+  AUT:'Austria', AT:'Austria', AUSTRIA:'Austria', BEL:'Belgio', BE:'Belgio', BELGIO:'Belgio', BELGIUM:'Belgio',
+  BGR:'Bulgaria', BG:'Bulgaria', BULGARIA:'Bulgaria', HRV:'Croazia', HR:'Croazia', CROAZIA:'Croazia', CROATIA:'Croazia',
+  CYP:'Cipro', CY:'Cipro', CIPRO:'Cipro', CYPRUS:'Cipro', CZE:'Repubblica Ceca', CZ:'Repubblica Ceca', 'REPUBBLICA CECA':'Repubblica Ceca', CZECHIA:'Repubblica Ceca',
+  DNK:'Danimarca', DK:'Danimarca', DANIMARCA:'Danimarca', DENMARK:'Danimarca', EST:'Estonia', EE:'Estonia', ESTONIA:'Estonia',
+  FIN:'Finlandia', FI:'Finlandia', FINLANDIA:'Finlandia', FINLAND:'Finlandia', FRA:'Francia', FR:'Francia', FRANCIA:'Francia', FRANCE:'Francia',
+  DEU:'Germania', DE:'Germania', GERMANIA:'Germania', GERMANY:'Germania', GRC:'Grecia', GR:'Grecia', EL:'Grecia', GRECIA:'Grecia', GREECE:'Grecia',
+  HUN:'Ungheria', HU:'Ungheria', UNGHERIA:'Ungheria', HUNGARY:'Ungheria', IRL:'Irlanda', IE:'Irlanda', IRLANDA:'Irlanda', IRELAND:'Irlanda',
+  LVA:'Lettonia', LV:'Lettonia', LETTONIA:'Lettonia', LATVIA:'Lettonia', LTU:'Lituania', LT:'Lituania', LITUANIA:'Lituania', LITHUANIA:'Lituania',
+  LUX:'Lussemburgo', LU:'Lussemburgo', LUSSEMBURGO:'Lussemburgo', LUXEMBOURG:'Lussemburgo', MLT:'Malta', MT:'Malta', MALTA:'Malta',
+  NLD:'Paesi Bassi', NL:'Paesi Bassi', 'PAESI BASSI':'Paesi Bassi', OLANDA:'Paesi Bassi', NETHERLANDS:'Paesi Bassi',
+  POL:'Polonia', PL:'Polonia', POLONIA:'Polonia', POLAND:'Polonia', PRT:'Portogallo', PT:'Portogallo', PORTOGALLO:'Portogallo', PORTUGAL:'Portogallo',
+  ROU:'Romania', RO:'Romania', ROMANIA:'Romania', SVK:'Slovacchia', SK:'Slovacchia', SLOVACCHIA:'Slovacchia', SLOVAKIA:'Slovacchia',
+  SVN:'Slovenia', SI:'Slovenia', SLOVENIA:'Slovenia', ESP:'Spagna', ES:'Spagna', SPAGNA:'Spagna', SPAIN:'Spagna',
+  SWE:'Svezia', SE:'Svezia', SVEZIA:'Svezia', SWEDEN:'Svezia', NOR:'Norvegia', NO:'Norvegia', NORVEGIA:'Norvegia', NORWAY:'Norvegia',
+  CHE:'Svizzera', CH:'Svizzera', SVIZZERA:'Svizzera', SWITZERLAND:'Svizzera', ISL:'Islanda', IS:'Islanda', ISLANDA:'Islanda',
+  GBR:'Regno Unito', UK:'Regno Unito', GB:'Regno Unito', 'REGNO UNITO':'Regno Unito', ALB:'Albania', ALBANIA:'Albania',
+  SRB:'Serbia', SERBIA:'Serbia', MKD:'Macedonia del Nord', MNE:'Montenegro', MONTENEGRO:'Montenegro', BIH:'Bosnia-Erzegovina', UKR:'Ucraina', UCRAINA:'Ucraina'
+};
+var RADAR_ITALIA = { ITA:1, IT:1, ITALIA:1, ITALY:1 };
+
+function _radarNorm_(s) { return String(s || '').toLowerCase().replace(/[^a-z]/g, ''); }
+
+/** Regione italiana standard da un testo libero ('' se nazionale o non riconosciuta). */
+function _radarRegione_(txt) {
+  var t = _radarNorm_(txt);
+  if (!t || t === 'vari' || t === 'tutte' || t === 'italia' || t === 'nazionale') return '';
+  var alias = { emilia: 'Emilia-Romagna', friuli: 'Friuli-Venezia Giulia', trentino: 'Trentino-Alto Adige', altoadige: 'Trentino-Alto Adige',
+                sudtirol: 'Trentino-Alto Adige', bolzano: 'Trentino-Alto Adige', trento: 'Trentino-Alto Adige', valledaosta: "Valle d'Aosta", vallee: "Valle d'Aosta" };
+  for (var i = 0; i < RADAR_REGIONI.length; i++) { var r = _radarNorm_(RADAR_REGIONI[i]); if (t === r || t.indexOf(r) === 0) return RADAR_REGIONI[i]; }
+  for (var k in alias) if (t.indexOf(k) === 0) return alias[k];
+  for (var j = 0; j < RADAR_REGIONI.length; j++) { var r2 = _radarNorm_(RADAR_REGIONI[j]); if (r2.length > 5 && t.indexOf(r2) >= 0) return RADAR_REGIONI[j]; }
+  return '';
+}
+
+/** Paese straniero dal campo regione o dal prefisso del titolo ("Svezia – ..."); 'Italia' se italiano, '' se ignoto. */
+function _radarPaese_(regione, titolo) {
+  var reg = String(regione || '').trim().toUpperCase();
+  if (reg && RADAR_ITALIA[reg]) return 'Italia';
+  if (reg && RADAR_PAESI[reg]) return RADAR_PAESI[reg];
+  var m = String(titolo || '').match(/^\s*([A-Za-zÀ-ÿ' .-]{2,30}?)\s+[–—-]\s+/);
+  if (m) {
+    var p = m[1].trim().toUpperCase();
+    if (RADAR_ITALIA[p]) return 'Italia';
+    if (RADAR_PAESI[p]) return RADAR_PAESI[p];
+  }
+  return '';
+}
+
+/** {geo:'IT'|'UE'|'ESTERO', paese, regioneStd} di un bando. */
+function _radarGeo_(livello, regione, titolo, ente, settore) {
+  var paese = _radarPaese_(regione, titolo);
+  if (paese && paese !== 'Italia') return { geo: 'ESTERO', paese: paese, regioneStd: '' };
+  var liv = _radarNorm_(livello);
+  var testo = String(ente || '') + ' ' + String(settore || '') + ' ' + String(titolo || '');
+  var ue = liv === 'eu' || liv === 'ue' || liv.indexOf('europ') === 0 || liv === 'internazionale' ||
+           /creative europe|europa creativa|horizon|erasmus|interreg|\bcerv\b|eacea|commissione europea|european commission/i.test(testo);
+  var programmaUE = /creative europe|europa creativa|horizon|erasmus|interreg|\bcerv\b|eacea|commissione europea|european commission|eu funding|funding & tenders/i.test(testo);
+  if (ue && paese !== 'Italia') {
+    // v4.28.77 — "UE" = programmi europei; una gara TED senza Paese indicato è una gara estera
+    return programmaUE ? { geo: 'UE', paese: '', regioneStd: '' } : { geo: 'ESTERO', paese: 'Altri Paesi', regioneStd: '' };
+  }
+  return { geo: 'IT', paese: paese === 'Italia' ? 'Italia' : '', regioneStd: _radarRegione_(regione) };
+}
+
+/**
+ * Voci che NON sono bandi (righe di bollettini ufficiali senza parola chiave di
+ * bando, schede di dataset OpenData): restano nel foglio ma non nel Radar.
+ */
+function _radarNonBando_(titolo, settore, fonteNome, ente) {
+  var set = String(settore || ''), fn = String(fonteNome || ''), t = String(titolo || ''), en = String(ente || '');
+  // v4.28.77 — notizie, eventi ed esiti finiti tra i bandi (interviste, inaugurazioni, webinar, graduatorie)
+  if (/\b(intervist\w*|inaugurazion\w*|webinar|pubblicat[ie] gli esiti|esiti del bando|esito del bando|vincitor\w*|graduatori\w*|premiazion\w*|si (e|è) conclus\w*|conferenza stampa|presentazione del (libro|volume|catalogo))\b/i.test(t)) return true;
+  // fonti di gare e programmi: sono bandi per natura
+  var istituzionale = /\bTED\b|ANAC|BDNCP|Funding|SEDIA|Commissione Europea|European Commission|EACEA|Italia Domani|PNRR|\bBUR\b|GURS|Gazzetta|\bGAL\b|Regione|Ministero|\bMiC\b/i.test(fn + ' ' + en);
+  var segnale = /(bando|bandi|avviso|manifestazione\s+d.?interesse|gara\b|procedura\s+(aperta|negoziata|ristretta)|\bcall\b|open call|invito\s+a\s+presentare|selezione\b|concorso\b|contribut|finanziament|sovvenzion|sostegno\s+(a|per|alle|ai)|premio\b|borsa\b|borse\b|residenz|affidamento|appalto|concessione|tender|servizi di|lavori di|fornitura|agevolazion|incentiv|voucher|fondo\b|grant)/i.test(t);
+  if (!istituzionale && !segnale) return true;
+  if (/^OpenData\b/i.test(fn)) return true;
+  if (/bollettino ufficiale|gazzetta ufficiale/i.test(set) || /^\[(BUR|GURS)\]/i.test(t)) {
+    return !/\b(bando|bandi|avviso|avvisi|contribut\w*|finanziament\w*|sovvenzion\w*|gara|selezione|manifestazion\w* di interesse|call|premio|concorso|agevolazion\w*|incentiv\w*)\b/i.test(t);
+  }
+  return false;
+}
+
+/** Il Radar nasconde i bandi esclusi dal controllo di pertinenza (reversibile: ScriptProperty OC_RADAR_ESCLUSI=mostra). */
+function _radarNascondiEsclusi_() {
+  try { return PropertiesService.getScriptProperties().getProperty('OC_RADAR_ESCLUSI') !== 'mostra'; } catch (e) { return true; }
+}
+
 /**
  * Legge elenco bandi dalla tabella Bandi_v5.
  * Stesso contratto di getBandiListV42: restituisce array di oggetti con
@@ -1982,6 +2146,7 @@ function getBandiV5(limit) {
     var head = vals[0].map(function(h){ return String(h||'').trim(); });
     var iSC = head.indexOf('SettoreCultura');
     var iCPV = head.indexOf('CPV');
+    var _iRevB = (typeof _gateColonna_ === 'function') ? _gateColonna_(head) : -1; // v4.28.67
     var out = [];
 
     for (var r = 1; r < vals.length; r++) {
@@ -1989,6 +2154,15 @@ function getBandiV5(limit) {
       if (!row[COL_B.ID - 1]) continue;
       var stato = String(row[COL_B.STATO_RECORD - 1] || '').toLowerCase();
       if (stato === 'archiviato') continue;
+      // v4.28.67 — CANCELLO DI PUBBLICAZIONE: solo bandi pubblicati/approvati (o salvati)
+      // v4.47.0 — la raccolta personale protegge come la vecchia casella Salvato (basta una delle due)
+      var _salvB = row[COL_B.SALVATO - 1] === true || String(row[COL_B.SALVATO - 1]).toLowerCase() === 'true'
+                || ((typeof _racProtetto_ === 'function') && _racProtetto_(row[COL_B.ID - 1], row[COL_B.URL_BANDO - 1], row[COL_B.TITOLO - 1]));
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(_iRevB >= 0 ? row[_iRevB] : '', _salvB)) continue;
+      // v4.28.76 — RADAR pulito: niente voci che non sono bandi, niente esclusi dal controllo di pertinenza
+      if (!_salvB && _radarNonBando_(row[COL_B.TITOLO - 1], row[COL_B.SETTORE - 1], row[COL_B.FONTE_NOME - 1], row[COL_B.ENTE - 1])) continue;
+      if (!_salvB && _iRevB >= 0 && typeof PERT_STATI_ESCLUSI !== 'undefined' && PERT_STATI_ESCLUSI[String(row[_iRevB] || '').trim()] && _radarNascondiEsclusi_()) continue;
+      var _geoB = _radarGeo_(row[COL_B.LIVELLO - 1], row[COL_B.REGIONE - 1], row[COL_B.TITOLO - 1], row[COL_B.ENTE - 1], row[COL_B.SETTORE - 1]);
 
       var rawScad = row[COL_B.SCADENZA - 1];
       var scadDate = (rawScad instanceof Date) ? rawScad : (rawScad ? new Date(rawScad) : null);
@@ -2013,8 +2187,10 @@ function getBandiV5(limit) {
         dataRil : rawRil,
         esito   : String(row[COL_B.STATUS - 1] || '').toLowerCase() === 'esito',
         link    : row[COL_B.URL_BANDO - 1] || row[COL_B.URL_ENTE - 1] || '',
-        tipoBando: String(row[COL_B.TIPO_BANDO - 1] || ''),
+        // v4.28.77 — i concorsi per posti di lavoro vanno nella pagina Lavoro cultura, non nel Radar
+        tipoBando: (/\bconcors[oi]\b/i.test(String(row[COL_B.TITOLO - 1] || '')) && !/idee|progettazion|architettur|design|fotograf|letterar|artistic|premio|musical|composizion|cortometragg|scuol/i.test(String(row[COL_B.TITOLO - 1] || ''))) ? 'lavoro' : String(row[COL_B.TIPO_BANDO - 1] || ''),
         livello : String(row[COL_B.LIVELLO - 1] || ''),
+        geo     : _geoB.geo, paese: _geoB.paese, regioneStd: _geoB.regioneStd,
         settoreCultura: iSC >= 0 ? String(row[iSC] || '') : '',
         cpv: iCPV >= 0 ? String(row[iCPV] || '') : '',
         cpvDescrizione: iCPV >= 0 && typeof getCpvDescrizione === 'function' ? getCpvDescrizione(String(row[iCPV] || '')) : ''
@@ -2069,7 +2245,8 @@ function getBandiV5(limit) {
         settoreCultura: String(x.settoreCultura || ''),
         cpv      : String(x.cpv || ''),
         cpvDescrizione: String(x.cpvDescrizione || ''),
-        livello  : String(x.livello || '')
+        livello  : String(x.livello || ''),
+        geo      : x.geo, paese: x.paese || '', regioneStd: x.regioneStd || ''
       };
     });
     // Gate finale: filtro cultura + normalizzazione link prima dell'esposizione
@@ -2093,6 +2270,8 @@ function getUltimiBandiV5(limit) {
     var _headUlt = vals[0].map(function(h){ return String(h||'').trim(); });
     var iSC = _headUlt.indexOf('SettoreCultura');
     var iCPV = _headUlt.indexOf('CPV');
+    var _iRevB = (typeof _gateColonna_ === 'function') ? _gateColonna_(_headUlt) : -1; // v4.28.67
+    var iTipoU = _headUlt.indexOf('TipoBando'); // v4.28.67 — serve al filtro "niente concorsi" della newsletter/home
     var oggi = new Date(); oggi.setHours(0, 0, 0, 0);
     var tz = Session.getScriptTimeZone() || 'Europe/Rome';
     var items = [];
@@ -2102,6 +2281,10 @@ function getUltimiBandiV5(limit) {
       if (!row[COL_B.ID - 1]) continue;
       var stato = String(row[COL_B.STATO_RECORD - 1] || '').toLowerCase();
       if (stato === 'archiviato') continue;
+      // v4.28.67 — CANCELLO DI PUBBLICAZIONE: solo bandi pubblicati/approvati (o salvati)
+      var _salvB2 = row[COL_B.SALVATO - 1] === true || String(row[COL_B.SALVATO - 1]).toLowerCase() === 'true'   // v4.47.0 raccolta personale
+                || ((typeof _racProtetto_ === 'function') && _racProtetto_(row[COL_B.ID - 1], row[COL_B.URL_BANDO - 1], row[COL_B.TITOLO - 1]));
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(_iRevB >= 0 ? row[_iRevB] : '', _salvB2)) continue;
       // Escludi gli esiti/aggiudicazioni dalla home (sono nella pagina bandi, filtro "Esiti")
       if (String(row[COL_B.STATUS - 1] || '').toLowerCase() === 'esito') continue;
       // v4.22 — Filtra bandi scaduti E senza scadenza (home: solo bandi con scadenza futura certa)
@@ -2136,6 +2319,7 @@ function getUltimiBandiV5(limit) {
         dataRil : (x.rilDate.getTime() > 0) ? Utilities.formatDate(x.rilDate, tz, 'dd/MM/yyyy') : '',
         link    : String(row[COL_B.URL_BANDO - 1] || row[COL_B.URL_ENTE - 1] || ''),
         settoreCultura: iSC >= 0 ? String(row[iSC] || '') : '',
+        tipoBando: iTipoU >= 0 ? String(row[iTipoU] || '') : '', // v4.28.67
         cpv     : iCPV >= 0 ? String(row[iCPV] || '') : ''
       };
     });
@@ -2472,6 +2656,7 @@ function cleanupBandiV5Scaduti(gg) {
       if (!sd || isNaN(sd.getTime())) continue; // senza scadenza valida, non archivio
       if (sd.getTime() < sogliaMs) {
         sh.getRange(r + 1, COL_B.STATO_RECORD).setValue('archiviato');
+        if (typeof _bcvScriviDataArch_ === 'function') _bcvScriviDataArch_(sh, r + 1); // v4.30.0 I8
         archiviati++;
       }
     }
@@ -2805,7 +2990,8 @@ function dedupSheetByFingerprint(opts) {
  * @param {Object} opts {dryRun: bool}
  * @return {Object} { ok, perTipo: { items:{...}, podcast:{...}, libri:{...} }, totale_archiviati }
  */
-function dedupTuttiIFogli(opts) {
+function dedupTuttiIFogli(opts, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('dedupTuttiIFogli'); // v4.28.64 SEC
   opts = opts || {};
   var out = { ok:true, perTipo: {}, totale_archiviati: 0, totale_duplicati: 0 };
   ['items','podcast','libri'].forEach(function(tipo){
@@ -3027,6 +3213,7 @@ function qualityCheckBandi(opts, token) {
           var ri = group[i].rowIdx;
           var noteAttuali = allData[ri - 1] ? String(allData[ri - 1][COL_B.NOTE - 1] || '') : '';
           sh.getRange(ri, COL_B.STATO_RECORD).setValue('archiviato');
+          if (typeof _bcvScriviDataArch_ === 'function') _bcvScriviDataArch_(sh, ri); // v4.30.0 I8
           sh.getRange(ri, COL_B.NOTE).setValue(
             noteAttuali + ' [dedup-sem v4.18.42: duplicato di rigaID=' + group[0].id + ']'
           );
@@ -3537,3 +3724,33 @@ function _tgEscV5_(s) {
 // FINE MODULO Bandi_v5.gs — FASE 1 + 2 + 3 + 4 + 5
 // ============================================================================
 // ============================================================================
+
+/**
+ * v4.28.76 — Verifica in sola lettura del Radar Bandi: quanti bandi per area
+ * (Italia/regioni, programmi UE, gare estere per Paese), quanti nascosti perché
+ * non sono bandi o perché esclusi dal controllo di pertinenza, con esempi.
+ */
+function radarAudit(token) {
+  if (typeof _ocSoloInterno_ === 'function' && !_ocSoloInterno_(token)) return _ocVietato_('radarAudit');
+  var vis = getBandiV5(5000) || [];
+  var rep = { esposti: vis.length, perGeo: {}, perRegione: {}, perPaese: {}, esempi: { IT: [], UE: [], ESTERO: [] }, nascosti: { nonBando: 0, esclusi: 0, esempiNonBando: [] } };
+  vis.forEach(function (b) {
+    rep.perGeo[b.geo] = (rep.perGeo[b.geo] || 0) + 1;
+    if (b.geo === 'IT') { var r = b.regioneStd || '(nazionali)'; rep.perRegione[r] = (rep.perRegione[r] || 0) + 1; }
+    if (b.geo === 'ESTERO') rep.perPaese[b.paese] = (rep.perPaese[b.paese] || 0) + 1;
+    var e = rep.esempi[b.geo]; if (e && e.length < 8) e.push(String(b.titolo).substring(0, 110) + ' | ' + String(b.ente).substring(0, 40));
+  });
+  try {
+    var sh = getMainSS().getSheetByName(SH_BANDI_V5), v = sh.getDataRange().getValues();
+    var head = v[0].map(function (h) { return String(h || '').trim(); }), iRev = _gateColonna_(head);
+    for (var i = 1; i < v.length; i++) {
+      var row = v[i];
+      if (!row[COL_B.ID - 1] || String(row[COL_B.STATO_RECORD - 1]).toLowerCase() === 'archiviato') continue;
+      if (_radarNonBando_(row[COL_B.TITOLO - 1], row[COL_B.SETTORE - 1], row[COL_B.FONTE_NOME - 1], row[COL_B.ENTE - 1])) {
+        rep.nascosti.nonBando++;
+        if (rep.nascosti.esempiNonBando.length < 8) rep.nascosti.esempiNonBando.push(String(row[COL_B.TITOLO - 1]).substring(0, 110));
+      } else if (iRev >= 0 && PERT_STATI_ESCLUSI[String(row[iRev] || '').trim()]) rep.nascosti.esclusi++;
+    }
+  } catch (e) { rep.errore = e.message; }
+  return rep;
+}

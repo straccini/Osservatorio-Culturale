@@ -236,9 +236,17 @@ function runAllSetupV418Status(token) {
 // Sicuro: idempotente, sovrascrive solo il foglio specificato.
 // ============================================================================
 
-function importTsvToSheet(sheetName, tsvData) {
+// v4.28.64 SEC — solo admin e solo i fogli previsti dall'interfaccia
+// (Impostazioni → import MuseiDB): prima chiunque poteva svuotare qualsiasi foglio.
+var IMPORT_TSV_AMMESSI_ = ['MuseiDB_v1', 'MuseiSensibili_Assets'];
+
+function importTsvToSheet(sheetName, tsvData, token) {
   try {
+    if (!_isCurrentUserAdmin_(token)) return { ok: false, error: 'forbidden' };
     if (!sheetName) return { ok: false, error: 'sheetName mancante' };
+    if (IMPORT_TSV_AMMESSI_.indexOf(String(sheetName)) < 0) {
+      return { ok: false, error: 'Import non previsto per il foglio "' + sheetName + '"' };
+    }
     if (!tsvData)   return { ok: false, error: 'tsvData vuoto' };
 
     var lines = String(tsvData).split(/\r?\n/).filter(function(l){ return l.length > 0; });
@@ -293,7 +301,8 @@ function importTsvToSheet(sheetName, tsvData) {
  * Diagnostic: spiega ESATTAMENTE perche' l'utente corrente e' o non e' admin.
  * Chiamato dalla webapp via google.script.run.debugAuth()
  */
-function debugAuth() {
+function debugAuth(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('debugAuth'); // v4.55.0 PRIVACY — esponeva righe di Utenti ed email admin
   var out = {
     ok: true,
     generatedAt: new Date().toISOString(),

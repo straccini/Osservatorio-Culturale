@@ -404,7 +404,12 @@ function _roc_saveBatch_(batchId, bando, emails) {
 // Silvano approva e invia il batch. Approvazione manuale obbligatoria.
 // ============================================================================
 
-function roc_approveBatch(batchId, approverEmail) {
+function roc_approveBatch(batchId, approverEmail, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('roc_approveBatch');
+  // v4.55.0 PRIVACY — invii commerciali a freddo SOSPESI (art. 130 Codice Privacy: serve il
+  // consenso preventivo anche per indirizzi istituzionali). Si riattivano solo con
+  // la ScriptProperty OC_OUTBOUND_FREDDO=on, dopo verifica della base giuridica.
+  if (!_ocOutboundFreddoAttivo_()) return { ok: false, sospeso: true, error: 'Invii a freddo sospesi (OC_OUTBOUND_FREDDO non attivo)' };
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
 
@@ -533,6 +538,7 @@ function roc_setupMuseiDB() {
  */
 function roc_importMuseiDB_fromDrive(opts) {
   opts = opts || {};
+  if (!_ocSoloInterno_(opts.token)) return _ocVietato_('roc_importMuseiDB_fromDrive'); // v4.55.0 PRIVACY
   var fileName = opts.fileName || 'MuseiDB_v1.tsv';
   var dryRun = opts.dryRun === true;
   try {
@@ -564,6 +570,7 @@ function roc_importMuseiDB_fromDrive(opts) {
  */
 function roc_importMuseiDB_fromString(opts) {
   opts = opts || {};
+  if (!_ocSoloInterno_(opts.token)) return _ocVietato_('roc_importMuseiDB_fromString'); // v4.55.0 PRIVACY
   if (!opts.tsv) return { ok: false, error: 'opts.tsv (stringa) richiesto' };
   try {
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();

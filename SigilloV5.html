@@ -1,0 +1,120 @@
+<!-- v5 Fase 3a — "Sigillo bando": segno generativo (geo-codice + categoria + ambito),
+     nessuna foto ne logo. Caricato solo se uiV5. La presenza delle funzioni fa da flag. -->
+<style>
+/* chip nella lista Radar: box ad altezza riga, geo-codice centrato, bordo d'ambito */
+.br-row:has(.br-sigillo){ grid-template-columns:auto minmax(0,1fr) 96px; gap:8px 18px; align-items:stretch; }
+.br-sigillo{ align-self:stretch; display:flex; align-items:center; justify-content:center; width:60px; box-sizing:border-box; padding:0 6px;
+  background:var(--paper); border:1px solid var(--sg-amb,var(--ink-3));
+  font-family:var(--font-serif); font-weight:500; font-size:18px; line-height:1; color:var(--ink); letter-spacing:-.01em; text-align:center; }
+.br-sigillo .br-sigillo-geo{ display:block; }
+/* tile grande per la scheda di dettaglio */
+.sg-tile{ width:150px; height:150px; flex:none; position:relative; overflow:hidden; background:var(--paper);
+  border:1px solid var(--rule-2); border-top:3px solid var(--sg-amb,var(--ink-3));
+  display:flex; flex-direction:column; justify-content:space-between; padding:14px; }
+.sg-tile .sg-hatch{ position:absolute; inset:0; z-index:0; }
+.sg-tile .sg-geo{ position:relative; z-index:1; font-family:var(--font-serif); font-weight:500; font-size:40px; line-height:1; color:var(--ink); letter-spacing:-.01em; }
+.sg-tile .sg-geo small{ display:block; margin-top:4px; font-family:var(--font-ui); font-weight:600; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-3); }
+.sg-tile .sg-cat{ position:relative; z-index:1; display:flex; align-items:center; gap:8px; font:600 10px var(--font-ui); letter-spacing:.1em; text-transform:uppercase; color:var(--sg-amb,var(--ink-3)); }
+.sg-tile .sg-cat svg{ flex:none; }
+.sg-drawer-wrap{ display:flex; gap:18px; align-items:flex-start; margin:2px 0 18px; }
+@media (max-width:560px){ .br-row:has(.br-sigillo){ grid-template-columns:auto minmax(0,1fr); } .br-sigillo{ width:48px; font-size:16px; } .br-row:has(.br-sigillo) .br-right{ grid-column:1 / -1; } }
+</style>
+<script>
+(function(){
+  // ---- mappe geo: regioni italiane + nazioni + IT/UE ----
+  var REG = {
+    'abruzzo':'ABR','basilicata':'BAS','calabria':'CAL','campania':'CAM',
+    'emilia-romagna':'EMR','emilia romagna':'EMR','friuli-venezia giulia':'FVG','friuli venezia giulia':'FVG',
+    'lazio':'LAZ','liguria':'LIG','lombardia':'LOM','marche':'MAR','molise':'MOL','piemonte':'PIE',
+    'puglia':'PUG','sardegna':'SAR','sicilia':'SIC','toscana':'TOS',
+    'trentino-alto adige':'TAA','trentino alto adige':'TAA','trentino-alto adige/sudtirol':'TAA','trentino':'TAA',
+    'umbria':'UMB','valle d’aosta':'VDA','valle d\'aosta':'VDA','valle daosta':'VDA','veneto':'VEN'
+  };
+  var NAZ = {
+    'austria':'AT','belgio':'BE','bulgaria':'BG','cipro':'CY','croazia':'HR','danimarca':'DK','estonia':'EE',
+    'finlandia':'FI','francia':'FR','germania':'DE','grecia':'GR','irlanda':'IE','lettonia':'LV','lituania':'LT',
+    'lussemburgo':'LU','malta':'MT','paesi bassi':'NL','olanda':'NL','polonia':'PL','portogallo':'PT',
+    'repubblica ceca':'CZ','cechia':'CZ','romania':'RO','slovacchia':'SK','slovenia':'SI','spagna':'ES',
+    'svezia':'SE','ungheria':'HU','regno unito':'GB','svizzera':'CH','norvegia':'NO','islanda':'IS',
+    'liechtenstein':'LI','albania':'AL','serbia':'RS','montenegro':'ME','macedonia del nord':'MK','bosnia-erzegovina':'BA',
+    'turchia':'TR','ucraina':'UA','stati uniti':'US','canada':'CA','australia':'IE','giappone':'JP'
+  };
+  function _norm(s){ return String(s||'').toLowerCase().replace(/\s+/g,' ').replace(/[.,]/g,'').trim(); }
+  function _isEU(b){
+    b = b || {};
+    try { if (typeof window._bandoEU_ === 'function' && window._bandoEU_(b)) return true; } catch(e){}
+    var r = _norm(b.regione||b.paese||b.livello);
+    if (r === 'unione europea' || r === 'ue' || r === 'europa' || r === 'eu' || r === 'europeo' || r === 'comunitario') return true;
+    var hay = _norm([b.livello, b.ente, b.fonteNome, b.fonte, b.settore].join(' '));
+    return /unione europea|commissione europea|europa creativa|creative europe|eu funding|funding (and|&|&amp;) tenders|\bsedia\b/.test(hay);
+  }
+  function _geo(b){
+    b = b || {};
+    if (_isEU(b)) return { code:'UE', nome:'Unione Europea' };
+    var paese = _norm(b.paese);
+    if ((String(b.geo||'').toUpperCase() === 'ESTERO' || paese) && paese && paese !== 'italia') {
+      if (NAZ[paese]) return { code:NAZ[paese], nome:cap(b.paese) };
+      var fb = paese.replace(/[^a-z]/g,'').substring(0,2).toUpperCase();
+      return { code:fb || 'XX', nome:cap(b.paese) };
+    }
+    var reg = _norm(b.regione);
+    if (REG[reg]) return { code:REG[reg], nome:cap(b.regione) };
+    if (!reg || reg === 'nazionale' || reg === 'italia' || reg === 'tutta italia' ||
+        reg === 'nazionali (tutta italia)' || reg.indexOf('tutte') === 0) return { code:'IT', nome:'Nazionale' };
+    // regione non mappata: sigla dalle iniziali, resta deterministico
+    return { code:reg.replace(/[^a-z]/g,'').substring(0,3).toUpperCase() || 'IT', nome:cap(b.regione) };
+  }
+  function cap(s){ s=String(s||''); return s ? s.charAt(0).toUpperCase()+s.slice(1) : ''; }
+
+  // ---- categoria -> etichetta + glifo ----
+  function _cat(b){
+    var t = _norm(b && b.tipoBando);
+    if (t === 'lavori') return { label:'Lavori', g:'lavori' };
+    if (t === 'fornitura') return { label:'Forniture', g:'forniture' };
+    if (t === 'servizio' || t === 'servizio_fornitura' || t === 'servizi') return { label:'Servizi', g:'servizi' };
+    if (t === 'finanziamento') return { label:'Finanziamento', g:'finanz' };
+    if (t === 'concorso' || t === 'lavoro') return { label:'Concorso', g:'concorso' };
+    return { label:'Bando', g:'default' };
+  }
+  function _glifo(kind, col){
+    var s = 'stroke="'+col+'" stroke-width="1.3" fill="none"';
+    var map = {
+      lavori:   '<path d="M1 15 L6 3 L11 15 Z M8 15 L12 6 L15 15 Z" '+s+'/>',
+      servizi:  '<path d="M3 11 A5 5 0 0 1 13 11 M5 11 A3 3 0 0 1 11 11" '+s+'/><circle cx="8" cy="11" r="1" fill="'+col+'"/>',
+      forniture:'<rect x="2" y="8" width="5" height="5" '+s+'/><rect x="8" y="8" width="5" height="5" '+s+'/><rect x="5" y="3" width="5" height="5" '+s+'/>',
+      finanz:   '<circle cx="8" cy="8" r="6" '+s+'/><path d="M8 4 v8 M5.5 6 h5" '+s+'/>',
+      concorso: '<path d="M8 1 L10 6 L15 8 L10 10 L8 15 L6 10 L1 8 L6 6 Z" '+s+'/>',
+      'default':'<circle cx="8" cy="8" r="3.4" '+s+'/>'
+    };
+    return '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">'+(map[kind]||map['default'])+'</svg>';
+  }
+  function _ambVar(b){
+    var n = parseInt((b && (b.ambito!=null?b.ambito:b.amb)) || 0, 10) || 0;
+    return n >= 1 && n <= 5 ? 'var(--amb-'+n+')' : 'var(--ink-3)';
+  }
+
+  // chip per la lista (solo geo-codice)
+  window._sigilloChip_ = function(b, ambN){
+    var g = _geo(b), col = (ambN>=1&&ambN<=5)?('var(--amb-'+ambN+')'):_ambVar(b);
+    return '<div class="br-sigillo" style="--sg-amb:'+col+'" title="'+esc(g.nome)+'" aria-label="'+esc(g.nome)+'">'
+         +   '<span class="br-sigillo-geo">'+esc(g.code)+'</span></div>';
+  };
+  // tile per la scheda di dettaglio (geo + categoria + glifo + graticcio sui lavori)
+  window._sigilloTile_ = function(b){
+    var g = _geo(b), c = _cat(b), col = _ambVar(b), colHex = _ambHex(b);
+    var hatch = (c.g === 'lavori')
+      ? '<svg class="sg-hatch" viewBox="0 0 150 150" aria-hidden="true"><defs><pattern id="sgh" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="'+colHex+'" stroke-width="1.1"/></pattern></defs><rect width="150" height="150" fill="url(#sgh)" opacity=".14"/></svg>'
+      : '';
+    return '<div class="sg-tile" style="--sg-amb:'+col+'">'+hatch
+         +   '<div class="sg-geo">'+esc(g.code)+'<small>'+esc(g.nome)+'</small></div>'
+         +   '<div class="sg-cat">'+_glifo(c.g, colHex)+esc(c.label)+'</div>'
+         + '</div>';
+  };
+  function _ambHex(b){
+    var n = parseInt((b && (b.ambito!=null?b.ambito:b.amb)) || 0, 10) || 0;
+    var hx = { 1:'#5B3BC4',2:'#1F7A5E',3:'#2653B8',4:'#8F5212',5:'#236D84' };
+    return hx[n] || '#78716C';
+  }
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+})();
+</script>

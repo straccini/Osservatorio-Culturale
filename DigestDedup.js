@@ -85,6 +85,22 @@ function _ddSentSet_(coorte) {
   return _DD_CACHE_[String(coorte || '')] || {};
 }
 
+/** v4.65.3 — Chiavi uscite OGGI verso qualsiasi coorte: servono quando il giro del giovedì riprende. */
+function _ddChiaviDiOggi_() {
+  var out = {};
+  try {
+    var sh = _ddSheet_();
+    if (sh.getLastRow() < 2) return out;
+    var g = function (d) { return Utilities.formatDate(d, 'Europe/Rome', 'yyyy-MM-dd'); };
+    var oggi = g(new Date());
+    sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues().forEach(function (r) {
+      var d = (r[3] instanceof Date) ? r[3] : (r[3] ? new Date(r[3]) : null);
+      if (d && !isNaN(d.getTime()) && g(d) === oggi && String(r[2]) !== 'generalista') out[String(r[0] || '')] = true;
+    });
+  } catch (e) { Logger.log('[ddChiaviDiOggi] ' + e.message); }
+  return out;
+}
+
 /**
  * Filtra via le risorse GIÀ USCITE nella coorte. Fail-open: in caso di errore
  * ritorna la lista intatta (meglio un doppione che un digest vuoto).

@@ -14,8 +14,8 @@
  *
  * Funzioni pubbliche (chiamabili da google.script.run):
  *   getCurrentUser_v44()     — identità corrente per topbar/sidebar
- *   setAdminEmails(csv)       — setup iniziale (esegui da editor)
- *   setEditorEmails(csv)      — setup iniziale (esegui da editor)
+ *   _setAdminEmails_(csv)       — setup iniziale (esegui da editor)
+ *   _setEditorEmails_(csv)      — setup iniziale (esegui da editor)
  *   getAdminEmails()          — legge lista (solo admin)
  * ================================================================
  */
@@ -172,15 +172,18 @@ function getCurrentUser_v44(tokenOrAdminToken) {
 
 /**
  * Imposta la lista di email admin (esegui una volta da editor).
- * Esempio: setAdminEmails('s.straccini@gmail.com, altro@duemilamusei.it')
+ * Esempio: _setAdminEmails_('s.straccini@gmail.com, altro@duemilamusei.it')
  */
-function setAdminEmails(csv) {
+// v4.28.64 SEC — interne (prima chiunque poteva nominarsi admin via google.script.run).
+// Uso dall editor GAS: scrivere una funzione temporanea che le richiama, oppure
+// impostare direttamente le ScriptProperties OC_ADMIN_EMAILS / OC_EDITOR_EMAILS.
+function _setAdminEmails_(csv) {
   var clean = _normalizeCsvEmails_(csv);
   PropertiesService.getScriptProperties().setProperty('OC_ADMIN_EMAILS', clean);
   return { ok: true, admins: clean.split(',').filter(String) };
 }
 
-function setEditorEmails(csv) {
+function _setEditorEmails_(csv) {
   var clean = _normalizeCsvEmails_(csv);
   PropertiesService.getScriptProperties().setProperty('OC_EDITOR_EMAILS', clean);
   return { ok: true, editors: clean.split(',').filter(String) };
@@ -283,7 +286,7 @@ function _buildLogoutUrl_() {
   return 'https://accounts.google.com/Logout?continue=' + cont;
 }
 function _setupAdmin_() {
-  setAdminEmails('s.straccini@gmail.com');
+  _setAdminEmails_('s.straccini@gmail.com');
   Logger.log('Admin emails impostate: ' + getAdminEmails());
 }
 

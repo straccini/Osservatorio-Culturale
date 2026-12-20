@@ -1,24 +1,30 @@
 # Allineamento repository — 20/12/2026
 
 ## Esito
-Il repository GitHub è l'unico archivio di riferimento. Il codice di `master` ora coincide con la linea di produzione
-`fix/collisioni-namespace` (v4.28.47+, ultimo commit 08/10/2026), che discende dallo snapshot `sync/produzione-20260820` (@982).
+`master` (dopo il merge della PR #8) coincide con la **produzione live v4.65.3** (17/12/2026), recuperata con `clasp pull`
+del 20/12/2026 e depositata nel branch `gas-sync-2026-12-20`. Il repository GitHub è l'unico archivio di riferimento.
 
-## Linee storiche (tutte conservate come branch remoti e tag locali `archivio/*`)
-| Linea | Versione | Nota |
+## Due linee di sviluppo erano divergenti
+| Linea | Versione | Dove vive |
 |---|---|---|
-| master precedente | v4.18.63 | codice di maggio, obsoleto |
-| feat/fonti-feed-unificazione | v4.28.32 | 508 commit, storia fino al 06/08 (storia non collegata alle altre) |
-| sync/produzione-20260820 | v4.28.47 | snapshot clasp clone @982 |
-| fix/collisioni-namespace | v4.28.47+ | PR #2, lavoro 25/09–08/10 |
-| claude/clawhub-gstack-openclaw-install | v5.1.9 | linea sperimentale, NON integrata |
-| PR #7 relaxed-wright | — | superata: scanSources con budget 270s già in produzione (NewsScanner.js) |
-| PR #5 mcp-connectors | — | solo configurazione, da portare a parte |
+| Produzione reale (PC di Silvano → Apps Script) | **v4.65.3** | `gas-sync-2026-12-20` — è la base ufficiale |
+| Lavoro cloud 25/09–08/10 | v4.28.47+ | `fix/collisioni-namespace` (PR #2) — NON in produzione |
+| Storia sviluppo fino ad agosto | v4.28.32 | `feat/fonti-feed-unificazione` |
+| Snapshot @982 del 20/08 | v4.28.47 | `sync/produzione-20260820` |
+| Linea sperimentale | v5.1.9 | `claude/clawhub-gstack-openclaw-install-r7bf0t` |
 
-## Ancora da verificare (richiede il PC di Silvano)
-1. `clasp pull` della versione LIVE in una cartella nuova e diff con questo repository.
-2. Confronto con la cartella locale `C:\Users\sstra\Desktop\01_DUEMILAMUSEI_PROGETTI\Osservatorio Culturale - codice`.
-3. Dopo il confronto: un solo deploy dal repository e tag `baseline-AAAA-MM-GG`.
+## Lavoro di ottobre NON presente in produzione (verificato: nessuna funzione ritrovata nel live)
+- `SuperAgenteFonti.js` (super-agente fonti, approva/rifiuta candidate)
+- `MonitorConnettori.js` (monitor salute connettori + alert Telegram)
+- `AgenteNewsBando.js` (agente news→bando via ANAC)
+- Altre modifiche di ottobre su file condivisi (newsletter venerdì profilati, rete anti-notizia, fix accenti): **da valutare caso per caso**.
+Sono stati tolti dall'albero perché un `clasp push` li ricaricherebbe su Apps Script; restano integri nel branch `fix/collisioni-namespace`.
+Eventuali ripristini vanno decisi consapevolmente, uno alla volta.
+
+## Ancora da verificare (serve il PC di Silvano)
+1. Numero del deploy attivo (Distribuisci → Gestisci distribuzioni).
+2. Confronto cartella locale `C:\Users\sstra\Desktop\01_DUEMILAMUSEI_PROGETTI\Osservatorio Culturale - codice` con il repository.
+3. Poi tag `baseline-AAAA-MM-GG`.
 
 ## Regola operativa
 Git snapshot → `clasp pull` → modifica → `clasp push` → commit. Mai editare in parallelo nell'editor GAS e in locale.

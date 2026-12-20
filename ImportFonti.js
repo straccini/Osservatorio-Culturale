@@ -454,7 +454,7 @@ function impApplica(token, opts) {
         set('ID', 'FBIMP_' + Date.now() + '_' + i);
         set('Nome', f.nome);
         set('URL', f.url);
-        set('Tipo', 'rss');
+        set('Tipo', 'RSS'); // v4.30.0 B7
         set('Categoria', f.copertura || '');
         set('Priorita', 2);
         set('Attiva', false);           // quarantena: si attiva dopo verifica
@@ -462,8 +462,8 @@ function impApplica(token, opts) {
         set('EnteDefault', f.ente);
         set('Livello', f.copertura || '');
         set('UltimoErrore', '');
-        set('Note', ['import archivio esterno', f.note,
-                     f.sovrapposizione ? ('sovrapposta a ' + f.sovrapposizione) : ''].filter(Boolean).join(' · '));
+        set('extras_json', JSON.stringify({ note: ['import archivio esterno', f.note, // v4.30.0 B8 — la colonna Note non esiste (18ª = extras_json)
+                     f.sovrapposizione ? ('sovrapposta a ' + f.sovrapposizione) : ''].filter(Boolean).join(' · ') }));
         return riga;
       });
       shB.getRange(shB.getLastRow() + 1, 1, rb.length, hb.length).setValues(rb);

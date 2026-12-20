@@ -78,16 +78,16 @@ function utm_logClick(meta) {
     // Hook CRM: se il click ha response_id e content == servizio Duemilamusei, scoring +5
     if (meta.response_id && /servizio|service/i.test(String(meta.utm_content || ''))) {
       try {
-        if (typeof crm_recordEvent === 'function') {
-          crm_recordEvent(meta.response_id, 'service_clicked', 5, { utm: meta });
+        if (typeof crm_recordEvent_ === 'function') {
+          crm_recordEvent_(meta.response_id, 'service_clicked', 5, { utm: meta });
         }
       } catch(e) {}
     }
     // Hook CRM: digest_opened
     if (meta.response_id && /digest/i.test(String(meta.utm_source || ''))) {
       try {
-        if (typeof crm_recordEvent === 'function') {
-          crm_recordEvent(meta.response_id, 'digest_opened', 1, { utm: meta });
+        if (typeof crm_recordEvent_ === 'function') {
+          crm_recordEvent_(meta.response_id, 'digest_opened', 1, { utm: meta });
         }
       } catch(e) {}
     }
@@ -213,7 +213,7 @@ function forgetMyData(identifier, token) {
       var count = 0;
       for (var r = vals.length - 1; r >= 1; r--) {
         if (String(vals[r][colIdx]).toLowerCase().trim() === idLow) {
-          sh.deleteRow(r + 1);
+          _ocEliminaRiga_(sh, r + 1);
           count++;
         }
       }
@@ -230,10 +230,15 @@ function forgetMyData(identifier, token) {
     if (n2 > 0) deletedFrom.push('ContactsMatrix (' + n2 + ')');
     // CRM_Leads: email (1) o response_id (0)
     var n3 = isEmail ? purgeSheet('CRM_Leads', 1) : purgeSheet('CRM_Leads', 0);
+    // v4.55.0 — molte chiamate CRM usavano l'email come ID: righe con l'email in colonna A
+    if (isEmail) n3 += purgeSheet('CRM_Leads', 0);
     if (n3 > 0) deletedFrom.push('CRM_Leads (' + n3 + ')');
     // MailingList: email
     if (isEmail) {
-      var n4 = purgeSheet('MailingList', 0);
+      // v4.55.0 FIX — lo schema MailingList è ID,Nome,Email,…: la colonna 0 è l'ID, non l'email
+      var _shMl = ss.getSheetByName('MailingList');
+      var _iEmMl = _shMl ? _shMl.getRange(1, 1, 1, _shMl.getLastColumn()).getValues()[0].map(function(x){ return String(x||'').trim(); }).indexOf('Email') : -1;
+      var n4 = purgeSheet('MailingList', _iEmMl >= 0 ? _iEmMl : 2);
       if (n4 > 0) deletedFrom.push('MailingList (' + n4 + ')');
     }
 
@@ -249,15 +254,36 @@ function forgetMyData(identifier, token) {
         for (var cc = 0; cc < v[rr].length; cc++) {
           if (String(v[rr][cc]).toLowerCase().trim() === idLow) { hit = true; break; }
         }
-        if (hit) { sh2.deleteRow(rr + 1); cnt++; }
+        if (hit) { _ocEliminaRiga_(sh2, rr + 1); cnt++; }
       }
       return cnt;
     }
     if (isEmail) {
-      ['Utenti','Sessioni_v1','RichiestePrenotazione','SondaggiMirati','ProfiloAgenti','ProfiliPro','Segnalazioni','UnsubscribeLog'].forEach(function(nm){
+      ['Utenti','Sessioni_v1','RichiestePrenotazione','SondaggiMirati','ProfiloAgenti','ProfiliPro','Segnalazioni','UnsubscribeLog','LaMiaRaccolta','ReazioniNews','CommentiLettori',
+       // v4.55.0 — fogli prima non coperti (stress test privacy 11/11/2026)
+       'DigestSentLog','DigestQueue','AgentDeliveryLog','OutreachSequence','LS3_Outreach','ROC_Outreach','PreferenzePrivacy','RegolarizzazioneLog'
+      ].forEach(function(nm){   // v4.47.0 + LaMiaRaccolta, v4.49.0 + ReazioniNews
         var nn = purgeByEmailAnyCol(nm);
         if (nn > 0) deletedFrom.push(nm + ' (' + nn + ')');
       });
+      // v4.55.0 — anagrafica musei (MuseiDB_v1): la riga descrive l'ente, si svuota solo la cella con l'email
+      // ConsensiLog: la prova del consenso resta, ma l'email è sostituita dal suo hash (pseudonimizzazione)
+      [['MuseiDB_v1', ''], ['ConsensiLog', 'hash:' + _forgetHash_(idLow)]].forEach(function(cfg){
+        var shB = ss.getSheetByName(cfg[0]);
+        if (!shB || shB.getLastRow() < 2) return;
+        var vb = shB.getDataRange().getValues(), cntB = 0;
+        for (var rb = 1; rb < vb.length; rb++) {
+          for (var cb = 0; cb < vb[rb].length; cb++) {
+            if (String(vb[rb][cb]).toLowerCase().trim() === idLow) { shB.getRange(rb + 1, cb + 1).setValue(cfg[1]); cntB++; }
+          }
+        }
+        if (cntB > 0) deletedFrom.push(cfg[0] + ' (' + cntB + ' celle)');
+      });
+      try { __ocPrefCache = null; } catch(_) {}
+      try { if (typeof __ocDisiscrittiCache !== 'undefined') __ocDisiscrittiCache = null; } catch(_) {}
+      if (typeof _racInvalidaCache_ === 'function') _racInvalidaCache_();   // v4.47.0 — le protezioni della raccolta non devono sopravvivere alla cancellazione
+      if (typeof _reaInvalidaCache_ === 'function') _reaInvalidaCache_();   // v4.49.0 — anche i conteggi delle reazioni
+      if (typeof _comInvalidaCache_ === 'function') _comInvalidaCache_();   // v4.60.0 — e dei commenti
     }
 
     // Audit
@@ -270,7 +296,7 @@ function forgetMyData(identifier, token) {
       deletedFrom.length ? 'success' : 'no_records'
     ]);
 
-    Logger.log('forgetMyData: ' + idLow + ' -> ' + deletedFrom.join(', '));
+    Logger.log('forgetMyData: ' + _forgetHash_(idLow) + ' -> ' + deletedFrom.join(', '));   // v4.55.0 — niente email in chiaro nei log
     return {
       ok: true,
       identifierType: isEmail ? 'email' : 'response_id',

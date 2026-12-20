@@ -80,7 +80,9 @@ var OC_TRIGGER_SCHEDULE = [
 
   // === ALBA (fonti strutturate + territoriale) ===
   { fn: 'fasRunCompleto',               tipo: 'daily',    ora: 5,  min: 15,  desc: 'Fonti API strutturate: fase1 fetch + fase2 analisi (daily 05:15)' },
-  { fn: 'agrRunOggi',                   tipo: 'daily',    ora: 5,  min: 30,  desc: 'Monitor regionale (4 regioni/giorno)' },
+  // v4.59.0 — spostato dalle 05 alle 13: alle 05 divideva i 6 minuti con fasRunCompleto
+  // e quando la scansione fonti li consumava tutti il monitor regionale saltava (30/11/2026).
+  { fn: 'agrRunOggi',                   tipo: 'daily',    ora: 13, min: 0,   desc: 'Monitor regionale (4 regioni/giorno) — ore 13, fascia libera' },
   { fn: 'sasRunWeekly',                 tipo: 'weekly',   giorno: ScriptApp.WeekDay.MONDAY, ora: 5, min: 30, desc: 'Supervisore settimanale + backup + social draft + digest queue' },
   { fn: 'lunediMattina',               tipo: 'weekly',   giorno: ScriptApp.WeekDay.MONDAY, ora: 6, min: 0,  desc: 'Alert Telegram scadenze bandi (v4.28.2: ex scan completo, passi duplicati rimossi)' },
   { fn: 'galRunOggi',                   tipo: 'daily',    ora: 6,  min: 15,  desc: 'Monitor GAL (10/giorno)' },
@@ -89,10 +91,10 @@ var OC_TRIGGER_SCHEDULE = [
   // Domenica sera: genera TUTTE le bozze (generalista + Matrix) + Telegram all'admin.
   { fn: 'cronGenerateDigestWeekly',     tipo: 'weekly',   giorno: ScriptApp.WeekDay.SUNDAY, ora: 18, min: 0, desc: 'Genera bozze digest settimanale (domenica) — rivedi e invia lunedi' },
   // v4.24: sendDigestAuto2coorti è MANUALE (lunedì, solo Coorte A lettori).
-  // Il martedì, sendDigestProfilatiMartedi invia Coorte B (Matrix) + email agenti.
+  // Il giovedì (v4.46.2, prima martedì), sendDigestProfilatiMartedi invia Coorte B (Matrix) + email agenti.
   // v4.24: sendDigestProfilatiMartedi è DAILY — sostituisce sendAgentEmails.
   // Mar: Coorte B (profilati) + agenti. Altri gg: solo agenti (check interno isAgentEmailDay).
-  { fn: 'sendDigestProfilatiMartedi',   tipo: 'daily',    ora: 7,  min: 30,  desc: 'Daily: mar=digest profilati Matrix + social draft (email agenti sospese v4.28.2)' },
+  { fn: 'sendDigestProfilatiMartedi',   tipo: 'daily',    ora: 8,  min: 0,   desc: 'Daily: gio=digest profilati Matrix + social draft (email agenti sospese v4.28.2)' },
 
   // === MATTINA (scan contenuti) ===
   { fn: 'scanSourcesBisettimanale',     tipo: 'daily',    ora: 7,  min: 0,   desc: 'Scan RSS news quotidiano 07:00 (v4.25.10; +run 11/15/19 via dispatcher)' },

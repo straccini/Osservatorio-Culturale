@@ -438,7 +438,7 @@ function _agentFetchUrl_(url) {
       muteHttpExceptions: true,
       followRedirects: true,
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SinopiaBot/1.0)' },
-      validateHttpsCertificates: false,
+      validateHttpsCertificates: true,
       deadline: 10
     });
     if (resp.getResponseCode() !== 200) return null;

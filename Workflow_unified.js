@@ -130,10 +130,10 @@ function _wfConfig_(tipo) {
 // letto non incide negativamente sull'esperienza utente).
 // ============================================================================
 
-function markRead(tipo, id, token) {
+function markRead(tipo, id) {
   // Role guard: richiede almeno lettore (livello >= 1)
   try {
-    var _u = getCurrentUser_v44(token);
+    var _u = getCurrentUser_v44();
     if (!_u || _u.ruolo === 'guest' || _u.ruolo === 'anonimo' || _u.ruolo === 'ospite') {
       return { error: 'Azione riservata agli utenti registrati' };
     }
@@ -164,10 +164,15 @@ function markRead(tipo, id, token) {
 // quando disponibile (per items).
 // ============================================================================
 
-function toggleSaved(tipo, id, token) {
+function toggleSaved(tipo, id) {
   // Role guard: richiede almeno lettore (livello >= 1)
   try {
-    var _u = getCurrentUser_v44(token);
+    // v4.47.0 — con la raccolta personale attiva la casella globale Salvato è dismessa:
+    // il browser passa già da raccoltaAggiungi/raccoltaTogli; qui non si scrive nulla.
+    if (typeof _racAttivaPer_ === 'function' && _racAttivaPer_('')) {
+      return { ok: false, error: 'usa la raccolta personale' };
+    }
+    var _u = getCurrentUser_v44();
     if (!_u || _u.ruolo === 'guest' || _u.ruolo === 'anonimo' || _u.ruolo === 'ospite') {
       return { error: 'Azione riservata agli utenti registrati' };
     }

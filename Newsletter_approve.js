@@ -34,6 +34,7 @@ function _renderApproveNewsletterPage_(draftId, token) {
             '.box{background:#F7F7F9;padding:12px 14px;border-radius:8px;font-size:13px;color:#5A5A5E;margin:12px 0;}' +
             '.err{background:#FBECEC;color:#8B1E1E;padding:12px 14px;border-radius:8px;}' +
             '.ok{background:#E8F5EE;color:#1B7A3E;padding:12px 14px;border-radius:8px;}' +
+            '.warn{background:#FDF3E7;color:#8A4B10;border:1px solid #F0C98B;padding:12px 14px;border-radius:8px;font-size:13px;margin:12px 0;}' +
             '.meta{font-size:12px;color:#8A8A8E;margin-top:14px;}';
 
   // v4.24.8 — NIENTE gate su Session.getActiveUser(): su deploy ANONIMO e' SEMPRE vuoto
@@ -80,6 +81,22 @@ function _renderApproveNewsletterPage_(draftId, token) {
                     '&t=' + encodeURIComponent(token) + '&confirm=1';
   var _confirmLink = '<a class="btn" target="_top" rel="noopener" href="' + _hEsc_(_confirmUrl) + '">✉️ Invia adesso</a>';
 
+  // v4.54.0 — SICUREZZA EDITORIALE: avviso se l'editoriale non è approvato.
+  // Negli invii viene incluso solo l'editoriale approvato: qui l'admin conferma
+  // sapendo che, se non lo approva prima, la newsletter parte SENZA editoriale.
+  var _edWarn = '';
+  try {
+    if (typeof _ed_statoCorrente_ === 'function') {
+      var _edSt = _ed_statoCorrente_();
+      if (_edSt.bozza) {
+        _edWarn = '<div class="warn">⚠ <b>Editoriale della settimana NON approvato</b>' +
+          (_edSt.esiste && _edSt.titolo ? ' (bozza: «' + _hEsc_(_edSt.titolo) + '»)' : '') + '.<br>' +
+          'Se confermi l\'invio così, la newsletter parte <b>senza editoriale</b>. ' +
+          'Per includerlo, approvalo prima dal pannello admin (Impostazioni → Digest → Approfondimento → Approva), poi torna qui.</div>';
+      }
+    }
+  } catch (_) {}
+
   // Pagina di conferma: richiede click per confermare (evita invio per preview)
   var cnf = (draft.bandiUrgenti||[]).length + (draft.bandiRecenti||[]).length;
   var body =
@@ -91,6 +108,7 @@ function _renderApproveNewsletterPage_(draftId, token) {
         ((draft.news||[]).length) + ' news · ' +
         ((draft.podcast||[]).length) + ' podcast' +
     '</div>' +
+    _edWarn +
     '<p>Stai per autorizzare l\'invio della newsletter a tutti gli iscritti attivi della MailingList.</p>' +
     '<p class="meta">Richiesto da: ' + _hEsc_(draft.autore||'—') + ' · Approvato da: ' + _hEsc_(email || 'link Telegram autorizzato') + '</p>' +
     _confirmLink;

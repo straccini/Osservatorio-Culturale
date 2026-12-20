@@ -72,7 +72,7 @@ function getPodcastRecenti(limit) {
 function getHomepageDataV42() {
   if (typeof _initLegacyConsts_ === 'function') _initLegacyConsts_();
   // v4.22 PERF — CacheService (100KB, TTL nativo) al posto di PropertiesService (9KB, TTL manuale)
-  var HP_CACHE_KEY = 'oc_hp_v5'; // v4.22.2 — esclusi bandi senza scadenza
+  var HP_CACHE_KEY = 'oc_hp_v6'; // v4.28.67 — cancello di pubblicazione (chiave nuova: niente cache vecchia)
   var HP_CACHE_TTL_SEC = 1800; // 30 minuti
   try {
     var cached = CacheService.getScriptCache().get(HP_CACHE_KEY);
@@ -101,6 +101,10 @@ function getHomepageDataV42() {
       seenK[key] = true;
       return true;
     });
+    // v4.28.67 — CANCELLO DI PUBBLICAZIONE: in home solo news pubblicate/approvate
+    if (typeof _gateVisibile_ === 'function') {
+      news = news.filter(function(n){ return _gateVisibile_(n.Revisione || n.revisione || '', n.Salvato); });
+    }
   } catch(e) { news = []; }
 
   // --- Bandi --- (v4.27.32: usa getBandiListV42 che rispetta il flag Bandi_v5)
@@ -137,6 +141,7 @@ function getHomepageDataV42() {
   var urgenti = [];
   for (var b=0; b<bandi.length; b++){
     var ba = bandi[b];
+    if (String(ba.tipoBando || '') === 'lavoro') continue; // v4.28.67 — i concorsi hanno la loro pagina
     var scad = ba.scadenza || ba.Scadenza;
     if (!scad) continue;
     var dtScad = (scad instanceof Date) ? scad : new Date(scad);
@@ -181,14 +186,27 @@ function getHomepageDataV42() {
     };
   });
 
-  // --- Top news (per score AI, fallback data) ---
-  var newsSorted = news.slice(0).sort(function(a,b){
-    var sa = Number(a.Score||a.score||0), sb = Number(b.Score||b.score||0);
-    if (sb !== sa) return sb - sa;
-    var da = new Date(a.Data||a.data||0).getTime();
-    var db = new Date(b.Data||b.data||0).getTime();
-    return db - da;
-  });
+  // --- Top news ---
+  // v4.28.67 — prima: ordinamento per Score 1-5 e poi per un campo "Data" che
+  // nel foglio non esiste → a parità di score uscivano le news PIÙ VECCHIE (fino
+  // a 30 giorni) e le segnalazioni (score 7) sempre in cima. Ora: notizie degli
+  // ultimi 7 giorni ordinate per pertinenza (agente) e poi per data; se sono
+  // meno di 5 si completano con le più recenti.
+  var _dataN = function(n){
+    var d = n.DataPubblicazione || n.DataAcquisizione || n.data || '';
+    if (d instanceof Date) return d.getTime();
+    var t = (typeof _ocDataMs_ === 'function') ? _ocDataMs_(d) : 0;
+    return t || (new Date(d).getTime() || 0);
+  };
+  var _setteFa = Date.now() - 7 * 86400000;
+  var _perPert = function(a,b){
+    var pa = Number(a.Pertinenza) || 0, pb = Number(b.Pertinenza) || 0;
+    if (pb !== pa) return pb - pa;
+    return _dataN(b) - _dataN(a);
+  };
+  var _recenti = news.filter(function(n){ return _dataN(n) >= _setteFa; }).sort(_perPert);
+  var _altre = news.filter(function(n){ return _dataN(n) < _setteFa; }).sort(function(a,b){ return _dataN(b) - _dataN(a); });
+  var newsSorted = _recenti.concat(_altre);
   var newsHome = newsSorted.slice(0, 5).map(function(n, idx){
     var ambId = Number(n.Ambito || n.ambito || 0);
     return {
@@ -281,7 +299,7 @@ function getHomepageDataV42() {
   }
   var nuoviOggi = {
     news:    news.filter(function(n){ return _isOggi_(n.Data || n.data); }).length,
-    bandi:   bandi.filter(function(b){ return _isOggi_(b.dataRilevamento || b.data || b.Data); }).length,
+    bandi:   bandi.filter(function(b){ return _isOggi_(b.dataRil || b.dataRilevamento || b.data || b.Data); }).length, // v4.30.0 I2: getBandiV5 espone dataRil
     podcast: pods.filter(function(p){ return _isOggi_(p.pubData || p.data); }).length
   };
   nuoviOggi.totale = nuoviOggi.news + nuoviOggi.bandi + nuoviOggi.podcast;
@@ -289,7 +307,8 @@ function getHomepageDataV42() {
 
   var result = {
     dataOggi:        Utilities.formatDate(new Date(), tz, "d MMMM yyyy"),
-    ultimaScansione: ultimaScansione,    // INT-1
+    ultimaScansione: ultimaScansione,    // INT-1 (v4.30.0: = data dell'ultimo bando rilevato, qualunque canale)
+    fontiStato: (function(){ try { var f = getLastFontiUpdate(); return (f && f.ok) ? { attive: f.attive, controllateOggi: f.controllateOggi, silenti: f.silenti } : null; } catch(e) { return null; } })(), // v4.30.0 D1
     nuoviOggi:       nuoviOggi,          // INT-1
     bandiUrgenti:    urgentiHome,
     ambiti:          ambitiHome,

@@ -43,8 +43,15 @@ function _redAdminEmails_() {
 }
 
 function _redWeek_() {
-  return (typeof _ed_isoWeek_ === 'function') ? _ed_isoWeek_(new Date())
-    : Utilities.formatDate(new Date(), 'Europe/Rome', 'YYYY-ww');
+  // v4.28.65 — CICLO REDAZIONALE = il lunedì di invio. Prima si usava
+  // _ed_isoWeek_ (settimana che inizia di DOMENICA): venerdì (bozza/conferma)
+  // e lunedì (scadenza) cadevano in "settimane" diverse, il timbro anti-doppio
+  // del venerdì non veniva visto il lunedì e la richiesta di invio ripartiva.
+  // Ora ven/sab/dom/lun dello stesso giro hanno lo stesso identificativo.
+  var tz = 'Europe/Rome', d = new Date();
+  var dow = Number(Utilities.formatDate(d, tz, 'u')); // 1 = lunedì … 7 = domenica
+  var lunedi = new Date(d.getTime() + ((8 - dow) % 7) * 86400000);
+  return 'C' + Utilities.formatDate(lunedi, tz, 'yyyy-MM-dd');
 }
 
 // ============================================================================
@@ -146,6 +153,13 @@ function _redInviaRichiesta_(motivo) {
   // Bozza della settimana (fallback: genera al volo se manca)
   var draftId = props.getProperty(RED_PROP_DRAFT) || '';
   var draft = draftId ? _loadDraft_(draftId) : null;
+  // v4.28.65 — bozza INVIATA in un ciclo precedente (es. creazione del venerdì
+  // fallita): non va riaperta, se ne genera una nuova per questo ciclo.
+  if (draft && draft.stato === 'inviato' && draft.sentAt &&
+      (Date.now() - new Date(draft.sentAt).getTime()) > 4 * 86400000) {
+    Logger.log('[Redazionale] bozza ' + draftId + ' inviata il ' + draft.sentAt + ' (ciclo precedente): ne genero una nuova');
+    draft = null;
+  }
   if (!draft) {
     var gen = _generateDigestDraftCore_(RED_MIX_DEFAULT);
     if (!gen || !gen.ok) {
@@ -155,6 +169,17 @@ function _redInviaRichiesta_(motivo) {
     }
     draftId = gen.id; draft = _loadDraft_(draftId);
     props.setProperty(RED_PROP_DRAFT, draftId);
+  }
+
+  // v4.28.65 — MAI riaprire una bozza già inviata (o in invio): prima la
+  // richiesta la riportava a "in attesa" con un token nuovo e un clic su INVIA
+  // rimandava la newsletter a tutti.
+  if (draft && (draft.stato === 'inviato' || draft.stato === 'invio_in_corso' || draft.stato === 'invio_parziale')) {
+    props.setProperty(RED_PROP_SENT + week, new Date().toISOString());
+    rep.skipped = true; rep.draftId = draftId;
+    rep.nota = 'bozza ' + draftId + ' già in stato "' + draft.stato + '": nessuna nuova richiesta';
+    Logger.log('[Redazionale] ' + rep.nota);
+    return rep;
   }
 
   // Token + stato in_attesa_approvazione + Telegram (riusa il core collaudato)
@@ -179,7 +204,8 @@ function _redInviaRichiesta_(motivo) {
     MailApp.sendEmail({
       to: _redSuperadmin_(),
       subject: '[OCS] AUTORIZZAZIONE INVIO — newsletter ' + week + ' (bozza definitiva)',
-      htmlBody: testata + htmlNewsletter
+      // v4.28.66 — elenco degli esclusi dal filtro di pertinenza (controllo editoriale)
+      htmlBody: testata + ((typeof _pertHtmlEsclusi_ === 'function') ? _pertHtmlEsclusi_(_loadDraft_(draftId)) : '') + htmlNewsletter
     });
     rep.emailSuperadmin = _redSuperadmin_();
   } catch (eM) { rep.emailErrore = eM.message; }

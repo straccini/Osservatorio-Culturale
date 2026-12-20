@@ -1,0 +1,309 @@
+<!-- v4.47.0 — La mia raccolta + pannello profilo (stile V5, per tutti). Montato in #page-workspace da Index.html. -->
+<style>
+.rac{font-family:var(--font-ui);color:var(--ink);margin-top:16px}
+.rac-panel{background:var(--paper);border:1px solid var(--rule);border-radius:0}
+.rac-panel>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--rule)}
+.rac-panel>summary::-webkit-details-marker{display:none}
+.rac-panel:not([open])>summary{border-bottom:0}
+.rac-panel>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rac-eyebrow{font:600 11px var(--font-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--ink)}
+.rac-sum{font:14px/1.5 var(--font-ui);color:var(--ink-2);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rac-sum b{color:var(--ink)}
+.rac-caret{font:600 12px var(--font-ui);color:var(--accent);white-space:nowrap}
+.rac-panel[open] .rac-caret-txt::after{content:"Chiudi"}.rac-panel:not([open]) .rac-caret-txt::after{content:"Modifica"}
+.rac-body{padding:8px 16px 16px}
+.rac-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px 16px;padding:14px 16px;border-bottom:2px solid var(--ink)}
+.rac-title{font:700 22px/1.2 var(--font-serif);color:var(--ink);margin:0}
+.rac-title small{font:600 12px var(--font-ui);color:var(--ink-3);margin-left:8px}
+.rac-chips{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 0}
+.rac-chip{font:600 12px var(--font-ui);padding:6px 10px;border:1px solid var(--rule);background:var(--paper);color:var(--ink-2);cursor:pointer;border-radius:0}
+.rac-chip[aria-pressed="true"]{border-color:var(--ink);color:var(--ink)}
+.rac-chip:focus-visible{outline:2px solid var(--accent)}
+.rac-search{margin:12px 16px 0;width:calc(100% - 32px);padding:9px 10px;border:1px solid var(--rule);border-radius:0;font:14px var(--font-ui);color:var(--ink);background:var(--paper)}
+.rac-list{list-style:none;margin:0;padding:4px 16px 8px}
+.rac-row{display:grid;grid-template-columns:28px 1fr 32px;gap:10px;align-items:start;padding:12px 0;border-bottom:1px solid var(--rule)}
+.rac-row:last-child{border-bottom:0}
+.rac-row input[type=checkbox]{width:18px;height:18px;margin:3px 0 0;accent-color:var(--accent)}
+.rac-tipo{font:600 10.5px var(--font-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.rac-tit{font:700 16px/1.3 var(--font-serif);color:var(--ink);text-decoration:none;display:block;margin-top:2px}
+.rac-tit:hover{color:var(--accent)}
+.rac-meta{font:12px/1.5 var(--font-ui);color:var(--ink-3);margin-top:4px}
+.rac-scad{color:var(--ink-2);font-weight:600}.rac-scad.urgente{color:var(--danger)}
+.rac-assente{font:italic 12px var(--font-ui);color:var(--ink-3)}
+.rac-icon{width:32px;height:32px;border:1px solid var(--rule);background:var(--paper);color:var(--ink-3);cursor:pointer;border-radius:0;font-size:14px;line-height:1}
+.rac-icon:hover{color:var(--accent);border-color:var(--accent)}
+.rac-bar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 16px;background:var(--accent-soft);border-top:1px solid var(--rule);font:13px var(--font-ui)}
+.rac-btn{font:600 12px var(--font-ui);letter-spacing:.04em;padding:8px 14px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);cursor:pointer;border-radius:0;min-height:36px}
+.rac-btn--primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.rac-btn--danger{border-color:var(--danger);color:var(--danger)}
+.rac-btn[disabled]{opacity:.45;cursor:default}
+.rac-link{font:12px var(--font-ui);color:var(--ink-2);text-decoration:underline;cursor:pointer;background:none;border:0;padding:0}
+.rac-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid var(--rule);font:12px var(--font-ui);color:var(--ink-3)}
+.rac-empty{padding:28px 16px;font:14px/1.6 var(--font-ui);color:var(--ink-2)}
+.rac-msg{font:12px var(--font-ui);color:var(--ink-3);min-height:16px}
+.rac-flat{background:var(--paper)!important;border:1px solid var(--rule)!important;border-radius:0!important}
+.rac-chk{display:flex;justify-content:center;align-items:flex-start;cursor:pointer}
+@media (max-width:620px){.rac-row{grid-template-columns:28px 1fr}.rac-row .rac-icon{grid-column:2;justify-self:end}.rac-tit{font-size:15px}.rac-chips{gap:8px}.rac-chip{padding:10px 12px}.rac-icon{width:44px;height:44px}.rac-chip,.rac-btn{min-height:44px}.rac-link{padding:12px 0}.rac-chk{padding:13px;margin:-13px}.rac-bar label{min-height:44px}}
+</style>
+<script>
+(function () {
+  var NOMI = { news: 'News', bando: 'Bandi', podcast: 'Podcast', video: 'Video', libro: 'Libri', norma: 'Norme', editoria: 'Editoria', segnalazione: 'Segnalazioni' };
+  var ALTRO = ['norma', 'editoria', 'segnalazione'];
+  var TIPI_CARD = ['bando', 'item', 'podcast', 'video', 'libro'];   // tipi con il pulsante raccolta sulle card
+  var st = { attiva: false, cfg: null, voci: [], cestino: 0, conteggi: {}, filtro: 'tutti', q: '', qRaw: '', sel: {}, vistaCestino: false, flash: '', busy: false };
+  var _apri = false;        // apriProfilo() chiesto prima che il pannello fosse pronto
+  var _mappaCasa = null;    // posto originale di #wsIdentitySection, per rimetterla a posto se la raccolta si spegne
+  function h(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  function safeUrl(u) { u = String(u || '').trim(); return /^https?:\/\//i.test(u) ? u : ''; }
+  function tok() { return (window.OC_SESSION && window.OC_SESSION.token) || null; }
+  function gas() { return typeof google !== 'undefined' && google.script && google.script.run; }
+  function el(id) { return document.getElementById(id); }
+  function dataIt(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+  function msg(t) { var m = el('racMsg'); if (m) { m.textContent = t || ''; } }
+  function etichetta(on) { return on ? '&#9733;&nbsp;Togli dalla raccolta' : '&#9734;&nbsp;Aggiungi alla raccolta'; }
+  // v4.48.0 — azioni a icone: icona = solo glifo stella; testo = etichetta pura per title/aria-label.
+  function etichettaIcona(on) { return on ? '&#9733;' : '&#9734;'; }
+  function etichettaTesto(on) { return on ? 'Togli dalla raccolta' : 'Aggiungi alla raccolta'; }
+  function giorniCestino() { return (st.cfg && st.cfg.giorniCestino) || 30; }
+
+  /** Carica la configurazione e dice al resto dell'app se la raccolta è attiva. */
+  function init(cb) {
+    if (!gas() || !tok()) { st.attiva = false; window._racOn = false; if (cb) cb(false); return; }
+    google.script.run.withSuccessHandler(function (r) {
+      var prima = !!window._racOn;
+      st.cfg = r || {}; st.attiva = !!(r && r.attiva); window._racOn = st.attiva;
+      // appena accesa: le card già disegnate con «Salva» prendono l'etichetta della raccolta
+      if (st.attiva && !prima) TIPI_CARD.forEach(function (t) { window.OC_RAC.segnaCard(t); });
+      if (cb) cb(st.attiva);
+    }).withFailureHandler(function () { st.attiva = false; window._racOn = false; if (cb) cb(false); }).raccoltaConfig(tok());
+  }
+
+  /** Raccolta spenta: rimette La tua area com'era prima. */
+  function reset() {
+    _apri = false;
+    var det = el('racProfilo'); if (det) { det.open = false; det.hidden = true; }
+    var mappa = el('wsIdentitySection'), body = el('racProfiloBody');
+    if (mappa && body && body.contains(mappa) && _mappaCasa && _mappaCasa.p) {
+      var n = (_mappaCasa.n && _mappaCasa.n.parentNode === _mappaCasa.p) ? _mappaCasa.n : null;
+      _mappaCasa.p.insertBefore(mappa, n);
+      mappa.style.marginTop = '';
+    }
+    if (body && !body.contains(mappa)) body.innerHTML = '';   // evita id doppi con la pagina profilo autonoma
+    ['wsFilterBanner', 'wsIdentitySection', 'wsSegnalazioniBox'].forEach(function (id) { var x = el(id); if (x) x.classList.remove('rac-flat'); });
+    var vecchio = el('wsContentBox'); if (vecchio) vecchio.hidden = false;
+    var pc = document.getElementById('profiloProContent'); if (pc && pc.dataset) delete pc.dataset.loaded;
+  }
+
+  /** carica(): configurazione + profilo + elenco. carica(true): solo l'elenco (dopo un'azione). */
+  function carica(soloLista) {
+    var mount = el('racMount'); if (!mount) return;
+    if (soloLista) {
+      if (st.attiva && gas() && tok()) elenco(mount, false);
+      else { st.busy = false; render(); }
+      return;
+    }
+    init(function (attiva) {
+      if (!attiva) { mount.innerHTML = ''; reset(); return; }
+      var vecchio = el('wsContentBox'); if (vecchio) vecchio.hidden = true;
+      ['wsFilterBanner', 'wsIdentitySection', 'wsSegnalazioniBox'].forEach(function (id) { var x = el(id); if (x) x.classList.add('rac-flat'); });
+      window.OC_RAC.profilo();
+      elenco(mount, true);
+    });
+  }
+
+  function elenco(mount, conAttesa) {
+    if (conAttesa) mount.innerHTML = '<div class="rac" aria-busy="true"><div class="rac-head"><h3 class="rac-title">La mia raccolta</h3></div><div class="rac-empty">Caricamento…</div></div>';
+    google.script.run.withSuccessHandler(function (r) {
+      st.busy = false;
+      if (!r || !r.ok) { st.flash = ''; mount.innerHTML = '<div class="rac"><div class="rac-empty">Non riesco a caricare la raccolta: ' + h((r && r.error) || 'errore') + '</div></div>'; return; }
+      if (r.attiva === false) { st.attiva = false; window._racOn = false; st.flash = ''; mount.innerHTML = ''; reset(); return; }
+      st.voci = r.voci || []; st.cestino = r.cestino || 0; st.conteggi = r.conteggi || {}; st.sel = {};
+      render();
+    }).withFailureHandler(function (e) { st.busy = false; st.flash = ''; mount.innerHTML = '<div class="rac"><div class="rac-empty">Errore di rete: ' + h(e && e.message) + '</div></div>'; })
+      .raccoltaElenco(tok(), { cestino: st.vistaCestino });
+  }
+
+  function visibili() {
+    return st.voci.filter(function (x) {
+      if (st.filtro === 'altro' ? ALTRO.indexOf(x.tipo) < 0 : (st.filtro !== 'tutti' && x.tipo !== st.filtro)) return false;
+      if (st.q && (String(x.titolo || '') + ' ' + String(x.fonte || '') + ' ' + String(x.sommario || '')).toLowerCase().indexOf(st.q) < 0) return false;
+      return true;
+    });
+  }
+  function nSel() { return Object.keys(st.sel).filter(function (k) { return st.sel[k]; }).length; }
+
+  function render() {
+    var mount = el('racMount'); if (!mount) return;
+    // ricorda dove stava il fuoco (ricerca o casella di una riga), per ritrovarlo dopo il ridisegno
+    var ae = document.activeElement, foc = null;
+    if (ae && ae !== document.body && mount.contains(ae)) {
+      if (ae.classList.contains('rac-search')) foc = { sel: '.rac-search', a: ae.selectionStart, b: ae.selectionEnd };
+      else if (ae.getAttribute('data-id') != null) foc = { id: ae.getAttribute('data-id') };
+      else if (ae.classList.contains('rac-all')) foc = { sel: '.rac-all' };
+    }
+    var lista = visibili(), tot = st.voci.length, P = [], dis = st.busy ? ' disabled' : '';
+    P.push('<div class="rac"' + (st.busy ? ' aria-busy="true"' : '') + '>');
+    P.push('<div class="rac-head"><h3 class="rac-title">' + (st.vistaCestino ? 'Cestino' : 'La mia raccolta') + '<small>' + tot + '</small></h3>'
+      + (st.vistaCestino ? '<button type="button" class="rac-link" onclick="OC_RAC.vista(false)">← Torna alla raccolta</button>' : '') + '</div>');
+    if (!st.vistaCestino) {
+      var chips = [['tutti', 'Tutti', tot], ['news', 'News', st.conteggi.news], ['bando', 'Bandi', st.conteggi.bando], ['podcast', 'Podcast', st.conteggi.podcast],
+                   ['video', 'Video', st.conteggi.video], ['libro', 'Libri', st.conteggi.libro], ['altro', 'Altro', (st.conteggi.norma || 0) + (st.conteggi.editoria || 0) + (st.conteggi.segnalazione || 0)]];
+      P.push('<div class="rac-chips" role="group" aria-label="Filtra per tipo">' + chips.map(function (c) {
+        return '<button type="button" class="rac-chip" aria-pressed="' + (st.filtro === c[0]) + '" onclick="OC_RAC.filtra(\'' + c[0] + '\')">' + c[1] + ' ' + (c[2] || 0) + '</button>';
+      }).join('') + '</div>');
+      if (tot > 20) P.push('<input class="rac-search" type="search" placeholder="Cerca nella raccolta" aria-label="Cerca nella raccolta" value="' + h(st.qRaw || '') + '" oninput="OC_RAC.cerca(this.value)">');
+    }
+    if (!tot) {
+      P.push('<div class="rac-empty">' + (st.vistaCestino ? 'Il cestino è vuoto.' : 'Qui trovi ciò che metti da parte. Usa <b>Aggiungi alla raccolta</b> sulle notizie, sui bandi e sui podcast che vuoi ritrovare.') + '</div>');
+    } else {
+      P.push('<ul class="rac-list">' + lista.map(function (x) { return riga(x, dis); }).join('') + '</ul>');
+      if (!lista.length) P.push('<div class="rac-empty">Nessun contenuto corrisponde al filtro.</div>');
+    }
+    var k = nSel();
+    if (k || (lista.length && !st.vistaCestino && tot)) P.push(barra(k, lista, dis));
+    P.push('<div class="rac-foot"><span id="racMsg" class="rac-msg" aria-live="polite"></span>'
+      + (st.vistaCestino
+        ? '<button type="button" class="rac-btn rac-btn--danger" onclick="OC_RAC.svuota()"' + (tot && !st.busy ? '' : ' disabled') + '>Svuota cestino</button>'
+        : '<button type="button" class="rac-link" onclick="OC_RAC.vista(true)">Cestino (' + st.cestino + ')</button>') + '</div>');
+    P.push('</div>');
+    mount.innerHTML = P.join('');
+    if (st.flash) { msg(st.flash); st.flash = ''; }
+    if (foc) {
+      var n = null;
+      if (foc.id != null) { var cc = mount.querySelectorAll('input[data-id]'); for (var i = 0; i < cc.length; i++) if (cc[i].getAttribute('data-id') === foc.id) { n = cc[i]; break; } }
+      else n = mount.querySelector(foc.sel);
+      if (n) { n.focus(); if (foc.a != null && n.setSelectionRange) { try { n.setSelectionRange(foc.a, foc.b); } catch (_) {} } }
+    }
+  }
+
+  function riga(x, dis) {
+    var scad = '', ass = x.originaleAssente ? '<div class="rac-assente">originale non più disponibile</div>' : '';
+    if (x.tipo === 'bando' && x.scadenza) {
+      var g = Math.round((new Date(x.scadenza).getTime() - Date.now()) / 86400000);
+      scad = ' · <span class="rac-scad' + (g <= 7 ? ' urgente' : '') + '">scade il ' + dataIt(x.scadenza) + '</span>';
+    }
+    var rimasti = (st.vistaCestino && x.giorniRimasti != null) ? ' · ancora ' + x.giorniRimasti + ' giorni' : '';
+    var url = safeUrl(x.url);
+    var titolo = (url && !x.originaleAssente) ? '<a class="rac-tit" href="' + h(url) + '" target="_blank" rel="noopener">' + h(x.titolo) + '</a>' : '<span class="rac-tit">' + h(x.titolo) + '</span>';
+    return '<li class="rac-row"><label class="rac-chk"><input type="checkbox" data-id="' + h(x.id) + '" aria-label="Seleziona ' + h(x.titolo) + '"' + (st.sel[x.id] ? ' checked' : '') + ' onchange="OC_RAC.sel(\'' + h(x.id) + '\', this.checked)"></label>'
+      + '<div><div class="rac-tipo">' + h(NOMI[x.tipo] || x.tipo) + '</div>' + titolo
+      + '<div class="rac-meta">' + h(x.fonte) + (x.dataContenuto ? ' · ' + dataIt(x.dataContenuto) : '') + scad + rimasti + '</div>' + ass + '</div>'
+      + (st.vistaCestino
+        ? '<button type="button" class="rac-icon" title="Ripristina" aria-label="Ripristina" onclick="OC_RAC.ripristina([\'' + h(x.id) + '\'])"' + dis + '>&#8634;</button>'
+        : '<button type="button" class="rac-icon" title="Sposta nel cestino" aria-label="Sposta nel cestino" onclick="OC_RAC.cestina([\'' + h(x.id) + '\'])"' + dis + '>&#128465;</button>')
+      + '</li>';
+  }
+
+  function barra(k, lista, dis) {
+    var tutte = lista.length && lista.every(function (x) { return st.sel[x.id]; });
+    var off = (k && !st.busy) ? '' : ' disabled';
+    return '<div class="rac-bar"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" class="rac-all"' + (tutte ? ' checked' : '') + ' onchange="OC_RAC.tutti(this.checked)" style="width:18px;height:18px;accent-color:var(--accent)"> Seleziona tutti (' + lista.length + ')</label>'
+      + (st.vistaCestino
+        ? '<button type="button" class="rac-btn rac-btn--primary" onclick="OC_RAC.ripristina()"' + off + '>Ripristina (' + k + ')</button>'
+        : '<button type="button" class="rac-btn rac-btn--primary" onclick="OC_RAC.cestina()"' + off + '>Sposta nel cestino (' + k + ')</button>')
+      + (k ? '<button type="button" class="rac-link" onclick="OC_RAC.tutti(false)"' + dis + '>Annulla</button>' : '')
+      + '<span aria-live="polite" style="font-size:12px;color:var(--ink-3)">' + (k ? k + ' selezionat' + (k === 1 ? 'o' : 'i') : '') + '</span></div>';
+  }
+
+  function azione(fn, ids, verbo, fatto, campo) {
+    ids = ids || Object.keys(st.sel).filter(function (k) { return st.sel[k]; });
+    if (!ids.length || !gas() || st.busy) return;
+    st.busy = true; render(); msg(verbo + ' in corso…');
+    google.script.run.withSuccessHandler(function (r) {
+      if (!r || !r.ok) { st.busy = false; render(); msg('Errore: ' + ((r && r.error) || 'sconosciuto')); return; }
+      st.sel = {}; st.flash = fatto + ': ' + (typeof r[campo] === 'number' ? r[campo] : ids.length);
+      carica(true);
+    }).withFailureHandler(function (e) { st.busy = false; render(); msg('Errore di rete: ' + (e && e.message)); })[fn](ids, tok());
+  }
+
+  window.OC_RAC = {
+    init: init, carica: carica,
+    reset: function () { reset(); var m = el('racMount'); if (m) m.innerHTML = ''; st.voci = []; st.cfg = null; st.attiva = false; }, etichetta: etichetta, icona: etichettaIcona, giorniCestino: giorniCestino,
+    filtra: function (f) { st.filtro = f; st.sel = {}; render(); },
+    cerca: function (q) { st.qRaw = String(q || ''); st.q = st.qRaw.trim().toLowerCase(); st.sel = {}; render(); },
+    sel: function (id, on) { st.sel[id] = !!on; render(); },
+    tutti: function (on) { st.sel = {}; if (on) visibili().forEach(function (x) { st.sel[x.id] = true; }); render(); },
+    vista: function (cestino) {
+      st.vistaCestino = !!cestino; st.sel = {}; st.filtro = 'tutti'; st.q = ''; st.qRaw = '';
+      var mount = el('racMount'); if (mount && st.attiva && gas() && tok()) elenco(mount, true);
+    },
+    cestina: function (ids) { azione('raccoltaCestina', ids, 'Spostamento', 'Spostati nel cestino', 'spostate'); },
+    ripristina: function (ids) { azione('raccoltaRipristina', ids, 'Ripristino', 'Ripristinati', 'ripristinate'); },
+    svuota: function () {
+      if (!gas() || st.busy || !confirm('Svuotare il cestino? I contenuti verranno eliminati definitivamente dalla tua raccolta.')) return;
+      st.busy = true; render(); msg('Svuotamento in corso…');
+      google.script.run.withSuccessHandler(function (r) {
+        if (r && r.ok) { st.vistaCestino = false; st.flash = 'Cestino svuotato'; carica(true); }
+        else { st.busy = false; render(); msg('Errore: ' + ((r && r.error) || '')); }
+      }).withFailureHandler(function (e) { st.busy = false; render(); msg('Errore di rete: ' + (e && e.message)); }).raccoltaSvuotaCestino(tok());
+    },
+    /** Dalle card: aggiunge o toglie; cb(inRaccolta|null). */
+    toggleCard: function (tipo, rif, inRaccolta, cb, titolo) {
+      if (!gas()) return;
+      var fn = inRaccolta ? 'raccoltaTogli' : 'raccoltaAggiungi';
+      google.script.run.withSuccessHandler(function (r) {
+        if (r && r.ok) cb(r.inRaccolta, r);
+        else if (r && r.error === 'non in raccolta') cb(false, r);   // già fuori dalla raccolta: nessun errore
+        else cb(null, r);
+      }).withFailureHandler(function (e) { cb(null, { error: e && e.message }); })[fn](tipo, rif, tok(), titolo || '');
+    },
+    /** Dopo il disegno di una lista: marca le card già in raccolta (solo dentro container, se dato). */
+    segnaCard: function (tipo, container) {
+      if (!gas() || !window._racOn || !tok()) return;
+      var root = container || document;
+      var bottoni = root.querySelectorAll('[data-rac-tipo="' + tipo + '"]');
+      if (!bottoni.length) return;
+      var inviati = {}, rifs = [];
+      for (var i = 0; i < bottoni.length && rifs.length < 500; i++) {
+        var rif = bottoni[i].getAttribute('data-rac-rif');
+        if (!rif || inviati[rif]) continue;
+        inviati[rif] = true; rifs.push({ tipo: tipo, rif: rif, titolo: bottoni[i].getAttribute('data-rac-tit') || '' });
+      }
+      if (!rifs.length) return;
+      // numero di sequenza per (tipo, contenitore): una risposta arrivata in ritardo non sovrascrive una più recente
+      var seq = root.__racSeq || (root.__racSeq = {});
+      var n = seq[tipo] = (seq[tipo] || 0) + 1;
+      google.script.run.withSuccessHandler(function (r) {
+        if (seq[tipo] !== n || !r || !r.ok || !r.stato) return;
+        Array.prototype.forEach.call(bottoni, function (b) {
+          var rif = b.getAttribute('data-rac-rif'); if (!inviati[rif]) return;
+          var on = !!r.stato[tipo + ':' + rif]; b.setAttribute('data-rac-on', on ? '1' : '0');
+          // v4.48.0 — i pulsanti-icona (br-ico-rac) mostrano solo la stella + tooltip; gli altri (overlay, mappa) restano a testo.
+          if (b.classList && b.classList.contains('br-ico-rac')) {
+            b.innerHTML = etichettaIcona(on); var _t = etichettaTesto(on); b.title = _t; b.setAttribute('aria-label', _t);
+          } else {
+            b.innerHTML = etichetta(on);
+          }
+        });
+      }).raccoltaStato(rifs, tok());
+    },
+    /** Pannello profilo: riepilogo in una riga, chiuso se compilato, aperto se vuoto. Sposta dentro la Mappa di identità. */
+    profilo: function () {
+      var det = el('racProfilo'); if (!det || !window._racOn || !gas() || !tok()) return;
+      det.hidden = false;
+      if (typeof OC.loadProfiloPro === 'function') OC.loadProfiloPro();
+      var mappa = el('wsIdentitySection'), body = el('racProfiloBody');
+      if (mappa && body && mappa.parentNode !== body) {
+        _mappaCasa = { p: mappa.parentNode, n: mappa.nextSibling };
+        mappa.classList.add('rac-flat'); mappa.style.marginTop = '16px'; body.appendChild(mappa);
+      }
+      function apriSeChiesto() { if (_apri) { _apri = false; det.open = true; det.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+      google.script.run.withSuccessHandler(function (p) {
+        var DIM = { D1: 'Identità', D2: 'Patrimonio', D3: 'Spazi', D4: 'Educazione', D5: 'Servizi', D6: 'Digitale', D7: 'Accessibilità', D8: 'Audience', D9: 'Governance', D10: 'Welfare' };
+        var sum = el('racProfiloSum'); if (!sum) { apriSeChiesto(); return; }
+        if (!p) { sum.innerHTML = 'Completa il profilo: <b>ti mandiamo solo ciò che ti serve</b>.'; det.open = true; apriSeChiesto(); return; }
+        var temi = String(p.interessi_dimensioni || '').split(',').map(function (d) { return DIM[d.trim()]; }).filter(Boolean);
+        var parti = [p.ruolo_funzione || p.categoria_pro, p.tipo_ente, temi.length ? temi.join(', ') : '', p.area_geografica].filter(Boolean);
+        sum.innerHTML = parti.length ? '<b>' + h(parti[0]) + '</b>' + (parti.length > 1 ? ' · ' + parti.slice(1).map(h).join(' · ') : '') : 'Profilo da completare';
+        det.open = !parti.length;
+        apriSeChiesto();
+      }).withFailureHandler(function () { var s = el('racProfiloSum'); if (s) s.textContent = 'Profilo'; apriSeChiesto(); }).getProfilo(tok());
+    },
+    apriProfilo: function () {
+      _apri = true;
+      var det = el('racProfilo');
+      if (det && !det.hidden) { det.open = true; det.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }
+  };
+})();
+</script>

@@ -372,6 +372,8 @@ function leaderCalcola() {
 
 /** Ritorna top opinion leader */
 function leaderTop(opts) {
+  // v4.55.0 PRIVACY — classifica di persone fisiche: solo uso interno/admin.
+  if (!_ocSoloInterno_(opts && opts.token)) return _ocVietato_('leaderTop');
   return _leader_top_(opts);
 }
 
@@ -389,6 +391,7 @@ function leaderTest() {
 }
 
 /** Ritorna grafo persona↔struttura */
-function leaderGrafo() {
+function leaderGrafo(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('leaderGrafo'); // v4.55.0 PRIVACY
   return _leader_grafo_();
 }

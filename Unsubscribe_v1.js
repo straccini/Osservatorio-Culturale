@@ -90,6 +90,14 @@ function _handleUnsubscribe_(params) {
       return _renderUnsubscribePage_(email, false, 'Link non valido o scaduto.');
     }
 
+    // v4.28.65 — Due passaggi: il primo GET mostra solo il bottone di conferma.
+    // Gli scanner di sicurezza delle caselle aziendali aprono i link delle email
+    // in automatico: con la disiscrizione immediata disiscrivevano chi non l'aveva
+    // chiesto (e consumavano il limite di richieste).
+    if (String(params.conferma || '') !== '1') {
+      return _renderUnsubscribeConfirmPage_(email, _buildUnsubscribeUrl_(email) + '&conferma=1');
+    }
+
     // Esegui disiscrizione
     var result = unsubscribeUser(email, sig);
     if (!result.ok) {
@@ -128,9 +136,35 @@ function unsubscribeUser(email, sig) {
   try {
     var em = String(email || '').trim().toLowerCase();
     if (!em) return { ok:false, error:'email_mancante' };
+    // v4.28.65 SEC — la firma va verificata QUI: la funzione è pubblica e prima
+    // chiunque poteva disiscrivere (e sloggare) qualsiasi indirizzo.
+    if (!sig || String(sig) !== _unsubSig_(em)) return { ok:false, error:'firma_non_valida' };
 
     var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
-    var report = { mailing: 0, sessioni: 0 };
+    var report = { mailing: 0, sessioni: 0, utenti: 0 };
+
+    // --- A0) Utenti: opt-in a OFF (v4.28.65 GDPR) ---
+    // Il foglio Utenti è la fonte PRIMARIA dei destinatari (newsletter, Matrix):
+    // prima la disiscrizione non lo toccava e la digest continuava ad arrivare.
+    // Lo Stato dell'account resta invariato: l'utente può ancora accedere all'app.
+    try {
+      var shU = ss.getSheetByName('Utenti');
+      if (shU && shU.getLastRow() > 1) {
+        var vU = shU.getDataRange().getValues();
+        var hU = vU[0].map(function (x) { return String(x || '').trim(); });
+        var iEmU = hU.indexOf('Email');
+        var iOpts = ['OptInDigest', 'OptInBandi', 'OptInMatrix'].map(function (c) { return hU.indexOf(c); })
+                      .filter(function (i) { return i >= 0; });
+        if (iEmU >= 0) {
+          for (var ru = 1; ru < vU.length; ru++) {
+            if (String(vU[ru][iEmU] || '').trim().toLowerCase() !== em) continue;
+            iOpts.forEach(function (ic) {
+              if (vU[ru][ic] !== false) { shU.getRange(ru + 1, ic + 1).setValue(false); report.utenti++; }
+            });
+          }
+        }
+      }
+    } catch(eU) { Logger.log('unsubscribeUser Utenti ERR: ' + eU.message); }
 
     // --- A) MailingList ---
     try {
@@ -186,6 +220,18 @@ function unsubscribeUser(email, sig) {
  * Append log su foglio UnsubscribeLog (creato on-the-fly se non esiste).
  */
 function _appendUnsubscribeLog_(email, sig, report) {
+  var sh = _unsubLogSheet_();
+  sh.appendRow([
+    new Date(),
+    email,
+    String(sig || '').substring(0, 12) + '…',
+    (report && report.mailing) || 0,
+    (report && report.sessioni) || 0
+  ]);
+  __ocDisiscrittiCache = null;
+}
+
+function _unsubLogSheet_() {
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName('UnsubscribeLog');
   if (!sh) {
@@ -194,13 +240,58 @@ function _appendUnsubscribeLog_(email, sig, report) {
       .setFontWeight('bold').setBackground('#1A1815').setFontColor('#FFFFFF');
     sh.setFrozenRows(1);
   }
-  sh.appendRow([
-    new Date(),
-    email,
-    String(sig || '').substring(0, 12) + '…',
-    (report && report.mailing) || 0,
-    (report && report.sessioni) || 0
-  ]);
+  return sh;
+}
+
+// ============================================================================
+// 3-bis. ELENCO DISISCRITTI — v4.28.65 (GDPR)
+// ----------------------------------------------------------------------------
+// UnsubscribeLog è la FONTE DI VERITÀ per tutti gli invii: un indirizzo è
+// disiscritto se la sua ultima riga nel log è una disiscrizione. Una riga con
+// SigSnippet = 'REISCRIZIONE' (scritta SOLO dalla conferma double opt-in, cioè
+// da chi controlla la casella) annulla le disiscrizioni precedenti.
+// Tutti i costruttori di destinatari (coorti digest, newsletter, Matrix)
+// filtrano con _ocEDisiscritto_(): così nessuna sorgente secondaria
+// (prenotazioni, ContactsMatrix, MailingList) può far ripartire gli invii.
+// ============================================================================
+
+var __ocDisiscrittiCache = null;
+var OC_REISCRIZIONE_MARK = 'REISCRIZIONE';
+
+/** Mappa email → true dei disiscritti attuali (letta una volta per esecuzione). */
+function _ocDisiscritti_() {
+  if (__ocDisiscrittiCache) return __ocDisiscrittiCache;
+  var set = {};
+  try {
+    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName('UnsubscribeLog');
+    if (sh && sh.getLastRow() > 1) {
+      var v = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues(); // ordine cronologico (append)
+      for (var i = 0; i < v.length; i++) {
+        var em = String(v[i][1] || '').trim().toLowerCase();
+        if (!em) continue;
+        if (String(v[i][2] || '') === OC_REISCRIZIONE_MARK) delete set[em];
+        else set[em] = true;
+      }
+    }
+  } catch (e) { Logger.log('_ocDisiscritti_ ERR: ' + e.message); }
+  __ocDisiscrittiCache = set;
+  return set;
+}
+
+/** true se l'indirizzo ha chiesto la disiscrizione e non si è reiscritto. */
+function _ocEDisiscritto_(email) {
+  var em = String(email || '').trim().toLowerCase();
+  return !!(em && _ocDisiscritti_()[em]);
+}
+
+/** Registra una reiscrizione confermata (solo da _handleConfirmNewsletter). */
+function _ocRegistraReiscrizione_(email) {
+  var em = String(email || '').trim().toLowerCase();
+  if (!em || !_ocEDisiscritto_(em)) return false;
+  _unsubLogSheet_().appendRow([new Date(), em, OC_REISCRIZIONE_MARK, 0, 0]);
+  __ocDisiscrittiCache = null;
+  return true;
 }
 
 // ============================================================================
@@ -264,6 +355,32 @@ function _renderUnsubscribePage_(email, success, errorMsg, details) {
     + '<body><div class="wrap"><div class="card">' + bodyHtml + '</div>'
     + '<p style="text-align:center;font-size:11px;color:#8B5E2B;margin:24px 0 0;font-style:italic">Sinopia · Osservatorio Culturale · Il disegno preparatorio della cultura italiana</p>'
     + '</div></body></html>';
+}
+
+/** v4.28.65 — Pagina intermedia: chiede conferma prima di disiscrivere. */
+function _renderUnsubscribeConfirmPage_(email, confirmUrl) {
+  var gia = _ocEDisiscritto_(email);
+  var body = ''
+    + '<div style="font-family:Georgia,serif;font-style:italic;font-size:38px;color:#8B3A1F;text-align:center;margin:0 0 6px">Sinopia</div>'
+    + '<div style="font-family:Arial,sans-serif;font-size:10.5px;letter-spacing:.20em;text-transform:uppercase;color:#5C4332;text-align:center;margin:0 0 32px">Osservatorio Culturale</div>'
+    + '<h1 style="font-family:Georgia,serif;font-size:24px;font-weight:500;color:#3A2818;line-height:1.3;margin:0 0 16px">'
+    + (gia ? 'Risulti già disiscritto/a' : 'Vuoi disiscriverti?') + '</h1>'
+    + '<p style="font-size:15px;line-height:1.6;color:#3A2818;margin:0 0 22px">'
+    + (gia ? 'L\'indirizzo <b>' + _h_unsub_(email) + '</b> non riceve più le nostre comunicazioni.'
+           : 'Confermando, l\'indirizzo <b>' + _h_unsub_(email) + '</b> non riceverà più digest, newsletter e alert dall\'Osservatorio Sinopia.')
+    + '</p>'
+    + (gia ? '' : '<div style="text-align:center;margin:28px 0 0">'
+      + '<a href="' + _h_unsub_(confirmUrl) + '" target="_top" style="display:inline-block;background:#8B3A1F;color:#FFFFFF;text-decoration:none;padding:12px 28px;border-radius:8px;font-family:Arial,sans-serif;font-size:14px;font-weight:600">Conferma la disiscrizione</a>'
+      + '</div>'
+      + '<p style="font-size:12.5px;color:#8B5E2B;text-align:center;margin:18px 0 0">Se hai aperto questo link per errore, chiudi semplicemente la pagina.</p>');
+  return '<!doctype html><html lang="it"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>Disiscrizione · Sinopia</title>'
+    + '<style>body{margin:0;padding:0;background:#F1E6D6;font-family:Georgia,serif;color:#3A2818}'
+    + '.wrap{max-width:560px;margin:48px auto;padding:0 20px}'
+    + '.card{background:#FFFFFF;border:1px solid #D4BFA0;border-radius:14px;padding:42px 36px}'
+    + '@media(max-width:600px){.wrap{margin:24px auto}.card{padding:28px 22px}}</style></head>'
+    + '<body><div class="wrap"><div class="card">' + body + '</div></div></body></html>';
 }
 
 function _h_unsub_(s) {
@@ -348,6 +465,13 @@ function _digestUnsubFooter_(email, opts) {
   opts = opts || {};
   var url = _buildUnsubscribeUrl_(email);
   var style = opts.style || 'standard';
+  // v4.56.0 — comunicazione speciale sopra il piede (canale: digest salvo diversa indicazione)
+  var _sp = '';
+  if (opts.speciale !== false && typeof _ocComSpecialeBox_ === 'function') { try { _sp = _ocComSpecialeBox_(email, opts.canale || 'digest'); } catch (_e) {} }
+  return _sp + _digestUnsubFooterBase_(email, url, style);
+}
+
+function _digestUnsubFooterBase_(email, url, style) {
 
   if (style === 'tematic') {
     // Stile coerente col tematico (palette terra)
@@ -355,7 +479,7 @@ function _digestUnsubFooter_(email, opts) {
       + '<p style="font-size:10.5px;color:#8B5E2B;line-height:1.5;margin:18px 0 0;padding-top:12px;border-top:1px solid #E5E1D8;text-align:center">'
       + 'Se non vuoi più ricevere comunicazioni da questa newsletter, '
       + '<a href="' + _h_unsub_(url) + '" style="color:#8B3A1F;text-decoration:underline">clicca qui per disiscriverti</a>.'
-      + '</p>';
+      + '</p>' + (typeof _ocPiedePrivacyHtml_ === 'function' ? _ocPiedePrivacyHtml_(email, '#8B5E2B') : '');
   }
 
   if (style === 'matrix') {
@@ -364,7 +488,7 @@ function _digestUnsubFooter_(email, opts) {
       + '<p style="margin:14px 0 0;font-size:11px;line-height:1.5;color:#8A8A8E;">'
       + 'Se non vuoi più ricevere comunicazioni da questa newsletter, '
       + '<a href="' + _h_unsub_(url) + '" style="color:#0E7490;text-decoration:underline">clicca qui per disiscriverti</a>.'
-      + '</p>';
+      + '</p>' + (typeof _ocPiedePrivacyHtml_ === 'function' ? _ocPiedePrivacyHtml_(email, '#8A8A8E') : '');
   }
 
   // standard (digest generico)
@@ -372,6 +496,7 @@ function _digestUnsubFooter_(email, opts) {
     + '<div style="padding:18px 36px 28px;font-size:11px;color:#888;text-align:center;line-height:1.5">'
     + 'Se non vuoi più ricevere comunicazioni da questa newsletter, '
     + '<a href="' + _h_unsub_(url) + '" style="color:#bbb;text-decoration:underline">clicca qui per disiscriverti</a>.'
+    + (typeof _ocPiedePrivacyHtml_ === 'function' ? _ocPiedePrivacyHtml_(email, '#999') : '')
     + '</div>';
 }
 

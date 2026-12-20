@@ -136,8 +136,56 @@ function doGet(e) {
   // Chiave fissa nel codice (stessa logica di ?rinnova=): impedisce esecuzioni anonime.
   // v4.28.48 — Endpoint admin (?op=...&k=sinopia2026)
   // Operazioni di manutenzione via URL senza bisogno del pannello admin.
-  if (params.k === 'sinopia2026') {
+  if (_ocChiaveEndpointValida_(params.k)) { // v4.55.0 — chiave da ScriptProperty OC_ENDPOINT_KEY (fallback storico)
+    _ocSegnaFidata_(); // v4.28.64 — chiave endpoint verificata (vedi SicurezzaGuardia.js)
     var _ns = { ts: new Date().toISOString(), op: params.op, risultato: {} };
+    // v4.55.0 PRIVACY — stato consensi, regolarizzazione e conservazione (nessun dato personale in chiaro)
+    if (params.op === 'privacyStato') {
+      try { _ns.risultato = privacyStato(); } catch(e) { _ns.risultato = { errore: e.message }; }
+      return ContentService.createTextOutput(JSON.stringify(_ns, null, 2)).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (params.op === 'comSpecialeAnteprima') {
+      // v4.56.0 — comunicazione speciale attiva (&html=1 mostra il riquadro, &canale=newsletter|digest|agenti)
+      var _csa = {};
+      try { _csa = comSpecialeAnteprima({ canale: params.canale || 'newsletter' }); } catch(e) { _csa = { errore: e.message }; }
+      if (params.html === '1' && _csa.html) return HtmlService.createHtmlOutput(_csa.html).setTitle('Comunicazione speciale');
+      delete _csa.html;
+      _ns.risultato = _csa;
+      return ContentService.createTextOutput(JSON.stringify(_ns, null, 2)).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (params.op === 'indirizziControllo' || params.op === 'indirizziApply') {
+      // v4.56.0 — controllo fogli indirizzi; Apply = solo correzioni sicure (&refusi=1 anche i domini sbagliati noti)
+      try {
+        _ns.risultato = (params.op === 'indirizziApply')
+          ? _ocIndApplica_({ refusi: params.refusi === '1' })
+          : controlloIndirizzi();
+      } catch(e) { _ns.risultato = { errore: e.message }; }
+      return ContentService.createTextOutput(JSON.stringify(_ns, null, 2)).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (params.op === 'bozzePulisciDry' || params.op === 'bozzePulisciApply') {
+      // v4.55.1 — pulizia bozze newsletter dalle Proprietà script (ManutenzioneProprieta_v1.js)
+      try { _ns.risultato = _ocPulisciBozze_({ applica: params.op === 'bozzePulisciApply' }); } catch(e) { _ns.risultato = { errore: e.message }; }
+      return ContentService.createTextOutput(JSON.stringify(_ns, null, 2)).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (params.op === 'privacyRegolarizzaAnteprima') {
+      // &html=1 mostra la mail d'esempio così come la riceverà l'interessato
+      var _pra = {};
+      try { _pra = privacyRegolarizzaAnteprima(); } catch(e) { _pra = { errore: e.message }; }
+      if (params.html === '1' && _pra.html) return HtmlService.createHtmlOutput(_pra.html).setTitle('Anteprima regolarizzazione');
+      delete _pra.html;
+      _ns.risultato = _pra;
+      return ContentService.createTextOutput(JSON.stringify(_ns, null, 2)).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (params.op === 'privacyRegolarizzaInvia') {
+      // richiede anche OC_REGOLARIZZA_INVIO=on e &conferma=1; un lotto per chiamata (quota)
+      try { _ns.risultato = privacyRegolarizzaInvia({ conferma: params.conferma === '1', cap: parseInt(params.cap, 10) || 40 }); } catch(e) { _ns.risultato = { errore: e.message }; }
+      return ContentService.createTextOutput(JSON.stringify(_ns, null, 2)).setMimeType(ContentService.MimeType.JSON);
+    }
+    if (params.op === 'privacyRetention') {
+      // anteprima; &applica=1 cancella SOLO se anche OC_RETENTION_APPLICA=on
+      try { _ns.risultato = privacyRetention({ applica: params.applica === '1' }); } catch(e) { _ns.risultato = { errore: e.message }; }
+      return ContentService.createTextOutput(JSON.stringify(_ns, null, 2)).setMimeType(ContentService.MimeType.JSON);
+    }
     if (params.op === 'nextSteps') {
       try { _ns.risultato.dedupDry = bcvDeduplicaArchivio({ dryRun: true }); } catch(e) { _ns.risultato.dedupDry = { errore: e.message }; }
       try { _ns.risultato.archiviaLegacyDry = rfArchiviaFogliLegacy({ dryRun: true }); } catch(e) { _ns.risultato.archiviaLegacyDry = { errore: e.message }; }
@@ -155,6 +203,12 @@ function doGet(e) {
       try { _ns.risultato = rfConfronto(); } catch(e) { _ns.risultato = { errore: e.message }; }
     } else if (params.op === 'rfStato') {
       try { _ns.risultato = rfStato(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'rfAmbitiDry') {
+      // v4.28.60 — Backfill ambiti fonti news (anteprima)
+      try { _ns.risultato = rfBackfillAmbiti({ dryRun: true }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'rfAmbitiApply') {
+      // v4.28.60 — Backfill ambiti fonti news (applica)
+      try { _ns.risultato = rfBackfillAmbiti({}); } catch(e) { _ns.risultato = { errore: e.message }; }
     } else if (params.op === 'rfAttiva') {
       try { _ns.risultato = rfAttiva(); } catch(e) { _ns.risultato = { errore: e.message }; }
     } else if (params.op === 'puliziaOrfaneDry') {
@@ -169,6 +223,235 @@ function doGet(e) {
     } else if (params.op === 'qualitaBandi') {
       // v4.28.51 — Report qualità dati bandi per fonte (solo lettura)
       try { _ns.risultato = _qualitaBandiReport_(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'trendImgDiag') {
+      // Diagnostica immagine notizia trend (solo lettura)
+      try {
+        var _tev = getTrendInEvidenza();
+        _ns.risultato.ev = _tev;
+        if (_tev && _tev.url && typeof _extractOgImage_ === 'function') { _ns.risultato.estrazione = _extractOgImage_(_tev.url); }
+      } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'trendImgSet') {
+      // Imposta manualmente l'immagine della notizia trend: ?op=trendImgSet&img=URL
+      try {
+        var _raw = PropertiesService.getScriptProperties().getProperty('OC_TREND_EVIDENZA');
+        if (!_raw) { _ns.risultato = { errore: 'nessuna trend in evidenza' }; }
+        else {
+          var _e = JSON.parse(_raw);
+          _e.ogImage = String(params.img || '').trim();
+          _e._ogVer = 999;
+          PropertiesService.getScriptProperties().setProperty('OC_TREND_EVIDENZA', JSON.stringify(_e));
+          _ns.risultato = { ok: true, ogImage: _e.ogImage, titolo: _e.titolo };
+        }
+      } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'diagDigest') {
+      // v4.28.62 — diagnostica invio digest/newsletter (solo lettura)
+      try {
+        var _dd = { ts: new Date().toISOString() };
+        try { _dd.quotaResidua = MailApp.getRemainingDailyQuota(); } catch(eq) { _dd.quotaResidua = 'err:' + eq.message; }
+        try {
+          var _utd = (typeof _getUtentiPerOptIn_ === 'function') ? _getUtentiPerOptIn_('digest') : [];
+          _dd.destinatariUtentiOptIn = _utd.length;
+        } catch(eu) { _dd.destinatariUtentiOptIn = 'err:' + eu.message; }
+        try {
+          var _mlSh = getMainSS().getSheetByName(OC_ML_SHEET_);
+          var _mlAtt = 0, _mlTot = 0;
+          if (_mlSh && _mlSh.getLastRow() > 1) {
+            var _mlv = _mlSh.getDataRange().getValues();
+            // v4.28.65 — colonne per nome (prima r[0]=ID e r[5]=DataIscrizione)
+            var _mlh = _mlv[0].map(function(x){ return String(x || '').trim(); });
+            var _iE = _mlh.indexOf('Email'), _iA = _mlh.indexOf('Attivo');
+            for (var _mi = 1; _mi < _mlv.length; _mi++) {
+              if (!String(_mlv[_mi][_iE] || '').trim()) continue;
+              _mlTot++;
+              var _a = _mlv[_mi][_iA];
+              if (_a === true || _a === 1 || String(_a).toLowerCase() === 'true') _mlAtt++;
+            }
+          }
+          _dd.mailingListAttivi = _mlAtt; _dd.mailingListTotali = _mlTot;
+          try { _dd.disiscritti = Object.keys(_ocDisiscritti_()).length; } catch(_ed) {}
+        } catch(em) { _dd.mailingListAttivi = _dd.mailingListTotali = 'err:' + em.message; }
+        try {
+          var _aliasOk = false;
+          try { _aliasOk = (GmailApp.getAliases() || []).indexOf(OC_MITTENTE_UFFICIALE) >= 0; } catch(_ea) {}
+          _dd.aliasMittenteVerificato = _aliasOk;
+          _dd.mittenteUfficiale = OC_MITTENTE_UFFICIALE;
+        } catch(_e) {}
+        try {
+          var _props = PropertiesService.getScriptProperties().getProperties();
+          var _drafts = [];
+          Object.keys(_props).forEach(function(k) {
+            if (k.indexOf('OC_NL_DRAFT_') !== 0) return;
+            try {
+              var _d = JSON.parse(_props[k]);
+              _drafts.push({ id: _d.id, stato: _d.stato, sentTo: _d.sentTo || 0,
+                             hasToken: !!_d.authToken, soggetto: _d.soggetto,
+                             authRequestedAt: _d.authRequestedAt || '', sentAt: _d.sentAt || '' });
+            } catch(_pe) { _drafts.push({ key: k, parseError: true }); }
+          });
+          _dd.bozze = _drafts;
+        } catch(ep) { _dd.bozze = 'err:' + ep.message; }
+        _ns.risultato = _dd;
+      } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'newsAmbitiDry') {
+      // v4.28.61 — Backfill ambito news archivio (anteprima)
+      try { _ns.risultato = newsBackfillAmbiti({ dryRun: true }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'newsAmbitiApply') {
+      // v4.28.61 — Backfill ambito news archivio (applica)
+      try { _ns.risultato = newsBackfillAmbiti({}); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'ingestStato') {
+      // v4.31.0 — stato dell'ingresso unico (Ingest.js)
+      try { _ns.risultato = ingestStato(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'igieneBandiDry') {
+      // v4.30.0 — anteprima del job di igiene bandi (nessuna scrittura)
+      try { _ns.risultato = ocIgieneBandi({ dryRun: true }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'pipelineLog') {
+      // v4.30.0 — ultime righe del foglio PipelineLog (&n=30)
+      try { _ns.risultato = ocPipelineLogUltimi(Number(params.n) || 30); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'agentiStato') {
+      // v4.28.67 — stato sospensione agenti + trigger installati (sola lettura)
+      try { _ns.risultato = ocAgentiStato(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'agentiSospendi' || params.op === 'agentiRiattiva') {
+      try { _ns.risultato = ocAgentiImposta(params.op === 'agentiSospendi'); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'dgProva') {
+      // v4.45.0 — prova grafica digest profilati v5: notizie reali, solo al titolare
+      try { _ns.risultato = dgProvaV5(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'nlProva') {
+      // v4.44.0 — prova grafica newsletter v5: ultima bozza, solo al titolare
+      try { _ns.risultato = nlProvaV5(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'libriDaNewsDry' || params.op === 'libriDaNewsApply') {
+      // v4.43.0 — news dedicate a un libro → Libri (&giorni=30&cap=40). Dry = nessuna scrittura
+      try { _ns.risultato = libriDaNews({ dryRun: params.op === 'libriDaNewsDry', giorni: Number(params.giorni) || 30, cap: Number(params.cap) || 40 }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'fontiEditoriDry' || params.op === 'fontiEditoriApply') {
+      // v4.43.0 — case editrici specializzate nel RegistroFonti (verifica RSS dal server)
+      try { _ns.risultato = fontiAggiungiEditori({ dryRun: params.op === 'fontiEditoriDry' }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'jobAbilita' || params.op === 'jobDisabilita') {
+      // v4.40.2 — riattiva/sospende un singolo job (&fn=trendProponi) senza toccare la sospensione generale
+      try { _ns.risultato = ocJobAbilitaImposta(params.fn, params.op === 'jobAbilita'); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'pertAnteprima') {
+      // v4.28.66 — Taratura agente pertinenza sui candidati reali (nessuna scrittura)
+      try { _ns.risultato = pertAnteprimaNewsletter({ news: params.news, bandi: params.bandi }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'pertDry' || params.op === 'pertApply') {
+      // v4.28.66 — Batch pertinenza: anteprima (conteggi) o esecuzione con archiviazione
+      try { _ns.risultato = pertBatchNotturno({ dryRun: params.op === 'pertDry', capNews: Number(params.capNews) || 0, capBandi: Number(params.capBandi) || 0 }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'nlSupercontrollo') {
+      // v4.28.68 — controllo dei singoli contenuti delle 3 newsletter, senza inviare (&email=1 per il rapporto via email)
+      try { _ns.risultato = nlSupercontrollo({ campione: Number(params.campione) || 0, senzaEmail: params.email !== '1' }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'dcSimula') {
+      // v4.46.2 - simulazione (sola lettura) dei digest profilati e Matrix con la regola nuova; &modo=persona|globale, &email=1 per il rapporto all'admin
+      try { _ns.risultato = dcSimula({ modo: params.modo || 'globale', email: params.email === '1' }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'dcProva') {
+      // v4.46.7 — digest composto con la regola nuova per il destinatario n. dest, inviato SOLO al titolare
+      try { _ns.risultato = dcProva({ dest: params.dest }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'raccoltaDiagnosi') {
+      // v4.47.0 — sola lettura: intestazioni Podcast e conteggio della vecchia casella Salvato
+      try { _ns.risultato = _racDiagnosi_(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'raccoltaInterruttore') {
+      // v4.47.0 — imposta SOLO OC_RACCOLTA_ATTIVA ai valori ammessi (l'editor non mostra oltre 50 proprietà)
+      try {
+        var _rv = String(params.val || '').trim().toLowerCase();
+        if (['off', 'titolare', 'on'].indexOf(_rv) < 0) {
+          _ns.risultato = { ok: false, errore: "val ammessi: off | titolare | on" };
+        } else {
+          var _rp = PropertiesService.getScriptProperties();
+          if (_rv === 'off') { _rp.deleteProperty('OC_RACCOLTA_ATTIVA'); } else { _rp.setProperty('OC_RACCOLTA_ATTIVA', _rv); }
+          if (typeof _racInvalidaCache_ === 'function') { try { _racInvalidaCache_(); } catch(_e) {} }
+          _ns.risultato = { ok: true, OC_RACCOLTA_ATTIVA: (_rp.getProperty('OC_RACCOLTA_ATTIVA') || 'off') };
+        }
+      } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'reazioniDiagnosi') {
+      // v4.49.0 — sola lettura: righe del foglio ReazioniNews e stato interruttore
+      try { _ns.risultato = _reaDiagnosi_(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'reazioniInterruttore') {
+      // v4.49.0 — imposta SOLO OC_REAZIONI_ATTIVA ai valori ammessi (l'editor non mostra oltre 50 proprietà)
+      try {
+        var _rev = String(params.val || '').trim().toLowerCase();
+        if (['off', 'titolare', 'on'].indexOf(_rev) < 0) {
+          _ns.risultato = { ok: false, errore: "val ammessi: off | titolare | on" };
+        } else {
+          var _rep = PropertiesService.getScriptProperties();
+          if (_rev === 'off') { _rep.deleteProperty('OC_REAZIONI_ATTIVA'); } else { _rep.setProperty('OC_REAZIONI_ATTIVA', _rev); }
+          if (typeof _reaInvalidaCache_ === 'function') { try { _reaInvalidaCache_(); } catch(_e) {} }
+          _ns.risultato = { ok: true, OC_REAZIONI_ATTIVA: (_rep.getProperty('OC_REAZIONI_ATTIVA') || 'off') };
+        }
+      } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'giornaleDiagnosi') {
+      // v4.50.0 — sola lettura: news recenti, sezioni, stato interruttore
+      try { _ns.risultato = _gioDiagnosi_(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'giornaleAnteprima') {
+      // v4.50.0 — sola lettura (chiave admin): il numero composto con foto, per l'anteprima sfogliabile esterna
+      try { var _gan = _gioArricchisciFoto_(_gioComponi_()); _gan.ok = true; _ns.risultato = _gan; } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gioArchivioElenco') {
+      // v4.52.0 — sola lettura: elenco numeri archiviati
+      try { _ns.risultato = _gioArchDiagnosi_(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gioArchiviaOra') {
+      // v4.52.0 — compone e archivia il numero della settimana (admin via k)
+      try { _ns.risultato = gioArchiviaSettimana(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'giornaleInterruttore') {
+      // v4.50.0 — imposta SOLO OC_GIORNALE_ATTIVA ai valori ammessi
+      try {
+        var _gv = String(params.val || '').trim().toLowerCase();
+        if (['off', 'titolare', 'on'].indexOf(_gv) < 0) {
+          _ns.risultato = { ok: false, errore: "val ammessi: off | titolare | on" };
+        } else {
+          var _gp = PropertiesService.getScriptProperties();
+          if (_gv === 'off') { _gp.deleteProperty('OC_GIORNALE_ATTIVA'); } else { _gp.setProperty('OC_GIORNALE_ATTIVA', _gv); }
+          _ns.risultato = { ok: true, OC_GIORNALE_ATTIVA: (_gp.getProperty('OC_GIORNALE_ATTIVA') || 'off') };
+        }
+      } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'scoutImport20261102') {
+      // v4.46.3 — una-tantum: candidate dello scout fonti del 2/11 in FontiCandidate (salta i domini già presenti)
+      try { _ns.risultato = scImportScout20261102(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gateStato') {
+      // v4.28.67 — cancello di pubblicazione: conteggi per categoria e stato (sola lettura)
+      try { _ns.risultato = gateStato(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gateAttiva' || params.op === 'gateDisattiva') {
+      try { _ns.risultato = gateImposta(params.op === 'gateAttiva'); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gateValuta') {
+      // v4.28.67 — valutazione a blocchi (&solo=news|bando|podcast|libro|editoria|norma &cap=N)
+      try { _ns.risultato = pertBatchNotturno({ solo: params.solo || '', capNews: Number(params.cap) || 0, capBandi: Number(params.cap) || 0, capAltri: Number(params.cap) || 0 }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gateCampione') {
+      // v4.28.75 — campione in sola lettura delle decisioni del revisore (&tipo=NO|SI|DUBBIO &n=30)
+      try { _ns.risultato = pertCampioneRevisore({ tipo: params.tipo || 'NO', n: Number(params.n) || 30 }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'radarAudit') {
+      // v4.28.76 — verifica Radar Bandi (sola lettura)
+      try { _ns.risultato = radarAudit(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'swAggiorna') {
+      // v4.28.77 — aggiorna subito il social wall
+      try { _ns.risultato = swAggiorna(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'swStato') {
+      // v4.28.77 — stato del social wall (sola lettura)
+      try { _ns.risultato = swStato(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'bdncpProva') {
+      // v4.28.78 — BDNCP/ANAC: prova SENZA salvare (&giorni=3)
+      try { _ns.risultato = fasParserBdncpCultura({ dryRun: true, giorni: Number(params.giorni) || 3 }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'bdncpRecupera') {
+      // v4.28.78 — BDNCP/ANAC: recupera e salva i bandi culturali degli ultimi N giorni (&giorni=30)
+      try { _ns.risultato = fasParserBdncpCultura({ giorni: Number(params.giorni) || 30, maxPagine: 40 }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'pertTestApi') {
+      // v4.28.74 — diagnostica accesso API Claude (codice e messaggio d'errore, mai la chiave)
+      try { _ns.risultato = pertTestApi(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'filePulizia') {
+      // v4.28.73 — pulizia del file: &passo=backup|legacy|items|log|ripara|controllo|ordina [&applica=1]
+      try { _ns.risultato = filePulizia(params.passo || '', params.applica === '1', null, params.foglio || ''); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'fileInventario') {
+      // v4.28.70 — inventario del file Google Sheets (sola lettura) per la pulizia
+      try { _ns.risultato = fileInventario(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gateSecondoParere') {
+      // v4.28.69 — revisore AI di secondo livello sulla coda (&cap=N)
+      try { _ns.risultato = pertSecondoParere({ cap: Number(params.cap) || 60, riesameNo: params.riesame === '1' }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gateDecisioni') {
+      try { _ns.risultato = pertApplicaDecisioni(); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'gateRiepilogo') {
+      try { _ns.risultato = pertRiepilogoRevisione({ senzaEmail: params.email !== '1' }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'pertRipristina') {
+      // v4.28.67 — riporta a "non valutato" (&foglio=Items&ids=a,b) per far rivalutare
+      try { _ns.risultato = pertRipristina({ foglio: params.foglio || '', ids: params.ids ? String(params.ids).split(',') : [] }); } catch(e) { _ns.risultato = { errore: e.message }; }
+    } else if (params.op === 'ambitiRicalcolaDry' || params.op === 'ambitiRicalcolaApply') {
+      // v4.28.63 — ricalcolo ambiti dopo il fix etichetta 4 / default 1:
+      // prima le fonti (RegistroFonti), poi le news che ne dipendono.
+      var _dryR = params.op === 'ambitiRicalcolaDry';
+      try { _ns.risultato.fonti = rfBackfillAmbiti({ dryRun: _dryR, ricalcola: true }); } catch(e) { _ns.risultato.fonti = { errore: e.message }; }
+      try { _ns.risultato.news = newsBackfillAmbiti({ dryRun: _dryR, ricalcola: true }); } catch(e) { _ns.risultato.news = { errore: e.message }; }
     } else if (params.op === 'aggiungiFontiSettoriali') {
       // v4.28.56 — Fonti design/museografia/museologia/allestimenti nel RegistroFonti
       var _fontiSett = [
@@ -271,7 +554,7 @@ function doGet(e) {
     var _tp;
     // &rinnova=sinopia2026: scarta l'eventuale pendente e rivaluta subito
     // (chiave fissa nel codice: basta a impedire lo spam Telegram anonimo)
-    var _tpForce = (params.rinnova === 'sinopia2026');
+    var _tpForce = _ocChiaveEndpointValida_(params.rinnova);
     try { _tp = trendProponi(_tpForce ? { force: true, sostituisciPendente: true } : {}); }
     catch (eTp) { _tp = { ok: false, errore: eTp.message }; }
     return ContentService.createTextOutput(JSON.stringify(_tp, null, 2)).setMimeType(ContentService.MimeType.JSON);
@@ -958,6 +1241,7 @@ function doGet(e) {
   if (params.sondaggio) {
     try {
       var sondTemplate = HtmlService.createTemplateFromFile('Index');
+      sondTemplate.uiV5 = false; // v5: shell classica nel flusso sondaggio
       sondTemplate.sondaggioCodice = String(params.sondaggio).trim();
       return sondTemplate.evaluate()
         .setTitle('Autovalutazione Museale · Osservatorio Culturale Sinopia')
@@ -980,7 +1264,9 @@ function doGet(e) {
   // ---------- 1-bis-0a) v4.18.54 — Unsubscribe (?action=unsubscribe&e=...&s=...) ----------
   // Pubblico: NON richiede login (i destinatari delle email non sono autenticati).
   if (params.action === 'unsubscribe') {
-    if (_rateLimited_('unsub', 10, 3600)) return HtmlService.createHtmlOutput('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>');
+    // v4.28.65 — limite PER INDIRIZZO (prima globale: 10/ora per tutti, bastavano
+    // pochi clic o uno scanner di link per bloccare la disiscrizione di chiunque)
+    if (_rateLimited_('unsub_' + String(params.e || '').trim().toLowerCase().substring(0, 120), 10, 3600)) return HtmlService.createHtmlOutput('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>');
     try {
       if (typeof _handleUnsubscribe_ === 'function') {
         return HtmlService.createHtmlOutput(_handleUnsubscribe_(params))
@@ -991,6 +1277,21 @@ function doGet(e) {
         .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
     } catch(errU) {
       return HtmlService.createHtmlOutput('<h1>Errore</h1><pre>' + escTok_(String(errU)) + '</pre>')
+        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    }
+  }
+
+  // ---------- 1-bis-PRIV) v4.55.0 — Pagina «Le tue preferenze privacy» (?action=privacy&e=...&s=...) ----------
+  // Pubblica: protetta dalla firma HMAC del link. Il salvataggio avviene via google.script.run.
+  if (params.action === 'privacy') {
+    if (_rateLimited_('privpg_' + String(params.e || '').trim().toLowerCase().substring(0, 120), 30, 3600)) return HtmlService.createHtmlOutput('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>');
+    try {
+      return HtmlService.createHtmlOutput(_ocPaginaPreferenze_(params))
+        .setTitle('Le tue preferenze privacy · Sinopia')
+        .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+    } catch(errP) {
+      return HtmlService.createHtmlOutput('<h1>Errore</h1><p>Pagina non disponibile, riprova più tardi.</p>')
         .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
     }
   }
@@ -1076,11 +1377,22 @@ function doGet(e) {
   // ---------- 2) App principale (template con scriptlet) ----------
   var t = HtmlService.createTemplateFromFile('Index');
 
+  // v5 Fase 2 (19/10/2026) — shell v5 dietro flag: attiva solo per le email elencate
+  // nella proprietà di script OC_UI_V5_USERS (separate da virgola; vedi UiV5.js).
+  // ?v5=0 forza la shell classica anche per chi è nel flag.
+  // v4.57.2 — Shell v5 attiva per TUTTI gli utenti. Prima dipendeva da
+  // Session.getActiveUser().getEmail(), SEMPRE vuoto sul deploy anonimo: quindi
+  // uiV5 era sempre falso e tutti vedevano il tema classico. Ora v5 è il default;
+  // ?v5=0 forza ancora la shell classica (via di fuga per debug/ripiego).
+  t.uiV5 = !(params && String(params.v5) === '0');
+
   // QA 21/08/2026 — link "Continua a leggere" della newsletter: la sandbox GAS
   // strappa i parametri dal location.search del frontend, quindi ?apri=editoriale
   // va iniettato server-side come le altre variabili di template (stesso pattern
   // di sondaggioCodice e del token admin).
   t.apriEditoriale = (params && params.apri === 'editoriale') ? 1 : 0;
+  t.apriPrivacy = (params && params.apri === 'privacy') ? 1 : 0;   // v4.55.0 — link informativa dalle email
+  t.apriCruscotto = (params && params.apri === 'cruscotto') ? 1 : 0; // v4.62.0 — link del messaggio serale
   t.editorialeSegno = 0;
   if (t.apriEditoriale && params.seg) {
     var _segN = parseInt(params.seg, 10);
@@ -1088,7 +1400,7 @@ function doGet(e) {
   }
 
   var page = t.evaluate()
-    .setTitle('Osservatorio Culturale · Sinopia — Bandi, News e Risorse per Musei e Cultura')
+    .setTitle('Osservatorio Culturale · Sinopia — News, Bandi e Risorse per Musei e Cultura')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 
@@ -1147,8 +1459,11 @@ function doGet(e) {
     .replace(/OC_ADMIN_TOKEN_PLACEHOLDER/g, injectedToken)
     .replace(/OC_SESSION_PLACEHOLDER/g, injectedSession);
 
+  // v4.64.0 — il viewport messo su `page` si perdeva qui, nel passaggio al nuovo HtmlOutput:
+  // sul telefono l'app appariva come pagina da computer rimpicciolita.
   return HtmlService.createHtmlOutput(html)
-    .setTitle('Osservatorio Culturale · Sinopia — Bandi, News e Risorse per Musei e Cultura')
+    .setTitle('Osservatorio Culturale · Sinopia — News, Bandi e Risorse per Musei e Cultura')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
@@ -1322,7 +1637,7 @@ function include(filename) {
 
 function _serveDigestReader(token) {
   try {
-    var data = _getDigestByToken(token);
+    var data = _getDigestByToken_(token);
     var page = HtmlService.createHtmlOutputFromFile('DigestReader');
     var html = page.getContent()
       .replace('READER_DATA_PLACEHOLDER', JSON.stringify(data))
@@ -1407,7 +1722,7 @@ function doPost(e) {
         return jsonOk(_getMailingListData_()); // v4.23: doPost già gated per ruolo
       case 'getDigestLog':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(getDigestLog());
+        return jsonOk(_getDigestLog_());
 
       // Items — write di contenuto globale: editor o admin
       case 'editSommario':
@@ -1426,7 +1741,7 @@ function doPost(e) {
         return jsonOk(_deleteRowById(getMainSS().getSheetByName(SH.ITEMS),body.id));
       case 'deleteItems':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(deleteItemsBulk(body.ids||[]));
+        return jsonOk(_deleteItemsBulk_(body.ids||[]));
 
       // Mailing
       case 'saveMailing':
@@ -1434,10 +1749,10 @@ function doPost(e) {
         return jsonOk(saveMailing(body));
       case 'deleteMailing':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(deleteMailing(body.id));
+        return jsonOk(_deleteMailing_(body.id));
       case 'toggleMailingActive':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(toggleMailingField(body.id,'Attivo'));
+        return jsonOk(_toggleMailingField_(body.id,'Attivo'));
 
       // Email
       case 'sendDigestNow':
@@ -1498,20 +1813,22 @@ function doPost(e) {
         return jsonOk(toggleFonteField(body.id,'Attiva'));
       case 'addFonteArticoli':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
+        _ocSegnaFidata_(); // ruolo admin verificato qui sopra
         return jsonOk(addFonteArticoli(body));
       case 'deleteFonteArticoli':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(deleteFonteArticoli(body.id, body.token));
+        return jsonOk(deleteFonteArticoli(body.id));
       case 'getFontiBandi':    return jsonOk(getFontiBandi());
       case 'addFonteBandi':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
+        _ocSegnaFidata_(); // ruolo admin verificato qui sopra
         return jsonOk(addFonteBandi(body));
       case 'deleteFonteBandi':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(deleteFonteBandiById(body.id, body.token));
+        return jsonOk(deleteFonteBandiById(body.id));
       case 'toggleFonteBandi':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(toggleFonteBandiField(body.id,'Attiva', body.token));
+        return jsonOk(toggleFonteBandiField(body.id,'Attiva'));
 
       // Social Wall
       case 'getSocialWall':    return jsonOk(getSocialWall());
@@ -1524,10 +1841,10 @@ function doPost(e) {
         return jsonOk(addSocialFonte(body));
       case 'deleteSocialFonte':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(deleteSocialFonteById(body.id, body.token));
+        return jsonOk(deleteSocialFonteById(body.id));
       case 'toggleSocialFonte':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(toggleSocialFonteField(body.id,'Attiva', body.token));
+        return jsonOk(toggleSocialFonteField(body.id,'Attiva'));
 
       // * PODCAST v3.2
       case 'getPodcasts':     return jsonOk(getPodcasts(body));
@@ -1545,15 +1862,19 @@ function doPost(e) {
       case 'getFontiPodcast':   return jsonOk(getFontiPodcast());
       case 'addFontePodcast':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
+        _ocSegnaFidata_(); // ruolo admin verificato qui sopra
         return jsonOk(addFontePodcast(body));
       case 'deleteFontePodcast':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(deleteFontePodcastById(body.id, body.token));
+        _ocSegnaFidata_(); // ruolo admin verificato qui sopra
+        return jsonOk(deleteFontePodcastById(body.id));
       case 'toggleFontePodcast':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
-        return jsonOk(toggleFontePodcastField(body.id,'Attiva', body.token));
+        _ocSegnaFidata_(); // ruolo admin verificato qui sopra
+        return jsonOk(toggleFontePodcastField(body.id,'Attiva'));
       case 'scanFontePodcast':
         if (role!=='admin') return jsonOk({error:'Accesso negato'});
+        _ocSegnaFidata_(); // ruolo admin verificato qui sopra
         return jsonOk(scanSingolaFontePodcast(body.id));
 
       // Libri / Pubblicazioni (Sprint N4)
@@ -1639,14 +1960,19 @@ function authenticate(token) {
     const emailNorm = token.toLowerCase().trim();
     // Formato email minimo
     if (!emailNorm.includes('@') || emailNorm.length < 5) return null;
+    // v4.55.0 PRIVACY — limite tentativi: un'email non è un segreto
+    if (_rateLimited_('auth_email', 30, 300)) return null;
     const list = _getMailingListData_().list; // v4.23: usa interna (getMailingList ora gated)
     const user = list.find(function(m) {
       return m.Email && m.Email.toLowerCase().trim() === emailNorm
              && (m.Attivo === true || m.Attivo === 'TRUE' || m.Attivo === 1);
     });
     if (user) {
-      Logger.log('authenticate: accesso email per ' + emailNorm + ' ruolo=' + (user.Ruolo||'lettore'));
-      return user.Ruolo || 'lettore';
+      // v4.55.0 PRIVACY — l'accesso via email NON concede mai admin/editor (prima
+      // bastava conoscere l'email di un admin iscritto per scaricare la mailing list).
+      // I lettori continuano a funzionare come prima; admin/editor usano la password.
+      Logger.log('authenticate: accesso email per ' + _ocMaschera_(emailNorm) + ' (ruolo limitato a lettore)');
+      return 'lettore';
     }
   } catch(e) {
     Logger.log('authenticate: errore verifica email: ' + e.message);
@@ -1766,7 +2092,7 @@ function _codice_podcast_crud_removed_() {} // segnalibro
 // HELPERS
 // ==================================================================
 
-function deleteItemsBulk(ids) {
+function _deleteItemsBulk_(ids) {
   if(!ids||!ids.length) return {error:'Nessun ID'};
   const sh=getMainSS().getSheetByName(SH.ITEMS);
   if(!sh) return {error:'Foglio non trovato'};

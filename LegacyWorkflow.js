@@ -20,13 +20,9 @@
  *   Questa funzione lavora sul foglio RADAR BANDI legacy v4.
  */
 function toggleLettoBando(body) {
-  const sheet=getSheetRadar();
-  const rowIndex=parseInt((body.id||'').replace('r',''));
-  if(!rowIndex||isNaN(rowIndex)) return {error:'ID non valido'};
-  const current=sheet.getRange(rowIndex,COL.LETTO_BANDO).getValue();
-  const newVal=!current;
-  sheet.getRange(rowIndex,COL.LETTO_BANDO).setValue(newVal);
-  return {ok:true, value:newVal};
+  // v4.30.0 L1 — Bandi_v5 non ha la colonna LettoBando: COL.LETTO_BANDO (20) scriveva un
+  // booleano nel Sommario. La funzione resta solo per compatibilità dell'API.
+  return { error: 'non disponibile su Bandi_v5: usare markRead(\'bando\', id) di Workflow_unified' };
 }
 
 /**
@@ -37,7 +33,8 @@ function archiviaRecord(body) {
   const sheet=getSheetRadar();
   const rowIndex=parseInt((body.id||'').replace('r',''));
   if(!rowIndex||isNaN(rowIndex)) return {error:'ID non valido'};
-  sheet.getRange(rowIndex,COL.STATO_RECORD).setValue('archiviato');
+  if (typeof bcvSetStato === 'function') return bcvSetStato(rowIndex, 'archiviato'); // v4.30.0 I8
+  sheet.getRange(rowIndex,COL_B.STATO_RECORD).setValue('archiviato');
   return {ok:true};
 }
 
@@ -49,7 +46,8 @@ function ripristinaRecord(body) {
   const sheet=getSheetRadar();
   const rowIndex=parseInt((body.id||'').replace('r',''));
   if(!rowIndex||isNaN(rowIndex)) return {error:'ID non valido'};
-  sheet.getRange(rowIndex,COL.STATO_RECORD).setValue('attivo');
+  if (typeof bcvSetStato === 'function') return bcvSetStato(rowIndex, 'attivo'); // v4.30.0 I8
+  sheet.getRange(rowIndex,COL_B.STATO_RECORD).setValue('attivo');
   return {ok:true};
 }
 
@@ -64,7 +62,7 @@ function deleteArchiviato(body) {
   const sheet=getSheetRadar();
   const rowIndex=parseInt((body.id||'').replace('r',''));
   if(!rowIndex||isNaN(rowIndex)) return {error:'ID non valido'};
-  const stato=sheet.getRange(rowIndex,COL.STATO_RECORD).getValue();
+  const stato=sheet.getRange(rowIndex,COL_B.STATO_RECORD).getValue();
   if(stato!=='archiviato') return {error:'Record non archiviato'};
   sheet.deleteRow(rowIndex);
   return {ok:true};
@@ -84,7 +82,7 @@ function deleteArchivioBulk(ids, token) {
   let deleted=0;
   rowIndices.forEach(rowIndex=>{
     try {
-      const stato=sheet.getRange(rowIndex,COL.STATO_RECORD).getValue();
+      const stato=sheet.getRange(rowIndex,COL_B.STATO_RECORD).getValue();
       if(stato==='archiviato') { sheet.deleteRow(rowIndex); deleted++; }
     } catch(e) { Logger.log('deleteArchivioBulk riga '+rowIndex+': '+e.message); }
   });
@@ -101,7 +99,7 @@ function deleteArchivioTutto(token) {
   const sheet=getSheetRadar();
   const lastRow=sheet.getLastRow();
   if(lastRow<2) return {ok:true, deleted:0};
-  const data=sheet.getRange(2,COL.STATO_RECORD,lastRow-1,1).getValues();
+  const data=sheet.getRange(2,COL_B.STATO_RECORD,lastRow-1,1).getValues();
   const toDelete=[];
   for(let i=data.length-1;i>=0;i--) {
     if(data[i][0]==='archiviato') toDelete.push(i+2);

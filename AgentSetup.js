@@ -190,7 +190,8 @@ function seedFontiWelfare() {
   var fonti = [
     { nome: 'CCW - Cultural Welfare Center',       url: 'https://culturalwelfare.center/news/',              tipo: 'HTML', cat: 'welfare', pr: 1 },
     { nome: 'MOI! - Officine Immaginario',         url: 'https://www.museiofficine.it/news/',                tipo: 'HTML', cat: 'welfare', pr: 1 },
-    { nome: 'Fondazione Fitzcarraldo - Ricerca',   url: 'https://www.fitzcarraldo.it/ricerca/',             tipo: 'RSS',  cat: 'audience', pr: 1 },
+    // v4.61.4 — «/ricerca/» è una pagina HTML, non un feed: le ricerche escono dall'Osservatorio Culturale del Piemonte (Fitzcarraldo)
+    { nome: 'Fondazione Fitzcarraldo - Ricerca (OCP)', url: 'https://www.ocp.piemonte.it/feed/',         tipo: 'RSS',  cat: 'audience', pr: 1 },
     { nome: 'Museo per Tutti (L\'abilita)',        url: 'https://www.museopertutti.org/news/',               tipo: 'HTML', cat: 'accessibilita', pr: 1 },
     { nome: 'ICOM CECA - Education',              url: 'https://ceca.mini.icom.museum/news/',               tipo: 'HTML', cat: 'audience', pr: 2 },
     { nome: 'ENS - Ente Nazionale Sordi',          url: 'https://www.ens.it/notizie/',                      tipo: 'HTML', cat: 'accessibilita', pr: 2 },
@@ -267,7 +268,7 @@ function seedFontiInnovazione() {
     { nome: 'Flash Art Italia',               url: 'https://flash---art.it/category/articles/',         tipo: 'HTML', cat: 'musei', pr: 2 },
     { nome: 'Il Giornale dell\'Arte',         url: 'https://www.ilgiornaledellarte.com/news/',          tipo: 'HTML', cat: 'musei', pr: 1 },
     { nome: 'Domus - Arte e Architettura',    url: 'https://www.domusweb.it/it/arte.html',             tipo: 'HTML', cat: 'innovazione', pr: 2 },
-    { nome: 'Fondazione Symbola - Ricerche',  url: 'https://www.symbola.net/ricerche/',                 tipo: 'HTML', cat: 'best_practice', pr: 1 },
+    { nome: 'Fondazione Symbola - Ricerche',  url: 'https://symbola.net/feed/?post_type=ricerca',      tipo: 'RSS',  cat: 'best_practice', pr: 1 }, // v4.61.4 feed delle sole ricerche
     { nome: 'Treccani Cultura',               url: 'https://www.treccani.it/magazine/cultura/',         tipo: 'HTML', cat: 'musei', pr: 2 },
   ];
 

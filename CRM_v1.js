@@ -24,15 +24,15 @@
  *    note, telegram_notified_at
  *
  *  Funzioni esportate:
- *    crm_recordEvent(responseId, evento, delta, meta)  - aggiunge evento + score
- *    crm_getLeadScore(responseId)                       - score corrente
+ *    crm_recordEvent_(responseId, evento, delta, meta)  - aggiunge evento + score
+ *    crm_getLeadScore_(responseId)                       - score corrente
  *    crm_listLeads(filtro)                              - lista con filtri
  *    crm_notifyHotLead(responseId)                      - Telegram a Silvano
  *    crm_unsubscribe(email)                             - STOP totale + delete
  *
  *  Hook automatici (da chiamare da Matrix_v1.js):
- *    crm_onMatrixComplete(responseId, museumProfile)
- *    crm_onMatrixOptIn(responseId, email, nome, preferences)
+ *    crm_onMatrixComplete_(responseId, museumProfile)
+ *    crm_onMatrixOptIn_(responseId, email, nome, preferences)
  * ============================================================================
  */
 
@@ -94,7 +94,7 @@ function _crmFindRow_(sh, responseId) {
 }
 
 // ============================================================================
-// MAIN: crm_recordEvent(responseId, evento, delta, meta)
+// MAIN: crm_recordEvent_(responseId, evento, delta, meta)
 // ----------------------------------------------------------------------------
 // Aggiunge un evento allo storico del lead e aggiorna score_total.
 // Se il lead non esiste ancora, crea record.
@@ -114,9 +114,33 @@ function _requireAdminGSR_(token) {
   return false;
 }
 
-function crm_recordEvent(responseId, evento, delta, meta) {
+// v4.55.0 PRIVACY — le funzioni CRM erano richiamabili da chiunque via
+// google.script.run (lettura dello storico di un lead, eventi falsi). Ora le
+// versioni operative hanno il "_" finale; i nomi pubblici restano solo come
+// wrapper per admin/editor GAS.
+function crm_recordEvent(responseId, evento, delta, meta, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('crm_recordEvent');
+  return crm_recordEvent_(responseId, evento, delta, meta);
+}
+function crm_getLeadScore(responseId, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('crm_getLeadScore');
+  return crm_getLeadScore_(responseId);
+}
+function crm_onMatrixOptIn(responseId, email, nome, preferences, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('crm_onMatrixOptIn');
+  return crm_onMatrixOptIn_(responseId, email, nome, preferences);
+}
+function crm_onMatrixComplete(responseId, museumProfile, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('crm_onMatrixComplete');
+  return crm_onMatrixComplete_(responseId, museumProfile);
+}
+
+function crm_recordEvent_(responseId, evento, delta, meta) {
   try {
     if (!responseId) return { ok: false, error: 'responseId mancante' };
+    // v4.55.0 PRIVACY — niente punteggio commerciale per chi si è disiscritto
+    // o ha negato il consenso alle proposte commerciali (art. 21 GDPR).
+    if (typeof _ocCrmAmmesso_ === 'function' && !_ocCrmAmmesso_(responseId)) return { ok: true, skipped: 'consenso' };
     var sh = _crmGetSheet_();
     var row = _crmFindRow_(sh, responseId);
     var deltaNum = Number(delta);
@@ -166,16 +190,16 @@ function crm_recordEvent(responseId, evento, delta, meta) {
 
     return { ok: true, responseId: responseId, score: Number(curRow[5]), stato: curRow[10] };
   } catch(e) {
-    Logger.log('crm_recordEvent ERRORE: ' + e.message);
+    Logger.log('crm_recordEvent_ ERRORE: ' + e.message);
     return { ok: false, error: e.message };
   }
 }
 
 // ============================================================================
-// MAIN: crm_getLeadScore(responseId)
+// MAIN: crm_getLeadScore_(responseId)
 // ============================================================================
 
-function crm_getLeadScore(responseId) {
+function crm_getLeadScore_(responseId) {
   try {
     var sh = _crmGetSheet_();
     var row = _crmFindRow_(sh, responseId);
@@ -231,7 +255,7 @@ function crm_listLeads(filtro) {
 // v4.23 PRIVACY — niente email/nome verso Telegram (server extra-UE): solo dati non identificativi.
 function _crm_notifyHotLead_(responseId) {
   try {
-    var lead = crm_getLeadScore(responseId);
+    var lead = crm_getLeadScore_(responseId);
     if (!lead.ok || !lead.found) return { ok: false, error: 'lead non trovato' };
     if (typeof sendTelegram !== 'function') return { ok: false, error: 'sendTelegram non disponibile' };
 
@@ -284,24 +308,24 @@ function crm_unsubscribe(email, token) {
 }
 
 // ============================================================================
-// HOOK: crm_onMatrixComplete(responseId, museumProfile)
+// HOOK: crm_onMatrixComplete_(responseId, museumProfile)
 // Chiamato da Matrix_v1.js al completamento del questionario.
 // ============================================================================
 
-function crm_onMatrixComplete(responseId, museumProfile) {
+function crm_onMatrixComplete_(responseId, museumProfile) {
   museumProfile = museumProfile || {};
-  return crm_recordEvent(responseId, 'matrix_complete', 10, {
+  return crm_recordEvent_(responseId, 'matrix_complete', 10, {
     profile: museumProfile.profileAssigned || '',
     score: museumProfile.syntheticScore || 0
   });
 }
 
 // ============================================================================
-// HOOK: crm_onMatrixOptIn(responseId, email, nome, preferences)
+// HOOK: crm_onMatrixOptIn_(responseId, email, nome, preferences)
 // Chiamato da Matrix_v1.js dopo saveMatrixContact.
 // ============================================================================
 
-function crm_onMatrixOptIn(responseId, email, nome, preferences) {
+function crm_onMatrixOptIn_(responseId, email, nome, preferences) {
   try {
     preferences = preferences || {};
     var delta = 0;
@@ -327,7 +351,7 @@ function crm_onMatrixOptIn(responseId, email, nome, preferences) {
       sh.getRange(row, 3).setValue(nome || '');
       sh.getRange(row, 8).setValue(JSON.stringify(preferences));
     }
-    return crm_recordEvent(responseId, ev.join('+') || 'optin_basic', delta, { email: email, prefs: preferences });
+    return crm_recordEvent_(responseId, ev.join('+') || 'optin_basic', delta, { email: email, prefs: preferences });
   } catch(e) { return { ok: false, error: e.message }; }
 }
 
@@ -337,10 +361,10 @@ function crm_onMatrixOptIn(responseId, email, nome, preferences) {
 
 function testCRM() {
   var rid = 'test-' + Date.now();
-  Logger.log(JSON.stringify(crm_onMatrixComplete(rid, {profileAssigned:'P2', syntheticScore:48}), null, 2));
-  Logger.log(JSON.stringify(crm_onMatrixOptIn(rid, 's.straccini@gmail.com', 'Silvano Test',
+  Logger.log(JSON.stringify(crm_onMatrixComplete_(rid, {profileAssigned:'P2', syntheticScore:48}), null, 2));
+  Logger.log(JSON.stringify(crm_onMatrixOptIn_(rid, 's.straccini@gmail.com', 'Silvano Test',
     {contatto_consulenziale: true, digest_tematico: true}), null, 2));
-  Logger.log(JSON.stringify(crm_getLeadScore(rid), null, 2));
+  Logger.log(JSON.stringify(crm_getLeadScore_(rid), null, 2));
 }
 
 // ============================================================================

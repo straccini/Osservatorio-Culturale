@@ -153,7 +153,8 @@ function resetAdminToken(confirmToken) {
 // si legge dal log dell'editor (Esegui → Registro di esecuzione).
 // ============================================================================
 
-function rotateAdminToken() {
+function rotateAdminToken(token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('rotateAdminToken'); // v4.55.0 PRIVACY — modifica/legge Utenti o token admin
   try {
     var p = PropertiesService.getScriptProperties();
     var vecchio = p.getProperty(ADMTK_PROP_KEY) || '(nessuno)';

@@ -240,6 +240,16 @@ function api_scriviRadarBandi_(bando, titoliGiaPresenti) {
       settoreCultura                            // 27 SettoreCultura
     ];
 
+    // v4.28.73 — riga per nome di colonna: l'array posizionale sopra (26+1 valori)
+    // ignorava TipoBando e faceva finire SettoreCultura nella colonna Note.
+    riga = _bandoRigaV5_({
+      id: id, dataRilevamento: oggi, titolo: bando.titolo, ente: bando.ente, livello: bando.livello || 'UE',
+      regione: bando.regione, settore: bando.settore || 'Cultura', soggetti: bando.soggetti, importo: bando.importo,
+      cofin: bando.cofin, scadenza: bando.scadenza || '', fonteId: bando.fonteId || 'TED-API',
+      fonteNome: bando.fonteNome || 'TED Europa', urlBando: bando.url, urlEnte: bando.urlEnte,
+      sommario: bando.sommario, ambito: bando.ambito, status: 'Nuovo', note: bando.note || '',
+      extra: { SettoreCultura: settoreCultura }
+    }, sh);
     sh.appendRow(riga);
 
     // Aggiorna Set precaricato per dedup successive nella stessa sessione
@@ -938,6 +948,7 @@ function apiSetup() {
  * Scan bandi europei via TED v3 API. Scrive in Bandi_v5.
  * @return {Object} — report con nuovi, duplicati, filtrati, errori
  */
+/** @deprecated v4.31.0 — RAMO MORTO: nessun trigger né chiamante attivo. L'ingresso dei bandi è Ingest.js (ingestAppendRiga). Da spostare in legacy/ alla prima pulizia. */
 function apiScanBandi() {
   Logger.log('=== apiScanBandi: inizio ===');
   var t0 = new Date().getTime();
@@ -1286,11 +1297,16 @@ function getEditoria() {
       return { items: [] };
     }
 
-    var data = sh.getRange(2, 1, lastRow - 1, API_EDITORIA_HEADERS.length).getValues();
+    // v4.28.67 — tutte le colonne: la colonna Revisione del cancello è in coda
+    var _lastC = Math.max(API_EDITORIA_HEADERS.length, sh.getLastColumn());
+    var data = sh.getRange(2, 1, lastRow - 1, _lastC).getValues();
+    var _headE = sh.getRange(1, 1, 1, _lastC).getValues()[0].map(function(h){ return String(h||'').trim(); });
+    var iRevE = (typeof _gateColonna_ === 'function') ? _gateColonna_(_headE) : -1;
     var items = [];
 
     for (var i = 0; i < data.length; i++) {
       var row = data[i];
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(iRevE >= 0 ? row[iRevE] : '', false)) continue; // v4.28.67
       items.push({
         id: row[0] || '',
         tipo: row[1] || '',

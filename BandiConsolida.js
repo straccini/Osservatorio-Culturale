@@ -36,6 +36,7 @@ var BANDI_V5_SHEET = 'FontiBandi_v5';
  *
  * @param {Object} opts { giorni?: number (default 365) }
  */
+/** @deprecated v4.31.0 — RAMO MORTO: nessun trigger né chiamante attivo. L'ingresso dei bandi è Ingest.js (ingestAppendRiga). Da spostare in legacy/ alla prima pulizia. */
 function importaEsitiTed(opts) {
   opts = opts || {};
   var giorni = opts.giorni || 365;
@@ -91,12 +92,13 @@ function importaEsitiTed(opts) {
     var dataTxt = dataPub ? String(dataPub).slice(0, 10) : '';
     // NB: Scadenza VUOTA (col12): gli esiti non hanno scadenza e cosi' non vengono
     // scartati da getBandiV5 (che elimina gli scaduti da >30gg). La data e' nel sommario.
-    sheet.appendRow([
-      id, '', new Date(), titolo, ente, 'UE', 'Tutte', 'Cultura', '', '', '',
-      '', 'TED-Esiti', 'TED — Esiti/Aggiudicazioni',
-      link, '', '', '', 'Avviso di aggiudicazione (esito) — appalto cultura' + (dataTxt ? ' — pubblicato il ' + dataTxt : ''), '', '',
-      'Esito', 'attivo', false, false, '[auto:TED Esiti]'
-    ]);
+    // v4.28.73 — riga per nome di colonna (prima 26 valori posizionali: slittamento di una colonna)
+    sheet.appendRow(_bandoRigaV5_({
+      id: id, titolo: titolo, ente: ente, livello: 'UE', regione: 'Tutte', settore: 'Cultura', scadenza: '',
+      fonteId: 'TED-Esiti', fonteNome: 'TED — Esiti/Aggiudicazioni', urlBando: link,
+      sommario: 'Avviso di aggiudicazione (esito) — appalto cultura' + (dataTxt ? ' — pubblicato il ' + dataTxt : ''),
+      status: 'Esito', note: '[auto:TED Esiti]'
+    }, sheet));
     titoli.push(norm);
     nuovi++;
   });
@@ -119,6 +121,7 @@ function importaEsitiTed(opts) {
  *
  * @param {Object} opts { agenti?: number[] (default [1]) }
  */
+/** @deprecated v4.31.0 — RAMO MORTO: nessun trigger né chiamante attivo. L'ingresso dei bandi è Ingest.js (ingestAppendRiga). Da spostare in legacy/ alla prima pulizia. */
 function promuoviBandiAgenti(opts) {
   opts = opts || {};
   var agenti = opts.agenti || [1];
@@ -843,6 +846,7 @@ function anteprimaConsolidaBandi() {
  *                        priorita=1, id?, enteDefault?, livello?, note? }
  */
 function aggiungiFonteApiAgente(opts) {
+  if (!_ocSoloInterno_()) return _ocVietato_('aggiungiFonteApiAgente'); // audit P0-3: solo editor o chiamata fidata
   opts = opts || {};
   var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
   var sh = ss.getSheetByName(BANDI_V5_SHEET);

@@ -42,7 +42,8 @@ function getFontiPodcast() {
   return { fonti };
 }
 
-function addFontePodcast(body) {
+function addFontePodcast(body, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('addFontePodcast'); // audit P0-3: solo admin
   if (!body.nome || !body.url) return { error:'Nome e URL obbligatori' };
   const sh = _getFontiPodSheet();
   const rows = sh.getDataRange().getValues();
@@ -53,9 +54,7 @@ function addFontePodcast(body) {
 }
 
 function deleteFontePodcastById(id, token) {
-  // v4.35 SEC — era senza guard: chiunque poteva eliminare una fonte podcast.
-  var _u = (typeof getCurrentUser_v44 === 'function') ? getCurrentUser_v44(token) : null;
-  if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+  if (!_ocSoloInterno_(token)) return _ocVietato_('deleteFontePodcastById'); // audit P0-3: solo admin
   const sh = _getFontiPodSheet();
   const rows = sh.getDataRange().getValues();
   for (let i = rows.length-1; i >= 1; i--) {
@@ -65,9 +64,7 @@ function deleteFontePodcastById(id, token) {
 }
 
 function toggleFontePodcastField(id, field, token) {
-  // v4.35 SEC — era senza guard.
-  var _u = (typeof getCurrentUser_v44 === 'function') ? getCurrentUser_v44(token) : null;
-  if (!_u || (_u.ruolo !== 'admin' && _u.ruolo !== 'editor')) return { error: 'Riservato a editor/admin' };
+  if (!_ocSoloInterno_(token)) return _ocVietato_('toggleFontePodcastField'); // audit P0-3: solo admin
   const sh = _getFontiPodSheet();
   const rows = sh.getDataRange().getValues();
   const h = rows[0];
@@ -83,7 +80,8 @@ function toggleFontePodcastField(id, field, token) {
   return { error:'Non trovato' };
 }
 
-function scanSingolaFontePodcast(id) {
+function scanSingolaFontePodcast(id, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('scanSingolaFontePodcast'); // audit P0-3: solo admin
   const sh = _getFontiPodSheet();
   const rows = sh.getDataRange().getValues();
   const h = rows[0];
@@ -92,7 +90,7 @@ function scanSingolaFontePodcast(id) {
     const fonte = {}; h.forEach((col,ci) => fonte[col] = rows[i][ci]);
     if (!fonte.Attiva) return { error:'Fonte disattivata' };
     try {
-      const added = _scanSingolaFontePodcastRSS(fonte);
+      const added = _scanSingolaFontePodcastRSS_(fonte);
       const colScan = h.indexOf('UltimaScan');
       const colNum  = h.indexOf('NumEpisodi');
       if (colScan >= 0) sh.getRange(i+1, colScan+1).setValue(new Date().toISOString().split('T')[0]);
@@ -105,7 +103,52 @@ function scanSingolaFontePodcast(id) {
   return { error:'Fonte non trovata' };
 }
 
-function _scanSingolaFontePodcastRSS(fonte) {
+// ---------------------------------------------------------------------------
+//  v4.51.5 — FILTRO EPISODI
+//  Il foglio Podcast si riempiva di articoli: la scansione accettava ogni voce
+//  del feed e, quando mancava l'<enclosure>, ripiegava sul <link> della pagina.
+//  Un feed di notizie, o il blog di una testata che pubblica anche podcast,
+//  finiva percio' fra i podcast. Ora una voce entra solo se porta prova di
+//  essere un episodio: un allegato audio, oppure una durata dichiarata.
+// ---------------------------------------------------------------------------
+
+var POD_AUDIO_EXT = /\.(mp3|m4a|m4b|aac|ogg|oga|opus|wav|flac|mp4a)(\?|#|$)/i;
+
+/** Durata dichiarata dal feed (itunes:duration o <duration>). '' se assente. */
+function _podDurata_(item) {
+  try {
+    var ns = XmlService.getNamespace('http://www.itunes.com/dtds/podcast-1.0.dtd');
+    var d = item.getChildText('duration', ns);
+    if (d) return String(d).trim();
+  } catch (e) {}
+  try { var d2 = item.getChildText('duration'); if (d2) return String(d2).trim(); } catch (e2) {}
+  return '';
+}
+
+/** Vero se la voce e' davvero un episodio audio. */
+function _podEpisodio_(enclUrl, enclTipo, durata) {
+  if (enclTipo && /^audio\//i.test(String(enclTipo))) return true;
+  if (enclUrl && POD_AUDIO_EXT.test(String(enclUrl))) return true;
+  if (durata && /\d/.test(String(durata))) return true;
+  return false;
+}
+
+/** Allegato della voce, senza eccezioni se mancano gli attributi. */
+function _podAllegato_(item) {
+  var out = { url: '', tipo: '' };
+  try {
+    var e = item.getChild('enclosure');
+    if (e) {
+      var u = e.getAttribute('url'), t = e.getAttribute('type');
+      out.url = u ? String(u.getValue() || '') : '';
+      out.tipo = t ? String(t.getValue() || '') : '';
+    }
+  } catch (x) {}
+  return out;
+}
+
+// audit P0-3: il _ iniziale non basta a renderla privata, serve quello finale
+function _scanSingolaFontePodcastRSS_(fonte) {
   const resp = UrlFetchApp.fetch(fonte.URL_RSS, {
     muteHttpExceptions:true, deadline:10,
     headers:{'User-Agent':'Mozilla/5.0 Feedfetcher'}
@@ -127,12 +170,12 @@ function _scanSingolaFontePodcastRSS(fonte) {
   const podSh = getPodcastSheet();
   const existRows = podSh.getDataRange().getValues();
   const existLinks = new Set(existRows.slice(1).map(r => String(r[8]||'').trim()));
-  let added = 0;
+  let added = 0, scartati = 0;
   const now = new Date().toISOString().split('T')[0];
   const tipoContenuto = (fonte.TipoContenuto || (isYoutubeAtom ? 'video' : 'audio'));
   for (let idx = 0; idx < Math.min(items.length, 20); idx++) {
     const item = items[idx];
-    let title = '', link = '', pubDate = '';
+    let title = '', link = '', pubDate = '', durata = '';
     if (isYoutubeAtom) {
       const ns = root.getNamespace();
       title = ns ? (item.getChildText('title', ns) || '') : (item.getChildText('title') || '');
@@ -144,19 +187,23 @@ function _scanSingolaFontePodcastRSS(fonte) {
       pubDate = ns ? (item.getChildText('published', ns) || '') : (item.getChildText('published') || '');
     } else {
       title = item.getChildText('title') || '';
-      const encl = item.getChild('enclosure');
-      link = (encl ? encl.getAttribute('url').getValue() : '') || item.getChildText('link') || '';
+      const encl = _podAllegato_(item);
+      durata = _podDurata_(item);
+      link = encl.url || item.getChildText('link') || '';
       pubDate = item.getChildText('pubDate') || '';
+      // v4.51.5 — scarta cio' che non e' un episodio audio (vedi _podEpisodio_)
+      if (tipoContenuto !== 'video' && !_podEpisodio_(encl.url, encl.tipo, durata)) { scartati++; continue; }
     }
     if (!title || existLinks.has(link)) continue;
     const id = (tipoContenuto === 'video' ? 'VID' : 'POD') + Date.now() + '_' + Math.floor(Math.random()*10000);
     podSh.appendRow([id, now, title, fonte.Nome, '', fonte.Tematica||'Arte & Mostre',
-                     '', pubDate, link, '', '', 3, fonte.Nome,
+                     durata, pubDate, link, '', '', 3, fonte.Nome,
                      false, false, false, 'attivo']);
     existLinks.add(link);
     added++;
     Utilities.sleep(50);
   }
+  if (scartati) Logger.log('[Podcast] ' + fonte.Nome + ': ' + scartati + ' voci scartate (non episodi audio)');
   return added;
 }
 
@@ -212,12 +259,13 @@ function _youtubeChannelToFeedUrl(input) {
   return '';
 }
 
-function addFonteVideoYoutube(body) {
+function addFonteVideoYoutube(body, token) {
+  if (!_ocSoloInterno_(token)) return _ocVietato_('addFonteVideoYoutube'); // audit P0-3: era pubblica
   if (!body || !body.nome || !body.channelUrl) {
     return { error:'Nome e channelUrl obbligatori' };
   }
   var feedUrl = _youtubeChannelToFeedUrl(body.channelUrl);
-  if (!feedUrl) {
+  if (!/^https?:\/\/(www\.)?youtube\.com\/feeds\/videos\.xml\?/i.test(feedUrl || '')) {
     return { error:'URL canale YouTube non riconosciuto. Usare /channel/UCxxx, /@handle, /user/xxx o URL feed completo.' };
   }
   _ensureFontiPodTipoContenuto_();
@@ -337,8 +385,8 @@ function seedFontiPodcastRSS() {
     { nome:'Italia Slow Tour podcast',        url:'https://anchor.fm/s/italia-slow-tour/podcast/rss',                          tematica:'Turismo Culturale' },
     { nome:'Digitalia - cultura digitale',    url:'https://www.intesasanpaoloformakers.com/podcast/feed',                       tematica:'Innovazione Culturale' },
     { nome:'Domus Podcast',                   url:'https://anchor.fm/s/domus-podcast/podcast/rss',                             tematica:'Architettura & Design' },
-    { nome:'Fondazione Scuola Patrimonio',    url:'https://www.fondazionescuolapatrimonio.it/feed/',                            tematica:'Formazione' },
-    { nome:'Symbola - Io sono cultura',       url:'https://www.symbola.net/feed/podcast/',                                     tematica:'Economia Culturale' }
+    { nome:'Fondazione Scuola Patrimonio',    url:'https://www.fondazionescuolapatrimonio.it/feed/',                            tematica:'Formazione' }
+    // v4.61.4 — tolto «Symbola - Io sono cultura» (www.symbola.net/feed/podcast/ risponde 404)
   ];
   _ensureFontiPodTipoContenuto_();
   var sh = _getFontiPodSheet();
@@ -481,6 +529,8 @@ function getPodcasts(params) {
     const p = {}; h.forEach((col, idx) => { p[col] = r[idx]; });
     const sr = String(p.StatoRecord || 'attivo').toLowerCase().trim();
     if (sr === 'archiviato' && stato !== 'archiviato') continue;
+    // v4.28.67 — cancello di pubblicazione (solo pubblicati/approvati o salvati)
+    if (typeof _gateVisibile_ === 'function' && stato !== 'archiviato' && !_gateVisibile_(p.Revisione, p.DaAscoltare)) continue;
     if (stato === 'ascoltati' && !p.Ascoltato) continue;
     if (stato === 'da-ascoltare' && !p.DaAscoltare) continue;
     if (stato === 'digest' && !p.InclusiNelDigest) continue;
@@ -547,4 +597,72 @@ function deletePodcast(id) {
     if (rows[i][idCol] === id) { sh.deleteRow(i+1); return {ok:true}; }
   }
   return {error:'Non trovato'};
+}
+
+// ---------------------------------------------------------------------------
+//  v4.51.5 — MONITORAGGIO: che cosa c'e' nel foglio Podcast che podcast non e'
+// ---------------------------------------------------------------------------
+
+/**
+ * Esamina le righe gia' presenti e segnala quelle che non sembrano episodi:
+ * link a una pagina web invece che a un file audio, e nessuna durata.
+ * SOLA LETTURA: non modifica nulla. Per la pulizia vedi podcastArchiviaSospetti.
+ * Ritorna { ok, totale, sospetti, perFonte, righe:[{riga,titolo,fonte,link}] }.
+ */
+function podcastDiagnosi(limite) {
+  limite = limite || 50;
+  try {
+    var sh = getPodcastSheet();
+    if (!sh || sh.getLastRow() < 2) return { ok: true, totale: 0, sospetti: 0, perFonte: {}, righe: [] };
+    var vals = sh.getDataRange().getValues(), H = vals[0];
+    var iTit = H.indexOf('Titolo'), iDur = H.indexOf('Durata'),
+        iLink = H.indexOf('Link'), iFonte = H.indexOf('Fonte'),
+        iStato = H.indexOf('StatoRecord');
+    var righe = [], perFonte = {}, sospetti = 0;
+    for (var r = 1; r < vals.length; r++) {
+      var v = vals[r];
+      if (!v[0]) continue;
+      if (iStato >= 0 && String(v[iStato] || '').toLowerCase() === 'archiviato') continue;
+      var link = String(v[iLink] || ''), dur = String(v[iDur] || '');
+      var video = /youtube\.com|youtu\.be|vimeo\.com/i.test(link);
+      if (video) continue;
+      if (_podEpisodio_(link, '', dur)) continue;
+      sospetti++;
+      var f = String(v[iFonte] || '(senza fonte)');
+      perFonte[f] = (perFonte[f] || 0) + 1;
+      if (righe.length < limite) {
+        righe.push({ riga: r + 1, titolo: String(v[iTit] || ''), fonte: f, link: link });
+      }
+    }
+    return { ok: true, totale: vals.length - 1, sospetti: sospetti, perFonte: perFonte, righe: righe };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+/**
+ * Archivia le righe segnalate da podcastDiagnosi (StatoRecord = 'archiviato').
+ * Non cancella: restano nel foglio e si possono riattivare a mano.
+ * Va lanciata a mano, dopo aver letto l'esito della diagnosi.
+ */
+function podcastArchiviaSospetti() {
+  try {
+    var d = podcastDiagnosi(100000);
+    if (!d.ok) return d;
+    if (!d.sospetti) return { ok: true, archiviate: 0 };
+    var sh = getPodcastSheet();
+    var vals = sh.getDataRange().getValues(), H = vals[0];
+    var iDur = H.indexOf('Durata'), iLink = H.indexOf('Link'), iStato = H.indexOf('StatoRecord');
+    if (iStato < 0) return { ok: false, error: 'colonna StatoRecord assente' };
+    var n = 0;
+    for (var r = 1; r < vals.length; r++) {
+      var v = vals[r];
+      if (!v[0]) continue;
+      if (String(v[iStato] || '').toLowerCase() === 'archiviato') continue;
+      var link = String(v[iLink] || ''), dur = String(v[iDur] || '');
+      if (/youtube\.com|youtu\.be|vimeo\.com/i.test(link)) continue;
+      if (_podEpisodio_(link, '', dur)) continue;
+      sh.getRange(r + 1, iStato + 1).setValue('archiviato');
+      n++;
+    }
+    return { ok: true, archiviate: n };
+  } catch (e) { return { ok: false, error: e.message }; }
 }

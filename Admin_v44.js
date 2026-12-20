@@ -173,8 +173,9 @@ function _generateDigestDraftCore_(opts) {
   // erano quasi sempre tutti esteri. Si parte da un bacino ampio e si sceglie il mix
   // alla fine, dopo i filtri (stesso rimedio applicato alle news in v4.28.34).
   var bandiNew = _safeCall_(function(){ return getUltimiBandiMonitorati(maxBandi * 10); }, []);
-  var video = maxVideo > 0 ? _safeCall_(function(){ return getVideoListV42(maxVideo); }, []) : [];
-  var libri = maxLibri > 0 ? _safeCall_(function(){ return getLibriListV42(maxLibri); }, []) : [];
+  // v4.28.67 — bacino ampio (prima grande quanto la sezione: l'anti-ripetizione la svuotava)
+  var video = maxVideo > 0 ? _safeCall_(function(){ return getVideoListV42(Math.max(30, maxVideo * 8)); }, []) : [];
+  var libri = maxLibri > 0 ? _safeCall_(function(){ return getLibriListV42(Math.max(20, maxLibri * 8)); }, []) : [];
 
   // v4.27.45 — le segnalazioni promosse in Items (fonte 'Community', ID COMM-*)
   // NON entrano nella sezione News del digest: la community compare SOLO nel
@@ -268,6 +269,31 @@ function _generateDigestDraftCore_(opts) {
     video    = ddFilterNotSent('generalista', 'video',   video);
     libri    = ddFilterNotSent('generalista', 'libro',   libri);
   }
+  // v4.28.66 — FILTRO DI PERTINENZA (AgentePertinenza.js): prima le news erano
+  // scelte SOLO per data e il punteggio di rilevanza non era mai usato → molte
+  // notizie generiche. Ora restano solo i contenuti >= soglia, ordinati per
+  // pertinenza; gli esclusi sono elencati nell'email di autorizzazione.
+  var _esclusiPert = [];
+  if (typeof _pertFiltraPerNewsletter_ === 'function') {
+    try {
+      var _pfN = _pertFiltraPerNewsletter_(news.slice(0, 60), 'news', 30);
+      var _pfB = _pertFiltraPerNewsletter_(bandiNew, 'bando', 25);
+      var _pfU = _pertFiltraPerNewsletter_(urg, 'bando', 10);
+      news = _pfN.tenuti; bandiNew = _pfB.tenuti; urg = _pfU.tenuti;
+      // v4.28.67 — stesso filtro (pertinenza + cancello) anche per podcast, video e libri
+      var _pfP = _pertFiltraPerNewsletter_(pod.slice(0, 30), 'podcast', 10);
+      var _pfV = _pertFiltraPerNewsletter_(video.slice(0, 30), 'podcast', 10);
+      var _pfL = _pertFiltraPerNewsletter_(libri.slice(0, 20), 'libro', 8);
+      pod = _pfP.tenuti; video = _pfV.tenuti; libri = _pfL.tenuti;
+      _pfN.esclusi.forEach(function (x) { x._pertTipo = 'news'; });
+      _pfB.esclusi.concat(_pfU.esclusi).forEach(function (x) { x._pertTipo = 'bando'; });
+      _esclusiPert = _pfN.esclusi.concat(_pfB.esclusi, _pfU.esclusi)
+        .sort(function (a, b) { return b.pertinenza - a.pertinenza; });
+      Logger.log('[digest] pertinenza: news tenute ' + news.length + ', bandi tenuti ' + (bandiNew.length + urg.length) +
+                 ', esclusi ' + _esclusiPert.length);
+    } catch (ePert) { Logger.log('[digest] filtro pertinenza non applicato: ' + ePert.message); }
+  }
+
   // v4.27.59 — MAX 2 PER FONTE: mai più di 2 contenuti dalla stessa testata
   // in una sezione del digest (eleganza editoriale, richiesta 29/07).
   if (typeof ddCapPerFonte === 'function') {
@@ -322,6 +348,8 @@ function _generateDigestDraftCore_(opts) {
   // prima avveniva sulla fonte (già minuscola) prima dei filtri, svuotando la sezione.
   news = news.slice(0, maxNews);
   pod  = pod.slice(0, maxPodcast);
+  video = video.slice(0, maxVideo);   // v4.28.67
+  libri = libri.slice(0, maxLibri);   // v4.28.67
 
   // 2) Oggetto draft
   var now    = new Date();
@@ -343,6 +371,7 @@ function _generateDigestDraftCore_(opts) {
     video:          video,   // v4.25.15 — mix esteso
     libri:          libri,   // v4.25.15 — mix esteso
     segnalazione:   segnalazione, // v4.27.44 — ultima segnalazione community non ancora pubblicata
+    esclusiPertinenza: (typeof _pertRiassuntoEsclusi_ === 'function') ? _pertRiassuntoEsclusi_(_esclusiPert, 8) : [], // v4.28.66
     stato:     'bozza'
   };
 
@@ -401,6 +430,11 @@ function adminRequestSendAuthorization(draftId, token) {
 function _requestSendAuthorizationCore_(draftId) {
   var draft = _loadDraft_(draftId);
   if (!draft) return { ok:false, error:'draft_not_found' };
+  // v4.28.65 — una bozza inviata (o in invio) non torna "in attesa": sarebbe
+  // un secondo invio a tutti gli iscritti con un nuovo pulsante INVIA.
+  if (draft.stato === 'inviato' || draft.stato === 'invio_in_corso' || draft.stato === 'invio_parziale') {
+    return { ok:false, error:'bozza_gia_inviata', stato: draft.stato };
+  }
 
   var authToken = _makeToken_();
   draft.authToken = authToken;
@@ -441,11 +475,23 @@ function _requestSendAuthorizationCore_(draftId) {
     tg = { ok:false, error: e.message };
   }
 
+  // v4.54.0 — SICUREZZA EDITORIALE: se l'editoriale della settimana non è
+  // approvato, avvisa l'admin (non bloccante). Negli invii l'editoriale non
+  // approvato NON viene incluso: l'allert dà il tempo di approvarlo.
+  var _edNonAppr = false;
+  try {
+    if (typeof _ed_statoCorrente_ === 'function' && _ed_statoCorrente_().bozza) {
+      _edNonAppr = true;
+      if (typeof _ed_alertNonApprovato_ === 'function') _ed_alertNonApprovato_('newsletter');
+    }
+  } catch (_) {}
+
   return {
     ok:       true,
     draftId:  draftId,
     approveUrl: approveUrl,
-    telegram: tg
+    telegram: tg,
+    editorialeNonApprovato: _edNonAppr
   };
 }
 
@@ -469,22 +515,48 @@ function adminConfirmSendWithToken(draftId, authToken) {
     try { _updateLogRow_(draftId, { Stato:'inviato', Destinatari: draft.sentTo || 0 }); } catch(_){}
     return { ok:true, alreadySent:true, sent: draft.sentTo || 0, sentAt: draft.sentAt || '' };
   }
-  // v4.24.14 — Lock anti doppio-click/doppia-GET concorrente
-  if (draft.stato === 'invio_in_corso') {
-    return { ok:false, error:'invio_in_corso' };
+  // v4.28.65 — Lock VERO (LockService): prima era un leggi-poi-scrivi sulle
+  // proprietà e due GET quasi simultanee (doppio clic, prefetch) passavano
+  // entrambe il controllo → doppio invio. Il controllo di stato si rifà
+  // DENTRO il lock, sulla bozza riletta.
+  var _lock = LockService.getScriptLock();
+  if (!_lock.tryLock(10000)) return { ok:false, error:'invio_in_corso' };
+  var statoPrecedente;
+  try {
+    draft = _loadDraft_(draftId) || draft;
+    if (draft.stato === 'inviato') {
+      return { ok:true, alreadySent:true, sent: draft.sentTo || 0, sentAt: draft.sentAt || '' };
+    }
+    // v4.24.14 — Lock anti doppio-click/doppia-GET concorrente
+    if (draft.stato === 'invio_in_corso') {
+      return { ok:false, error:'invio_in_corso', dal: draft.invioInCorsoDal || '' };
+    }
+    // QA 20/08/2026 — 'invio_parziale' non e' un errore: e' un giro rimasto a meta'
+    // per esaurimento quota. Si prosegue da dove si era arrivati.
+    statoPrecedente = draft.stato;
+    draft.stato = 'invio_in_corso';
+    draft.invioInCorsoDal = new Date().toISOString();
+    PropertiesService.getScriptProperties().setProperty(OC_DRAFT_PROP_PFX_ + draftId, JSON.stringify(draft));
+  } finally {
+    _lock.releaseLock();
   }
-  // QA 20/08/2026 — 'invio_parziale' non e' un errore: e' un giro rimasto a meta'
-  // per esaurimento quota. Si prosegue da dove si era arrivati.
-  draft.stato = 'invio_in_corso';
-  try { PropertiesService.getScriptProperties().setProperty(OC_DRAFT_PROP_PFX_ + draftId, JSON.stringify(draft)); } catch(_){}
+  // v4.28.65 — stato a cui tornare se in questo giro non parte nessuna mail:
+  // un invio a tronconi resta 'invio_parziale' (così newsletterRiprendiInvii lo
+  // riprende), altrimenti la bozza torna approvabile.
+  var statoRitorno = (draft.inviatiA && draft.inviatiA.length) ? 'invio_parziale'
+                   : (statoPrecedente === 'invio_parziale' ? 'invio_parziale' : 'in_attesa_approvazione');
 
   var html, res;
+  // v4.28.68 — SUPERVISIONE: ricontrollo dei singoli contenuti al momento dell'invio
+  var _toltiSup = 0;
+  try { if (typeof _pertRicontrollaBozza_ === 'function') _toltiSup = _pertRicontrollaBozza_(draft); } catch (eSup) { Logger.log('[newsletter] supervisione: ' + eSup.message); }
+  if (_toltiSup) Logger.log('[newsletter] supervisione: ' + _toltiSup + ' contenuti tolti all\'invio (rifiutati/scartati dopo la bozza)');
   try {
     html = buildNewsletterHtml_(draft);
     res  = sendNewsletterEmail_(draft.soggetto, html, { giaInviati: draft.inviatiA || [] });
   } catch(eS) {
     // Invio fallito: sblocca e riporta in attesa (il link resta riutilizzabile)
-    draft.stato = 'in_attesa_approvazione';
+    draft.stato = statoRitorno;
     try { PropertiesService.getScriptProperties().setProperty(OC_DRAFT_PROP_PFX_ + draftId, JSON.stringify(draft)); } catch(_){}
     return { ok:false, error:'invio_fallito: ' + eS.message };
   }
@@ -494,7 +566,7 @@ function adminConfirmSendWithToken(draftId, authToken) {
     // QA 19/08 — se non parte NESSUNA mail non si segna "inviato": la bozza resta
   // approvabile e l'errore diventa visibile invece di sparire in silenzio.
   if (!res || !res.count) {
-    draft.stato = 'in_attesa_approvazione';
+    draft.stato = statoRitorno; // v4.28.65 — prima un parziale con quota a zero tornava "in attesa" e la ripresa automatica lo ignorava
     try { PropertiesService.getScriptProperties().setProperty(OC_DRAFT_PROP_PFX_ + draftId, JSON.stringify(draft)); } catch(_){}
     return { ok:false, error:'nessuna mail inviata',
              dettagli: (res && res.errors) || [],
@@ -819,9 +891,9 @@ function getDigestDraftForEdit(token) {
   }
 
   var sezioni = [];
+  sezioni.push({ nome: 'News', key: 'news', items: _mapItems(draft.news, 'news') });   // v4.45.0 — news prima dei bandi
   sezioni.push({ nome: 'Bandi in scadenza', key: 'bandiUrgenti', items: _mapItems(draft.bandiUrgenti, 'bando') });
   sezioni.push({ nome: 'Bandi recenti', key: 'bandiRecenti', items: _mapItems(draft.bandiRecenti, 'bando') });
-  sezioni.push({ nome: 'News', key: 'news', items: _mapItems(draft.news, 'news') });
   sezioni.push({ nome: 'Podcast', key: 'podcast', items: _mapItems(draft.podcast, 'podcast') });
   sezioni.push({ nome: 'Video', key: 'video', items: _mapItems(draft.video, 'video') });
   sezioni.push({ nome: 'Libri', key: 'libri', items: _mapItems(draft.libri, 'libro') });

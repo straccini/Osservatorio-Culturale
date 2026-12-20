@@ -62,7 +62,22 @@ var _PUB_QUERIES_ = [
   { api: 'openlibrary',  q: 'management economia della cultura' },
   // Trasversali
   { api: 'openalex',     q: 'cultural tourism heritage territory regeneration' },
-  { api: 'crossref',     q: 'museum visitor studies evaluation impact' }
+  { api: 'crossref',     q: 'museum visitor studies evaluation impact' },
+  // v4.43.0 — Case editrici specializzate SENZA feed RSS (verifica 31/10/2026):
+  // ricerca Open Library filtrata per editore, più recenti prima. Temi:
+  // musei e luoghi della cultura, patrimonio, turismo, rigenerazione culturale.
+  { api: 'openlibrary',  q: 'museo',                  publisher: 'Electa' },
+  { api: 'openlibrary',  q: 'patrimonio',             publisher: 'Skira' },
+  { api: 'openlibrary',  q: 'museo',                  publisher: 'Silvana' },
+  { api: 'openlibrary',  q: 'architettura citta',     publisher: 'Gangemi' },
+  { api: 'openlibrary',  q: 'museo territorio',       publisher: 'Sagep' },
+  { api: 'openlibrary',  q: 'archeologia patrimonio', publisher: "L'Erma di Bretschneider" },
+  { api: 'openlibrary',  q: 'museo arte',             publisher: 'Allemandi' },
+  { api: 'openlibrary',  q: 'museo mostra',           publisher: 'Marsilio' },
+  { api: 'openlibrary',  q: 'restauro patrimonio',    publisher: 'Edifir' },
+  { api: 'openlibrary',  q: 'museo biblioteca',       publisher: 'Olschki' },
+  { api: 'openlibrary',  q: 'citta paesaggio',        publisher: 'Quodlibet' },
+  { api: 'openlibrary',  q: 'turismo cultura',        publisher: 'FrancoAngeli' }
 ];
 
 var _PUB_KEYWORDS_ = [
@@ -130,7 +145,7 @@ function pubDiscoveryScan(opts) {
     try {
       var rawResults = [];
       if (queryDef.api === 'openlibrary') {
-        rawResults = _pub_fetchOpenLibrary_(queryDef.q, limit);
+        rawResults = _pub_fetchOpenLibrary_(queryDef.q, limit, queryDef.publisher);
       } else if (queryDef.api === 'crossref') {
         rawResults = _pub_fetchCrossref_(queryDef.q, limit);
       } else if (queryDef.api === 'openalex') {
@@ -141,6 +156,7 @@ function pubDiscoveryScan(opts) {
 
       for (var ri = 0; ri < rawResults.length; ri++) {
         var normalized = _pub_normalize_(rawResults[ri], queryDef.api);
+        if (normalized && queryDef.publisher) normalized._editoreSpec = true; // v4.43.0
         if (normalized && normalized.titolo) {
           allItems.push(normalized);
         }
@@ -310,8 +326,10 @@ function pubDiscoveryStatus() {
  * @param {number} limit - Max results.
  * @return {Array<Object>} Raw result objects.
  */
-function _pub_fetchOpenLibrary_(q, limit) {
+function _pub_fetchOpenLibrary_(q, limit, publisher) {
   var url = 'https://openlibrary.org/search.json?q=' + encodeURIComponent(q) + '&limit=' + limit;
+  // v4.43.0 — ricerca per casa editrice: filtro editore + più recenti prima
+  if (publisher) url += '&publisher=' + encodeURIComponent(publisher) + '&sort=new';
   Logger.log(_PUB_LOG_PREFIX_ + ' GET ' + url);
 
   var response = UrlFetchApp.fetch(url, { muteHttpExceptions: true, deadline: 15 });
@@ -629,6 +647,11 @@ function _pub_qualityScore_(item) {
 
   // --- DOI/ISBN bonus (max 5 points) ---
   if (item.doi || item.isbn) score += 5;
+
+  // --- v4.43.0 Casa editrice specializzata (max 15 points) ---
+  // Le schede Open Library hanno poco testo (titolo + sottotitolo): senza questo
+  // bonus quasi nessun titolo di Electa, Skira, Sagep… superava la soglia 45.
+  if (item._editoreSpec) score += 15;
 
   // Clamp
   return Math.min(Math.max(score, 0), 100);

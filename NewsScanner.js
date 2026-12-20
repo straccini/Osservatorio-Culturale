@@ -2,7 +2,7 @@
 // NewsScanner.js — RSS news scanning module
 // v4.22 — Extracted from Codice.js (file-organization refactor)
 //
-// Functions: scanSources, fetchRSS, processWithAI, saveItem, getItems,
+// Functions: scanSources, fetchRSS_, processWithAI, saveItem, getItems,
 //   getItemsByIds, editSommario, scanPodcastDiretto, scanVideoYoutube,
 //   getExistingURLs, updateFonteLastScan, backfillRegioneNews,
 //   passaFiltroCulturaMusei_, FONTI_GENERALISTE,
@@ -72,7 +72,7 @@ function scanSources() {
       Logger.log(' Fonte: ' + fonte.Nome);
       const rssUrl = fonte.RSSURL || fonte.URL;
       if (!rssUrl) { Logger.log('  ! URL mancante, saltata'); continue; }
-      const items = fetchRSS(rssUrl, fonte);
+      const items = fetchRSS_(rssUrl, fonte);
       if (!items.length) { Logger.log('  -> 0 item (feed vuoto o non valido)'); continue; }
       // v4.19.1 — Flag generalista: gate semantico per Sole/Repubblica
       const isGeneralista = FONTI_GENERALISTE.indexOf(fonte.Nome) !== -1;
@@ -108,7 +108,8 @@ function scanSources() {
   return added;
 }
 
-function fetchRSS(url,fonte) {
+// audit P0-3: interna (_ finale), scarica l'URL ricevuto e non deve essere chiamabile dal browser
+function fetchRSS_(url,fonte) {
   try {
     const resp = UrlFetchApp.fetch(url, {
       muteHttpExceptions:true, followRedirects:true, deadline:10,
@@ -146,9 +147,9 @@ function fetchRSS(url,fonte) {
     const items = [];
     for (const entry of entries.slice(0,8)) {
       const get = tag => { try { const el=entry.getChild(tag)||entry.getChild(tag,ns); return el?el.getValue().trim():''; } catch(e){return '';} };
-      const titolo = get('title');
+      const titolo = _ocRiparaTesto_(get('title'));   // v4.61.2b — lettere rovinate da doppia codifica
       const link = get('link') || get('id');
-      const desc = get('description') || get('summary') || get('content');
+      const desc = _ocRiparaTesto_(get('description') || get('summary') || get('content'));
       const pub = get('pubDate') || get('published') || get('updated');
       if (!titolo || !link) continue;
       // --- Estrazione immagine: enclosure → media:thumbnail → media:content → <img> nel desc ---
@@ -209,11 +210,202 @@ Score 1-5. Tipologia: ricerca|evento|caso|bando. Regione: se il contenuto riguar
 }
 
 function saveItem(sh,item,fonte,ai) {
+  // v4.61.2b — ripara le lettere rovinate anche quando la news arriva da altri lettori di feed
+  item.titolo = _ocRiparaTesto_(item.titolo); item.estratto = _ocRiparaTesto_(item.estratto);
+  if (ai && ai.sommario) ai.sommario = _ocRiparaTesto_(ai.sommario);
   const id='I'+Date.now()+'_'+Math.random().toString(36).substr(2,4);
+  // v4.28.61 — fonte.Ambito ora può essere un'ETICHETTA (fonti lette dal
+  // RegistroFonti) oppure vuoto: normalizza sempre a numero 1-5 per la colonna
+  // B (schema storico) e scrivi l'etichetta in C. Se la fonte non ha ambito,
+  // deduci dal testo (titolo+sommario+estratto) così le news nascono comunque
+  // classificate e il filtro tematiche della pagina News non le esclude.
+  // v4.28.63 — ordine allineato a newsBackfillAmbiti: prima il testo
+  // dell'articolo, poi l'ambito della fonte (così archivio e nuove news sono
+  // classificati con lo stesso criterio).
+  var ambN = _ocAmbitoFromTesto_((item.titolo||'') + ' ' + ((ai&&ai.sommario)||'') + ' ' + (item.estratto||'')) ||
+             _ocAmbitoNum_(fonte.Ambito);
   // v4.23 SICUREZZA — sanitizza i campi testuali da fonte esterna (RSS/AI) contro la formula injection
   // quando il foglio viene aperto dal titolare (=IMPORTXML, ecc.). Numeri/date/booleani restano intatti.
-  sh.appendRow([id,fonte.Ambito,AMBITO_LABEL[fonte.Ambito]||'',_sanitizeForCell_(fonte.Nome),_sanitizeForCell_(item.url),_sanitizeForCell_(item.titolo),_sanitizeForCell_(item.estratto),_sanitizeForCell_(ai.sommario),'',
+  sh.appendRow([id,(ambN||''),(ambN?AMBITO_LABEL[ambN]:'')||'',_sanitizeForCell_(fonte.Nome),_sanitizeForCell_(item.url),_sanitizeForCell_(item.titolo),_sanitizeForCell_(item.estratto),_sanitizeForCell_(ai.sommario),'',
     _sanitizeForCell_((ai.tag||[]).join(', ')),ai.score||3,_sanitizeForCell_(ai.tipologia||'ricerca'),formatDate(item.data),formatDate(new Date()),'',false,false,false,false,_sanitizeForCell_(ai.regione||'')]);  // * InclusiNelDigest=false; col 20=Regione
+}
+
+// ===========================================================================
+// v4.28.61 — Classificazione ambito 1-5 lato server.
+// Specchio ESATTO delle funzioni frontend _ambNum_ / _ambFromText_ (Index.html):
+// se cambi una regex qui, aggiorna anche l'altra. _ocAmbitoNum_ accetta numeri,
+// etichette AMBITO_LABEL e categorie testuali; _ocAmbitoFromTesto_ classifica
+// testo libero (titolo+sommario), regole specifiche prima di quelle larghe.
+// ===========================================================================
+function _ocAmbitoNum_(val) {
+  var n = Number(val);
+  if (n >= 1 && n <= 5) return n;
+  // v4.28.63 — prima il match ESATTO sulle etichette AMBITO_LABEL: l'etichetta 4
+  // "Comunita e welfare culturale" contiene "cultur" e la regex dell'ambito 1
+  // (testata per prima) la classificava come 1.
+  var nl = _ocNormLbl_(val);
+  for (var k = 1; k <= 5; k++) { if (nl && nl === _ocNormLbl_(AMBITO_LABEL[k])) return k; }
+  var v = String(val || '').toLowerCase();
+  if (/identit|narraz|tendenz|posizionamento|branding|storia|cultur|herit/.test(v))         return 1;
+  if (/inclus|access|gaming|lis|caa|easy.to.read|disab/.test(v))                           return 2;
+  if (/programm|mostr|collezion|restauro|patrimoni|arte|libr|letteratur|cinema|music|teatro|media|radio|musei|museo/.test(v)) return 3;
+  if (/comunit|welfare|audience|partecip|sociale|giovani|scuol/.test(v))                    return 4;
+  if (/digital|ai\b|govern|fundrais|tecnolog|sostenib|innov|ricerca|accadem/.test(v))       return 5;
+  return 0;
+}
+/**
+ * v4.28.63 — true se la colonna `col` (0-based) del foglio contiene ancora gli
+ * stessi valori dello snapshot `v` (header incluso) nelle prime v.length righe.
+ * Righe aggiunte in coda dopo lo snapshot non contano: la scrittura non le tocca.
+ */
+function _ocStessaColonna_(sh, col, v) {
+  if (sh.getLastRow() < v.length) return false;
+  var now = sh.getRange(1, col + 1, v.length, 1).getValues();
+  for (var i = 0; i < v.length; i++) {
+    if (String(now[i][0]) !== String(v[i][col])) return false;
+  }
+  return true;
+}
+
+/**
+ * v4.28.63 — Data → millisecondi. Accetta Date e stringhe di formatDate()
+ * ("12 set 2026"); 0 se non interpretabile.
+ */
+function _ocDataMs_(val) {
+  if (val instanceof Date) return isNaN(val) ? 0 : val.getTime();
+  var m = String(val || '').trim().toLowerCase().match(/^(\d{1,2})\s+([a-z]{3})\s+(\d{4})$/);
+  if (!m) return 0;
+  var mesi = ['gen','feb','mar','apr','mag','giu','lug','ago','set','ott','nov','dic'];
+  var mi = mesi.indexOf(m[2]);
+  return mi < 0 ? 0 : new Date(Number(m[3]), mi, Number(m[1])).getTime();
+}
+
+/** Etichetta normalizzata per confronto: minuscolo, senza accenti, senza spazi ai bordi. */
+function _ocNormLbl_(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+}
+function _ocAmbitoFromTesto_(txt) {
+  var v = String(txt || '').toLowerCase();
+  if (/inclusi|accessibilit|barrier|\blis\b|braille|easy.to.read|\bcaa\b|disabilit|ipovedent|sordit|autis/.test(v)) return 2;
+  if (/intelligenza artificiale|artificial intelligence|chatgpt|chatbot|digitale\b|digitali\b|digitalizzazion|digital\b|realt[aà] (virtuale|aumentata)|metavers|governance|fundraising|tecnolog|innovazion|blockchain|\bnft\b/.test(v)) return 5;
+  if (/welfare|comunit[aà]|community|audience|partecipazion|co-?progettazion|volontariat|inclusione sociale|\bscuole?\b|\bgiovani\b/.test(v)) return 4;
+  if (/\bmostr[ae]\b|esposizion|exhibition|collezion|restaur|allestiment|\bmuse[oi]\b|museum|patrimon|heritage|archeolog|\barte\b|artist|pittur|scultur|fotografi|architettur|\bdesign\b|biennale|teatro|danza|\bcinema\b|\bmusica\b|festival|\blibr[oi]\b|letteratur|editoria/.test(v)) return 3;
+  if (/identit[aà]|narrazion|storytelling|branding|racconto/.test(v)) return 1;
+  return 0;
+}
+
+/**
+ * v4.28.61 — Backfill dell'ambito per le news già in ARCHIVIO senza
+ * classificazione (colonna Ambito vuota o non 1-5). Classifica dal testo
+ * (Titolo + SommarioAI + Estratto). Scrive numero in Ambito e label in
+ * AmbitoLabel. Idempotente: le righe già classificate 1-5 non si toccano.
+ * Batch: legge una volta, scrive 2 setValues (colonne intere).
+ * @param {Object} [opts] { dryRun:false, cap:20000 }
+ */
+function newsBackfillAmbiti(opts) {
+  opts = opts || {};
+  var dryRun = opts.dryRun === true;
+  var cap = Number(opts.cap) || 20000;
+  var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName((typeof SH !== 'undefined' && SH && SH.ITEMS) ? SH.ITEMS : 'Items');
+  if (!sh || sh.getLastRow() < 2) return { ok: false, errore: 'foglio Items assente o vuoto' };
+
+  var v = sh.getDataRange().getValues();
+  var h = v[0].map(function (x) { return String(x || '').trim(); });
+  var iAmb = h.indexOf('Ambito'), iLbl = h.indexOf('AmbitoLabel'),
+      iTit = h.indexOf('Titolo'), iEst = h.indexOf('Estratto'), iSom = h.indexOf('SommarioAI'),
+      iFonte = h.indexOf('Fonte');
+  if (iAmb < 0 || iTit < 0) return { ok: false, errore: 'colonne Ambito/Titolo assenti' };
+
+  // v4.28.61 — mappa Fonte(nome) → ambito 1-5, dedotta dal RegistroFonti.
+  // Fallback quando il testo dell'articolo non basta (es. titoli ArchDaily in
+  // inglese): la fonte è un segnale forte (ArchDaily→3, AgenziaCult→5, ecc.).
+  var fonteAmb = {}, fonteNota = {}; // fonteNota: fonti news presenti nel RegistroFonti
+  try {
+    var shRF = ss.getSheetByName('RegistroFonti');
+    if (shRF && shRF.getLastRow() > 1) {
+      var vr = shRF.getDataRange().getValues();
+      var hr = vr[0].map(function (x) { return String(x || '').trim(); });
+      var rNome = hr.indexOf('Nome'), rAmb = hr.indexOf('Ambiti'), rCat = hr.indexOf('Categoria');
+      for (var rf = 1; rf < vr.length; rf++) {
+        if (rCat >= 0 && String(vr[rf][rCat]).toLowerCase() !== 'news') continue;
+        var nm = String(vr[rf][rNome] || '').trim().toLowerCase();
+        if (!nm) continue;
+        fonteNota[nm] = true;
+        var an = _ocAmbitoNum_(vr[rf][rAmb]);
+        if (an >= 1) fonteAmb[nm] = an;
+      }
+    }
+  } catch (e) { /* se il registro non è leggibile, si procede col solo testo */ }
+
+  var colAmb = v.slice(1).map(function (r) { return [r[iAmb]]; });
+  var colLbl = (iLbl >= 0) ? v.slice(1).map(function (r) { return [r[iLbl]]; }) : null;
+
+  var rep = { ok: true, dryRun: dryRun, esaminate: 0, aggiornate: 0, nonClassificabili: 0,
+              giaClassificate: 0, daTesto: 0, daFonte: 0,
+              perAmbito: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }, esempi: [] };
+
+  // v4.28.63 — modalità RICALCOLA: riclassifica anche righe già 1-5 che
+  // possono essere state classificate male prima del fix v4.28.63:
+  //   (a) news acquisite dal 12/09/2026 (saveItem metteva la fonte prima del testo
+  //       e l'etichetta ambito 4 veniva letta come 1);
+  //   (b) news con Ambito 1 di una fonte del RegistroFonti che NON è di ambito 1
+  //       (bug etichetta 4 nel backfill del 13/09, oppure default 1 della fonte).
+  var ricalcola = opts.ricalcola === true;
+  var iAcq = h.indexOf('DataAcquisizione');
+  var dal = new Date(2026, 8, 12).getTime();
+  rep.ricalcola = ricalcola;
+  if (ricalcola) { rep.cambiate = 0; rep.svuotate = 0; }
+
+  for (var r = 1; r < v.length && rep.aggiornate < cap; r++) {
+    var cur = String(v[r][iAmb] || '').trim();
+    var curN = _ocAmbitoNum_(cur);
+    var fKey = iFonte >= 0 ? String(v[r][iFonte] || '').trim().toLowerCase() : '';
+    var fonteN = fonteAmb[fKey] || 0;
+    // (b) solo per fonti DEL REGISTRO: le news di fonti legacy fuori registro
+    // con Ambito 1 possono avere una classificazione storica valida.
+    var daRicalcolare = ricalcola && curN >= 1 &&
+        ((iAcq >= 0 && _ocDataMs_(v[r][iAcq]) >= dal) || (curN === 1 && fonteNota[fKey] === true && fonteN !== 1));
+    if (curN >= 1 && !daRicalcolare) { rep.giaClassificate++; continue; } // già 1-5 o etichetta valida
+    rep.esaminate++;
+    var testo = String(v[r][iTit] || '') + ' ' +
+                (iSom >= 0 ? String(v[r][iSom] || '') : '') + ' ' +
+                (iEst >= 0 ? String(v[r][iEst] || '') : '');
+    var n = _ocAmbitoFromTesto_(testo);      // 1) il testo dell'articolo
+    var via = 'testo';
+    if (!n) { n = fonteN; via = 'fonte'; }     // 2) l'ambito della fonte
+    if (daRicalcolare) {
+      if (n === curN) { rep.giaClassificate++; continue; } // invariata
+      if (!n) {                                 // il valore veniva solo dal default/bug: svuota
+        colAmb[r - 1] = [''];
+        if (colLbl) colLbl[r - 1] = [''];
+        rep.aggiornate++; rep.svuotate++;
+        if (rep.esempi.length < 10) rep.esempi.push(String(v[r][iTit] || '').substring(0, 46) + ' : ' + curN + ' → vuoto');
+        continue;
+      }
+      rep.cambiate++;
+    }
+    if (!n) { rep.nonClassificabili++; continue; }
+    colAmb[r - 1] = [n];
+    if (colLbl) colLbl[r - 1] = [AMBITO_LABEL[n] || ''];
+    rep.aggiornate++;
+    rep.perAmbito[n]++;
+    if (via === 'testo') rep.daTesto++; else rep.daFonte++;
+    if (rep.esempi.length < 10) rep.esempi.push(String(v[r][iTit] || '').substring(0, 46) + (daRicalcolare ? ' : ' + curN : '') + ' → ' + n + ' (' + via + ')');
+  }
+
+  if (!dryRun && rep.aggiornate > 0) {
+    // v4.28.63 — lo scanner può aggiungere/cancellare righe durante il backfill:
+    // ricontrolla la colonna ID prima di scrivere le colonne intere da snapshot.
+    if (!_ocStessaColonna_(sh, 0, v)) {
+      return { ok: false, errore: 'Foglio Items modificato durante il backfill: nessuna scrittura, riprovare.' };
+    }
+    sh.getRange(2, iAmb + 1, colAmb.length, 1).setValues(colAmb);
+    if (colLbl) sh.getRange(2, iLbl + 1, colLbl.length, 1).setValues(colLbl);
+  }
+  rep.totaleRighe = v.length - 1;
+  rep.nota = dryRun ? 'Anteprima: nessuna scrittura.' : 'Ambiti scritti in colonna Ambito (numero) e AmbitoLabel (etichetta).';
+  return rep;
 }
 
 /**
@@ -401,7 +593,9 @@ function scanPodcastDiretto() {
   var settimanaAnno = getWeekNumberBandi(oggi);
   var totalNuovi = 0;
 
-  var tutteLeFonti = getFeedSources('podcast').filter(function(f){ return f.priorita !== 2 || settimanaAnno % 2 === 0; });
+  // v4.46.3 — rimosso filtro bisettimanale (priorita 2 skip settimane dispari):
+  // con 105 fonti il round-robin copre gia a rotazione, il filtro dimezzava la copertura.
+  var tutteLeFonti = getFeedSources('podcast');
 
   // v4.28.11 — ROTAZIONE A BUDGET. Le fonti podcast sono passate da 12 a 97
   // (migrazione del 02/08): una scansione sequenziale con attesa fra una fonte
@@ -451,12 +645,21 @@ function scanPodcastDiretto() {
         var link = ep.link || '';
         var epKey = link ? ((typeof _canonicalUrl_ === 'function') ? _canonicalUrl_(link) : link) : '';
         if (epKey && existing.has(epKey)) return;
+        // v4.46.3 — Gate AI: scoring e filtro pertinenza (come le news)
+        var ai = { sommario: ep.sommario || '', tag: [], score: 3, tipologia: 'ricerca', regione: '' };
+        try {
+          if (typeof processWithAI === 'function' && typeof CLAUDE_API_KEY !== 'undefined' && CLAUDE_API_KEY) {
+            ai = processWithAI(ep.titolo, ep.sommario || ep.titolo, fonte.ambito || 1);
+          }
+        } catch(_aiErr) { Logger.log('  AI skip: ' + _aiErr.message); }
+        if (ai.score < 2) { Logger.log('  SCARTATO (score ' + ai.score + '): ' + ep.titolo); return; }
         var id = 'POD' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
         shPod.appendRow([
           id, new Date(), ep.titolo, fonte.nome, ep.autore||fonte.nome,
           fonte.tematica||'Musei & Patrimonio', ep.durata||'',
           ep.data ? new Date(ep.data) : '', link,
-          ep.sommario||'', '', 3, fonte.nome,
+          (typeof _sanitizeForCell_ === 'function' ? _sanitizeForCell_(ai.sommario) : ai.sommario) || '',
+          (ai.tag||[]).join(', '), ai.score, fonte.nome,
           false, false, false, 'attivo'
         ]);
         if (epKey) existing.add(epKey);
@@ -548,6 +751,15 @@ function scanVideoYoutube() {
         muteHttpExceptions: true, followRedirects: true, deadline: 10,
         headers: { 'User-Agent': 'Mozilla/5.0 (compatible; OsservatorioRadar/4.0)' }
       });
+      // v4.64.6 — YouTube risponde 503/429 ai server di Google a intermittenza: un secondo
+      // tentativo dopo 1,5 s con User-Agent da browser evita di segnare errori su feed vivi.
+      if (resp.getResponseCode() === 503 || resp.getResponseCode() === 429) {
+        Utilities.sleep(1500);
+        resp = UrlFetchApp.fetch(fonte.url, {
+          muteHttpExceptions: true, followRedirects: true, deadline: 10,
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' }
+        });
+      }
       if (resp.getResponseCode() !== 200) {
         Logger.log('  ! HTTP ' + resp.getResponseCode() + ' per ' + fonte.url);
         _podStat_({ nome: fonte.nome, urlFeed: fonte.url || fonte.urlFeed, tipo: 'video', ID: fonte.id },
@@ -567,12 +779,22 @@ function scanVideoYoutube() {
         if (!v.titolo || !v.link) return;
         var vKey = (typeof _canonicalUrl_ === 'function') ? _canonicalUrl_(v.link) : v.link;
         if (existing.has(vKey)) return;
+        // v4.46.3 — Gate AI: scoring e filtro pertinenza (come le news)
+        var ai = { sommario: '', tag: [], score: 3, tipologia: 'ricerca', regione: '' };
+        try {
+          if (typeof processWithAI === 'function' && typeof CLAUDE_API_KEY !== 'undefined' && CLAUDE_API_KEY) {
+            ai = processWithAI(v.titolo, v.descrizione || v.titolo, fonte.ambito || 1);
+          }
+        } catch(_aiErr) { Logger.log('  AI skip: ' + _aiErr.message); }
+        if (ai.score < 2) { Logger.log('  SCARTATO (score ' + ai.score + '): ' + v.titolo); return; }
         var id = 'VID' + Date.now() + '_' + Math.random().toString(36).substr(2,4);
         shPod.appendRow([
           id, new Date(), v.titolo, fonte.nome, v.autore||fonte.nome,
           fonte.tematica, '',
           v.data ? new Date(v.data) : '',
-          v.link, '', '', 3,
+          v.link,
+          (typeof _sanitizeForCell_ === 'function' ? _sanitizeForCell_(ai.sommario) : ai.sommario) || '',
+          (ai.tag||[]).join(', '), ai.score,
           fonte.nome, false, false, false, 'attivo'
         ]);
         existing.add(vKey);
@@ -626,7 +848,8 @@ function _parseYoutubeAtom_(xml) {
 
 function _xmlText_(block, tag) {
   var m = block.match(new RegExp('<' + tag + '[^>]*>([\\s\\S]*?)<\\/' + tag + '>', 'i'));
-  return m ? m[1].replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').trim() : '';
+  // v4.64.7 — prima si apre il CDATA, poi si tolgono i tag: altrimenti <![CDATA[titolo]]> sparisce intero
+  return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').trim() : '';
 }
 
 // Parser RSS 2.0 standard — estrae titolo, link, data, autore, durata, sommario da ogni <item>

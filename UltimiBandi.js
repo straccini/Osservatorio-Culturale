@@ -36,7 +36,17 @@ function getBandiListV42(limit) {
 function getNewsListV42(limit) {
   try {
     var n = Number(limit) || 500;
-    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActive();
+    var sette_fa = new Date(Date.now() - 7 * 86400000);
+    return _newsRigheUB_().slice(0, n).map(function (x) { return _newsMapUB_(x, sette_fa, 0); });
+  } catch (e) { Logger.log('getNewsListV42: ' + (e && e.message || e)); return []; }
+}
+
+/**
+ * Tutte le news attive del foglio Items (non archiviate, visibili per il cancello di
+ * pubblicazione, senza doppioni), dalla più recente. Righe grezze: le mappa _newsMapUB_.
+ */
+function _newsRigheUB_() {
+  var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActive();
     var sheetName = (typeof SH !== 'undefined' && SH && SH.ITEMS) ? SH.ITEMS : 'Items';
     var sh = ss.getSheetByName(sheetName);
     if (!sh) return [];
@@ -58,6 +68,7 @@ function getNewsListV42(limit) {
     var iSomm  = _findCol_(head, ['Sommario','SommarioAI','Descrizione','Description','Summary','Estratto']);
     var iSalv  = _findCol_(head, ['Salvato','salvato','SALVATO','Saved']);
     var iReg   = _findCol_(head, ['Regione','regione','REGIONE','Region']);
+    var iRevN  = (typeof _gateColonna_ === 'function') ? _gateColonna_(head) : -1; // v4.28.67
     var out = [];
     var sette_fa = new Date(Date.now() - 7 * 86400000);
     // v4.18.15 (2026-05-12) D — Dedup news: stessa URL canonicalizzata (fallback titolo+fonte).
@@ -67,6 +78,9 @@ function getNewsListV42(limit) {
       var row = vals[r];
       if (!row[iTit]) continue;
       if (iArch >= 0 && (row[iArch] === true || row[iArch] === 'TRUE' || row[iArch] === 1)) continue;
+      // v4.28.67 — CANCELLO DI PUBBLICAZIONE: solo contenuti pubblicati/approvati (o salvati dall'utente)
+      var _racN = (typeof _racProtetto_ === 'function') && _racProtetto_(row[0], iLink >= 0 ? row[iLink] : '', row[iTit]);   // v4.47.0 raccolta personale
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(iRevN >= 0 ? row[iRevN] : '', _racN || (iSalv >= 0 ? row[iSalv] : false))) continue;
       // Calcolo chiave dedup
       var urlVal = iLink >= 0 ? String(row[iLink] || '').trim().toLowerCase().replace(/\/+$/, '') : '';
       var fonteVal = iFonte >= 0 ? String(row[iFonte] || '').trim().toLowerCase() : '';
@@ -97,24 +111,134 @@ function getNewsListV42(limit) {
       var db = b.dataObj ? b.dataObj.getTime() : 0;
       return db - da;
     });
-    return out.slice(0, n).map(function(x){
-      var isRecente = x.dataObj && x.dataObj >= sette_fa;
-      return {
-        id       : x.id,
-        titolo   : String(x.titolo||''),
-        link     : String(x.link||''),
-        data     : _fmtBreveUB_(x.data),
-        fonte    : String(x.fonte||''),
-        settore  : String(x.settore||''),
-        ambito   : String(x.ambito||''),
-        score    : x.score,
-        sommario : String(x.sommario||''),
-        isRecente: isRecente,
-        salvato  : !!x.salvato,
-        regione  : String(x.regione||'')
-      };
+  return out;
+}
+
+/** Riga grezza → oggetto per il browser. maxSomm > 0 accorcia il sommario (meno dati da spedire). */
+function _newsMapUB_(x, sette_fa, maxSomm) {
+  var rip = (typeof _ocRiparaTesto_ === 'function') ? _ocRiparaTesto_ : function (t) { return t; };   // v4.61.2b — lettere rovinate
+  var som = rip(String(x.sommario || ''));
+  if (maxSomm > 0 && som.length > maxSomm) som = som.slice(0, maxSomm).replace(/\s+\S*$/, '') + '…';
+  return {
+    id       : x.id,
+    titolo   : rip(String(x.titolo||'')),
+    link     : String(x.link||''),
+    data     : _fmtBreveUB_(x.data),
+    fonte    : rip(String(x.fonte||'')),
+    settore  : String(x.settore||''),
+    ambito   : String(x.ambito||''),
+    score    : x.score,
+    sommario : som,
+    isRecente: !!(x.dataObj && x.dataObj >= sette_fa),
+    salvato  : !!x.salvato,
+    regione  : String(x.regione||'')
+  };
+}
+
+
+// ------------------------------------------------------------
+//  v4.61.2 — News 7 e Archivio news lette dal foglio intero
+//  Prima la pagina News riceveva solo le 500 news più recenti: tutte della
+//  settimana, quindi i conteggi di News 7 erano tagliati e l'archivio coincideva
+//  con l'ultima settimana. Ora News 7 riceve tutta la settimana e l'archivio
+//  cerca sul server in tutte le news attive, a pagine.
+// ------------------------------------------------------------
+var NEWS_MOSTRE_RE_UB = /\bmostr[ae]\b|\besposizion[ei]\b|\bexhibition|\bbiennale\b|\bretrospettiv[ae]\b|\bvernissage\b|\bin mostra\b/i; // specchio di N7_MOSTRE_RE (Index.html)
+
+/**
+ * News 7: tutte le news degli ultimi 7 giorni (fino a 3000) più le 40 precedenti,
+ * che servono solo a riconoscere la notizia trend se è più vecchia di una settimana.
+ * Sommari accorciati a 320 caratteri. Pubblica, nessun dato personale.
+ */
+function getNewsSettimanaV1() {
+  try {
+    var sette_fa = new Date(Date.now() - 7 * 86400000);
+    var righe = _newsRigheUB_(), out = [], vecchie = 0;
+    for (var i = 0; i < righe.length && out.length < 3040; i++) {
+      var x = righe[i], rec = !!(x.dataObj && x.dataObj >= sette_fa);
+      if (!rec) { if (vecchie >= 40) break; vecchie++; }
+      out.push(_newsMapUB_(x, sette_fa, 320));
+    }
+    return out;
+  } catch (e) { Logger.log('getNewsSettimanaV1: ' + (e && e.message || e)); return []; }
+}
+
+/** Filtro «identità» dell'utente, specchio di _identFilterItem_ (Index.html). */
+function _newsIdentPassaUB_(id, ambStrut, regione, hay) {
+  var amb = parseInt(ambStrut, 10) || 0, ambiti = (id && id.ambiti) || [];
+  if (amb > 0 && ambiti.length && ambiti.indexOf(amb) < 0) return false;
+  var ir = String((id && id.regione) || '').toLowerCase().trim();
+  if (ir) {
+    if (regione) { var r = String(regione).toLowerCase(); if (r.indexOf(ir) < 0 && ir.indexOf(r) < 0) return false; }
+    else if (hay && String(hay).toLowerCase().indexOf(ir) < 0) return false;
+  }
+  return true;
+}
+
+/**
+ * Archivio news: ricerca in tutte le news attive, con gli stessi filtri della pagina.
+ * opts: { q, amb (0..5 | 'm' | 'altre'), preset ('tutte'|'recenti'|'salvati'), sort,
+ *         da, perPagina (10-100), ident:{ambiti:[..], regione}, token }
+ * Rispetta OC_ARCHIVIO_NEWS_ACCESSO: con 'registrati' o 'premium' serve una sessione valida
+ * (la categoria Premium non esiste ancora: per ora vale come 'registrati').
+ * → { ok, tot, totArchivio, da, perPagina, items } | { ok:false, riservato }
+ */
+function getNewsArchivioV1(opts) {
+  try {
+    opts = opts || {};
+    var acc = getNewsArchivioAccesso().accesso;
+    if (acc !== 'tutti' && !_ocEmailDaSessione_(opts.token)) return { ok: false, riservato: acc };
+    var q = String(opts.q || '').trim().toLowerCase().slice(0, 120);
+    var amb = (opts.amb === 'm' || opts.amb === 'altre') ? opts.amb : (parseInt(opts.amb, 10) || 0);
+    var preset = (opts.preset === 'recenti' || opts.preset === 'salvati') ? opts.preset : 'tutte';
+    var sort = ['score-desc', 'titolo-asc', 'fonte-asc'].indexOf(opts.sort) >= 0 ? opts.sort : 'data-desc';
+    var per = Math.min(100, Math.max(10, parseInt(opts.perPagina, 10) || 50));
+    var da = Math.max(0, parseInt(opts.da, 10) || 0);
+    var ident = (opts.ident && typeof opts.ident === 'object') ? opts.ident : null;
+    var sette_fa = new Date(Date.now() - 7 * 86400000);
+    var righe = _newsRigheUB_();
+    var trovate = righe.filter(function (x) {
+      var testo = String(x.titolo || '') + ' ' + String(x.sommario || '');
+      var hay = String(x.titolo || '') + ' ' + String(x.fonte || '') + ' ' + String(x.settore || '') + ' ' + String(x.sommario || '');
+      var ambStrut = _ocAmbitoNum_(x.ambito) || _ocAmbitoNum_(x.settore) || 0;
+      if (ident && !_newsIdentPassaUB_(ident, ambStrut, x.regione, hay)) return false;
+      var a = ambStrut || _ocAmbitoFromTesto_(testo);
+      if (amb === 'm') { if (a !== 3 || !NEWS_MOSTRE_RE_UB.test(testo)) return false; }
+      else if (amb === 'altre') { if (a !== 0) return false; }
+      else if (amb && a !== amb) return false;
+      if (preset === 'recenti' && !(x.dataObj && x.dataObj >= sette_fa)) return false;
+      if (preset === 'salvati' && !x.salvato) return false;
+      if (q && hay.toLowerCase().indexOf(q) < 0) return false;
+      return true;
     });
-  } catch (e) { Logger.log('getNewsListV42: ' + (e && e.message || e)); return []; }
+    if (sort !== 'data-desc') {
+      trovate.sort(function (a, b) {
+        if (sort === 'score-desc') return Number(b.score || 0) - Number(a.score || 0);
+        var k = sort === 'titolo-asc' ? 'titolo' : 'fonte';
+        return String(a[k] || '').localeCompare(String(b[k] || ''), 'it');
+      });
+    }
+    return {
+      ok: true, tot: trovate.length, totArchivio: righe.length, da: da, perPagina: per,
+      items: trovate.slice(da, da + per).map(function (x) { return _newsMapUB_(x, sette_fa, 400); })
+    };
+  } catch (e) { Logger.log('getNewsArchivioV1: ' + (e && e.message || e)); return { ok: false, errore: String(e && e.message || e) }; }
+}
+
+/**
+ * v4.61.0 — Chi può aprire «Archivio news» (sezione News riorganizzata).
+ * ScriptProperty OC_ARCHIVIO_NEWS_ACCESSO: 'tutti' (predefinito, anche se la
+ * proprietà manca), 'registrati' (serve l'accesso) oppure 'premium' (riservato
+ * alla futura categoria Premium: finché non esiste, nessun lettore la ha).
+ * Pubblica e senza dati personali: restituisce solo la regola. È un cancello
+ * dell'interfaccia; quando l'archivio diventerà davvero riservato andrà
+ * protetto anche lato server.
+ */
+function getNewsArchivioAccesso() {
+  var v = '';
+  try { v = String(PropertiesService.getScriptProperties().getProperty('OC_ARCHIVIO_NEWS_ACCESSO') || '').trim().toLowerCase(); } catch (e) {}
+  if (v !== 'registrati' && v !== 'premium') v = 'tutti';
+  return { accesso: v };
 }
 
 // ------------------------------------------------------------
@@ -141,6 +265,7 @@ function getPodcastListV42(limit) {
     var iStato  = _findCol_(head, ['StatoRecord','Stato_Record','stato_record','STATO_RECORD']);
     var iScore  = _findCol_(head, ['Score','score','SCORE']);
     var iSalv   = _findCol_(head, ['Salvato','salvato','SALVATO','Saved']);
+    var iRevP   = (typeof _gateColonna_ === 'function') ? _gateColonna_(head) : -1; // v4.28.67
     if (iTit < 0) iTit = 1;
 
     var sette_fa = new Date(Date.now() - 7 * 86400000);
@@ -148,11 +273,16 @@ function getPodcastListV42(limit) {
     for (var r=1; r<vals.length; r++){
       var row = vals[r];
       if (!row[iTit]) continue;
+      // v4.28.67 — i video (ID VID…) stanno nello stesso foglio: fuori dalla pagina Podcast
+      if (String(row[0]).indexOf('VID') === 0) continue;
       // filtra archiviati
       if (iStato >= 0) {
         var st = String(row[iStato]||'').toLowerCase();
         if (st === 'archiviato') continue;
       }
+      // v4.28.67 — cancello di pubblicazione
+      var _racP = (typeof _racProtetto_ === 'function') && _racProtetto_(row[0], iLink >= 0 ? row[iLink] : '', row[iTit]);   // v4.47.0 raccolta personale
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(iRevP >= 0 ? row[iRevP] : '', _racP || (iSalv >= 0 ? row[iSalv] : false))) continue;
       var rawData = iData >= 0 ? row[iData] : '';
       var salvPod = iSalv >= 0 ? row[iSalv] : false;
       out.push({
@@ -220,6 +350,7 @@ function getLibriListV42(limit) {
     var iStat = _findCol_(head, ['Stato','StatoRecord','stato']);
     var iScor = _findCol_(head, ['Score','score','SCORE']);
     var iSalv = _findCol_(head, ['Salvato','salvato','SALVATO','Saved']);
+    var iRevL = (typeof _gateColonna_ === 'function') ? _gateColonna_(head) : -1; // v4.28.67
     if (iTit < 0) iTit = 1;
 
     var trenta_fa = new Date(Date.now() - 30 * 86400000);
@@ -231,6 +362,9 @@ function getLibriListV42(limit) {
         var st = String(row[iStat]||'').toLowerCase();
         if (st === 'archiviato') continue;
       }
+      // v4.28.67 — cancello di pubblicazione
+      var _racL = (typeof _racProtetto_ === 'function') && _racProtetto_(row[0], iLink >= 0 ? row[iLink] : '', row[iTit]);   // v4.47.0 raccolta personale
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(iRevL >= 0 ? row[iRevL] : '', _racL || (iSalv >= 0 ? row[iSalv] : false))) continue;
       var rawData = iData >= 0 ? row[iData] : '';
       var dataObj = (rawData instanceof Date) ? rawData : (rawData ? new Date(rawData) : null);
       var salvLibro = iSalv >= 0 ? row[iSalv] : false;
@@ -301,6 +435,7 @@ function getVideoListV42(limit) {
     var iStato = _findCol_(head, ['StatoRecord','Stato_Record','stato_record','STATO_RECORD']);
     var iScore = _findCol_(head, ['Score','score','SCORE']);
     var iSalv  = _findCol_(head, ['Salvato','salvato','SALVATO','Saved']);
+    var iRevP  = (typeof _gateColonna_ === 'function') ? _gateColonna_(head) : -1; // v4.28.67
     if (iTit < 0) iTit = 2;
 
     var sette_fa = new Date(Date.now() - 7 * 86400000);
@@ -315,6 +450,9 @@ function getVideoListV42(limit) {
         var st = String(row[iStato]||'').toLowerCase();
         if (st === 'archiviato') continue;
       }
+      // v4.28.67 — cancello di pubblicazione
+      var _racV = (typeof _racProtetto_ === 'function') && _racProtetto_(row[0], iLink >= 0 ? row[iLink] : '', row[iTit]);   // v4.47.0 raccolta personale
+      if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(iRevP >= 0 ? row[iRevP] : '', _racV || (iSalv >= 0 ? row[iSalv] : false))) continue;
       var rawData = iData >= 0 ? row[iData] : '';
       var salvVid = iSalv >= 0 ? row[iSalv] : false;
       out.push({
@@ -507,10 +645,15 @@ function getNormeList(limit) {
   var sh = ss.getSheetByName(SH_NORME);
   if (!sh || sh.getLastRow() < 2) return [];
   limit = limit || 200;
-  var data = sh.getRange(2, 1, sh.getLastRow()-1, NORME_HEADER.length).getValues();
+  // v4.28.67 — si leggono tutte le colonne (la colonna Revisione del cancello è in coda)
+  var _lastC = Math.max(NORME_HEADER.length, sh.getLastColumn());
+  var data = sh.getRange(2, 1, sh.getLastRow()-1, _lastC).getValues();
+  var _headN = sh.getRange(1, 1, 1, _lastC).getValues()[0].map(function(h){ return String(h||'').trim(); });
+  var iRevNo = (typeof _gateColonna_ === 'function') ? _gateColonna_(_headN) : -1;
   var out = [];
   data.forEach(function(r) {
-    if (!r[0] || String(r[7]||'') === 'archiviato') return;
+    if (!r[0] || String(r[7]||'') === 'archiviato' || String(r[7]||'') === 'eliminato') return;
+    if (typeof _gateVisibile_ === 'function' && !_gateVisibile_(iRevNo >= 0 ? r[iRevNo] : '', false)) return; // v4.28.67
     out.push({
       id          : String(r[0]),
       titolo      : String(r[1]||''),
@@ -522,6 +665,7 @@ function getNormeList(limit) {
       stato       : String(r[7]||'attivo')
     });
   });
+  out.sort(function(x, y){ return String(y.dataAggiunta).localeCompare(String(x.dataAggiunta)); }); // v4.28.67 — più recenti prima
   return out.slice(0, limit);
 }
 
@@ -545,6 +689,46 @@ function addNorma(body) {
     'attivo'
   ]);
   return { ok:true, id:id };
+}
+
+/**
+ * v4.42.0 — Manutenzione Norme (admin + editor): elimina una o più norme.
+ * Non cancella la riga: imposta Stato = 'eliminato', così la norma sparisce
+ * dalla pagina ma il suo link resta nel foglio e l'auto-popolamento dalle news
+ * (normeAutoPopola, dedup per link) non la reinserisce. Ripristino: rimettere
+ * Stato = 'attivo' nel foglio Norme.
+ * @param {string[]} ids  ID colonna A (max 500)
+ */
+function eliminaNorme(ids, token) {
+  if (typeof _isCurrentUserEditorOrAdmin_ !== 'function' || !_isCurrentUserEditorOrAdmin_(token)) {
+    return { ok: false, error: 'forbidden' };
+  }
+  ids = (ids || []).map(function (s) { return String(s || '').trim(); }).filter(String).slice(0, 500);
+  if (!ids.length) return { ok: false, error: 'nessuna norma selezionata' };
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    var sh = getMainSS().getSheetByName(SH_NORME);
+    if (!sh || sh.getLastRow() < 2) return { ok: false, error: 'foglio Norme vuoto' };
+    var n = sh.getLastRow() - 1;
+    var col = sh.getRange(2, 1, n, 1).getValues();
+    var stati = sh.getRange(2, 8, n, 1).getValues();
+    var daEliminare = {};
+    ids.forEach(function (id) { daEliminare[id] = true; });
+    var eliminate = 0;
+    for (var i = 0; i < n; i++) {
+      if (daEliminare[String(col[i][0])] && String(stati[i][0]) !== 'eliminato') { stati[i][0] = 'eliminato'; eliminate++; }
+    }
+    if (eliminate) sh.getRange(2, 8, n, 1).setValues(stati); // una sola scrittura
+    var chi = '';
+    try { var u = getCurrentUser_v44(token); chi = (u && u.email) || ''; } catch (_) {}
+    Logger.log('[eliminaNorme] ' + eliminate + '/' + ids.length + ' da ' + (chi || '?'));
+    return { ok: true, eliminate: eliminate, richieste: ids.length };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  } finally {
+    try { lock.releaseLock(); } catch (_) {}
+  }
 }
 
 /**

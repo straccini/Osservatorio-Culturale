@@ -470,6 +470,7 @@ function seasApproveCandidate(candidateId) {
   if (typeof _isCurrentUserAdmin_ !== 'function' || !_isCurrentUserAdmin_()) {
     return { ok: false, error: 'forbidden' };
   }
+  _ocSegnaFidata_(); // admin verificato: addFonteUnificataV2 ora ha la guardia
   try {
     var sh = _seasGetOrCreateSheet_();
     var vals = sh.getDataRange().getValues();

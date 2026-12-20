@@ -484,34 +484,30 @@ function _extractOgImage_(url) {
     var res = UrlFetchApp.fetch(url, {
       muteHttpExceptions: true,
       followRedirects: true,
-      deadline: 10,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SinopiaBot/1.0)' }
+      deadline: 12,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SinopiaBot/1.0)', 'Accept': 'text/html' }
     });
     if (res.getResponseCode() !== 200) return { imageUrl: '', imageSource: 'http_err' };
-    var html = res.getContentText().substring(0, 30000); // first 30K chars
-
-    // og:image
-    var match = html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i)
-             || html.match(/<meta\s+content=["']([^"']+)["']\s+property=["']og:image["']/i);
-    if (match && match[1]) {
-      var imgUrl = match[1].trim();
-      // Risolvi URL relativi
+    var scan = res.getContentText().substring(0, 150000); // head + oltre (siti SPA)
+    // Match robusto: attributi in qualunque ordine (property/name/itemprop, data-rh, ecc.)
+    function _metaImg_(keys){
+      for (var i=0;i<keys.length;i++){
+        var p = keys[i].replace(/:/g,'\\:');
+        var re1 = new RegExp('<meta\\b[^>]*?(?:property|name|itemprop)=["\']'+p+'["\'][^>]*?content=["\']([^"\']+)["\']','i');
+        var re2 = new RegExp('<meta\\b[^>]*?content=["\']([^"\']+)["\'][^>]*?(?:property|name|itemprop)=["\']'+p+'["\']','i');
+        var m = scan.match(re1) || scan.match(re2);
+        if (m && m[1]) return m[1].trim();
+      }
+      return '';
+    }
+    var imgUrl = _metaImg_(['og:image:secure_url','og:image:url','og:image','twitter:image:src','twitter:image']);
+    if (imgUrl) {
       if (imgUrl.indexOf('//') === 0) imgUrl = 'https:' + imgUrl;
       else if (imgUrl.indexOf('/') === 0) {
-        try {
-          var m = url.match(/^https?:\/\/[^\/]+/);
-          if (m) imgUrl = m[0] + imgUrl;
-        } catch(_){}
+        try { var mm = url.match(/^https?:\/\/[^\/]+/); if (mm) imgUrl = mm[0] + imgUrl; } catch(_){}
       }
       return { imageUrl: imgUrl, imageSource: 'og' };
     }
-
-    // twitter:image fallback
-    var twMatch = html.match(/<meta\s+name=["']twitter:image["']\s+content=["']([^"']+)["']/i);
-    if (twMatch && twMatch[1]) {
-      return { imageUrl: twMatch[1].trim(), imageSource: 'twitter' };
-    }
-
     return { imageUrl: '', imageSource: 'not_found' };
   } catch(e) {
     return { imageUrl: '', imageSource: 'error', error: e.message };
