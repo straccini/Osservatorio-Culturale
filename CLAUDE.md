@@ -158,6 +158,13 @@ Dopo `clasp push` la distribuzione attiva NON cambia automaticamente: per portar
 
 ---
 
+## Connettori MCP (Claude Code)
+
+Il repo dichiara 4 server MCP a scope progetto in `.mcp.json` (caricati automaticamente da Claude Code, sessioni cloud incluse):
+
+| Server | Funzione | Richiede |
+|---
+
 ## Funzioni pubbliche chiamabili da frontend (`google.script.run`)
 
 ### Identità e autenticazione
