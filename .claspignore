@@ -11,3 +11,6 @@ backup-*/**
 *.bak
 ~$*.docx
 .mcp.json
+docs/**
+tools/**
+.githooks/**
