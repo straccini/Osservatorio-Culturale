@@ -218,7 +218,7 @@ Tipi supportati: `'bando' | 'item' | 'news' | 'podcast' | 'libro'`.
 - `addFontiIstituzionali()` — aggiunge 10 fonti news istituzionali al foglio Fonti (one-shot)
 - `addFontiNewsNuove()` — aggiunge 10 nuove fonti news qualitative (one-shot)
 - `addFonteVideoYoutube(body)` — aggiunge canale YouTube alle fonti podcast/video
-- `populaSeedVideoYoutubeMusei()` — seed 10 canali musei italiani YouTube (one-shot)
+- `populaSeedVideoYoutubeMusei()` — seed di 21 canali YouTube di musei ed enti culturali (one-shot)
 
 ---
 

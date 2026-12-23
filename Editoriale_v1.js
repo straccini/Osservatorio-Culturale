@@ -254,7 +254,7 @@ function _ed_generaConClaude_(brief) {
     + 'Scrivi un approfondimento settimanale di ' + OC_EDITORIALE_CONFIG.MIN_PAROLE + '-' + OC_EDITORIALE_CONFIG.MAX_PAROLE + ' parole. '
     + 'Il titolo della rubrica e "Approfondimento della settimana" — il titolo che generi deve essere specifico sul contenuto, mai generico. '
     + 'Stile: autorevole ma accessibile, professionale, mai promozionale ne sensazionalistico. '
-    + 'REGOLE IMPORTANTI: '
+    + 'Regole: '
     + '- Apri direttamente sul tema: la prima frase nomina il fatto, il luogo o la questione di cui scrivi. '
     + '- Il titolo deve essere specifico e incisivo (max 10 parole), mai generico. '
     + '- Cita le fonti nel testo: quando menzioni un dato, uno studio o una notizia, indica tra parentesi la fonte (es. "secondo Symbola", "come riporta Artribune", "dati Federculture"). '

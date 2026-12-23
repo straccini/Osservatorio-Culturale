@@ -194,9 +194,9 @@ Ambito: ${ambitoDesc[ambito]||'cultura'}
 Titolo: ${titolo}
 Estratto: ${estratto.substring(0,500)}
 Rispondi SOLO JSON (no markdown):
-{"sommario":"2-3 frasi italiano max 300 caratteri","tag":["t1","t2","t3"],"score":<intero da 1 a 5>,"tipologia":"<una tra: ricerca, evento, caso, bando>","regione":""}
+{"sommario":"2-3 frasi italiano max 300 caratteri","tag":["<parola chiave>","<parola chiave>","<parola chiave>"],"score":<intero da 1 a 5>,"tipologia":"<una tra: ricerca, evento, caso, bando>","regione":""}
 I testi tra < > sono segnaposto: sostituiscili con il valore che assegni a questa notizia, senza copiarli e senza < >.
-Score 1-5. Tipologia: ricerca|evento|caso|bando. Regione: se il contenuto riguarda una regione italiana specifica scrivi il nome (es. "Puglia", "Toscana"), altrimenti stringa vuota.`;
+Score 1-5. Regione: se il contenuto riguarda una regione italiana specifica scrivi il nome (es. "Puglia", "Toscana"), altrimenti stringa vuota.`;
   try {
     const resp=UrlFetchApp.fetch('https://api.anthropic.com/v1/messages',{
       method:'POST', deadline:30,
