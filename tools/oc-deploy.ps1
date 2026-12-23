@@ -2,10 +2,13 @@
  oc-deploy.ps1 - PUBBLICA su Apps Script. Da usare SOLO quando Silvano lo chiede.
  Uso:  .\tools\oc-deploy.ps1                      verifica (nessuna modifica)
        .\tools\oc-deploy.ps1 -Conferma DEPLOY     verifica + clasp push + tag
-       .\tools\oc-deploy.ps1 -RegistraBaseline    una tantum: segna lo stato live attuale come punto di partenza
+       .\tools\oc-deploy.ps1 -RegistraBaseline [-Rif origin/gas-sync-2026-12-20]
+                                                 una tantum: segna lo stato live attuale come punto di partenza.
+                                                 -Rif = commit/branch che DEVE coincidere col live (default origin/master).
+                                                 Se master e' gia' avanti rispetto al live, usare il branch del clasp pull.
  Regole: si parte solo da master pulito e uguale a GitHub; si ferma se Apps Script e' stato modificato fuori dall'archivio.
 #>
-param([string]$Conferma = '', [switch]$RegistraBaseline)
+param([string]$Conferma = '', [switch]$RegistraBaseline, [string]$Rif = 'origin/master')
 $ErrorActionPreference = 'Stop'
 $root = (git rev-parse --show-toplevel | Select-Object -First 1).Trim()
 Set-Location $root
@@ -26,10 +29,10 @@ $scriptId = (Get-Content .clasp.json -Raw | ConvertFrom-Json).scriptId
 Push-Location $tmp; clasp clone $scriptId | Out-Null; Pop-Location
 
 if ($RegistraBaseline) {
-  $d = Confronta-LiveConRiferimento -LiveDir $tmp -Ref 'origin/master'
-  if ($d.Count -gt 0) { Write-Host "STOP: live diverso da master, baseline non registrabile:" -ForegroundColor Red; $d | ForEach-Object { "  $_" }; exit 2 }
-  $t = "deploy-baseline-$oggi"; git tag $t; git push origin $t
-  Write-Host "Baseline registrata: $t (live == master)." -ForegroundColor Green; exit 0
+  $d = Confronta-LiveConRiferimento -LiveDir $tmp -Ref $Rif
+  if ($d.Count -gt 0) { Write-Host "STOP: live diverso da $Rif, baseline non registrabile:" -ForegroundColor Red; $d | ForEach-Object { "  $_" }; exit 2 }
+  $t = "deploy-baseline-$oggi"; git tag $t $Rif; git push origin $t
+  Write-Host "Baseline registrata: $t (live == $Rif)." -ForegroundColor Green; exit 0
 }
 
 $ultimo = (git tag --list 'deploy-*' --sort=-creatordate | Select-Object -First 1)
