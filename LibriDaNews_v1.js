@@ -66,10 +66,11 @@ function _ldnClassifica_(lotto, apiKey) {
     + 'NOTIZIE:\n' + lista + '\n\n'
     + 'Rispondi SOLO con un array JSON, un oggetto per notizia, nello stesso ordine:\n'
     + '[{"n":1,"libro":true,"titolo":"titolo del libro","autore":"Nome Cognome o AA.VV.","editore":"",'
-    + '"anno":"2026","ambito":1,"descrizione":"max 40 parole in italiano sul contenuto del libro"}, '
+    + '"anno":"<anno di pubblicazione, 4 cifre>","ambito":<intero da 1 a 5>,"descrizione":"max 40 parole in italiano sul contenuto del libro"}, '
     + '{"n":2,"libro":false}]\n'
     + 'ambito: 1 identità e narrazione, 2 inclusione e accessibilità, 3 programma mostre collezioni, '
-    + '4 comunità welfare turismo e territori, 5 digitale AI governance. Lascia "" i campi che non conosci.';
+    + '4 comunità welfare turismo e territori, 5 digitale AI governance. Lascia "" i campi che non conosci.\n'
+    + 'I testi tra < > sono segnaposto: sostituiscili con i dati del libro, senza copiarli e senza < >.';
   var model = (typeof OC_CLAUDE_MODEL !== 'undefined') ? OC_CLAUDE_MODEL : 'claude-haiku-4-5-20251001';
   var r = _claudeApiCall_(apiKey, model, prompt, 1500, 2);
   if (r.fallback) return null;

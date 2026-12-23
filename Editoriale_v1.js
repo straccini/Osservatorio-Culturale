@@ -255,7 +255,7 @@ function _ed_generaConClaude_(brief) {
     + 'Il titolo della rubrica e "Approfondimento della settimana" — il titolo che generi deve essere specifico sul contenuto, mai generico. '
     + 'Stile: autorevole ma accessibile, professionale, mai promozionale ne sensazionalistico. '
     + 'REGOLE IMPORTANTI: '
-    + '- NON iniziare MAI con "La settimana che si chiude" o formule simili. Entra subito nel merito del tema. '
+    + '- Apri direttamente sul tema: la prima frase nomina il fatto, il luogo o la questione di cui scrivi. '
     + '- Il titolo deve essere specifico e incisivo (max 10 parole), mai generico. '
     + '- Cita le fonti nel testo: quando menzioni un dato, uno studio o una notizia, indica tra parentesi la fonte (es. "secondo Symbola", "come riporta Artribune", "dati Federculture"). '
     + '- Struttura: apri con il tema dominante, poi tocca i pilastri (norme, studi, voci dal settore). '

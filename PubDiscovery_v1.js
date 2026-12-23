@@ -868,7 +868,8 @@ function _pub_claudeFilter_(items) {
     + '- score: intero 0-100 (0=irrilevante, 100=perfettamente pertinente)\n'
     + '- reason: stringa breve (max 60 caratteri) che spiega il punteggio\n\n'
     + 'Rispondi SOLO con un JSON array, nessun testo esterno:\n'
-    + '[{"i":0,"score":75,"reason":"..."},{"i":1,"score":30,"reason":"..."},...]\n\n'
+    + '[{"i":0,"score":<intero da 0 a 100>,"reason":"..."},{"i":1,"score":<intero da 0 a 100>,"reason":"..."},...]\n'
+    + 'Al posto di <intero da 0 a 100> scrivi il numero che assegni a quella pubblicazione, senza < >.\n\n'
     + 'Input:\n' + JSON.stringify(inputArr);
 
   // --- Call API ---

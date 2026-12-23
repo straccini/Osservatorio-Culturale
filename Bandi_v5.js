@@ -835,7 +835,7 @@ function _estraiConClaudeV5_(testoHtml, urlFonte, enteDefault) {
     'Questo testo contiene bandi, avvisi pubblici, finanziamenti o agevolazioni attive per enti culturali, musei o turismo? ' +
     'Rispondi SOLO con: {"rilevante": true, "motivo": "breve spiegazione"} oppure {"rilevante": false, "motivo": "breve spiegazione"}';
 
-  var filterResult = _claudeApiCall_(apiKey, 'claude-haiku-4-5-20251001', filterPrompt, 256, 2);
+  var filterResult = _claudeApiCall_(apiKey, OC_CLAUDE_MODEL, filterPrompt, 256, 2);
   if (filterResult.fallback) {
     // API fallita anche dopo retry: salva grezzo
     return [_bandoGrezzo_(testoHtml, urlFonte, enteDefault, 'filter_api_fail')];
@@ -1835,7 +1835,7 @@ function testClaudeAPIKey() {
       contentType: 'application/json',
       headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
       payload: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
+        model: OC_CLAUDE_MODEL,
         max_tokens: 10,
         messages: [{ role: 'user', content: 'Rispondi solo: OK' }]
       }),

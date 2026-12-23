@@ -319,7 +319,7 @@ function _seasClassifyWithClaude_(apiKey, link, seed) {
 
   // Usa _claudeApiCall_ se disponibile (Bandi_v5.js), altrimenti chiamata diretta
   if (typeof _claudeApiCall_ === 'function') {
-    var result = _claudeApiCall_(apiKey, 'claude-haiku-4-5-20251001', prompt, 256, 1);
+    var result = _claudeApiCall_(apiKey, OC_CLAUDE_MODEL, prompt, 256, 1);
     if (result.fallback) return { score: 0, ambito: 'non_pertinente', motivo: 'API fallita', tipo_contenuto: 'altro' };
     return _seasParseClassifica_(result.text);
   }
