@@ -580,7 +580,7 @@ function enrichBandiDeep(opts) {
       var prompt = 'Sei un esperto di appalti pubblici e bandi culturali.\n'
         + 'Bando: "' + c.titolo + '" — Ente: ' + c.ente + '\n'
         + 'Contenuto della pagina web del bando:\n---\n' + pageText + '\n---\n'
-        + 'Estrai dal testo SOLO le informazioni REALI (non inventare).\n'
+        + 'Estrai solo le informazioni presenti nel testo; se un dato non compare, lascia quel campo come stringa vuota.\n'
         + 'Rispondi SOLO con un JSON valido: {' + campiRichiesti.join(',') + '}';
 
       var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
