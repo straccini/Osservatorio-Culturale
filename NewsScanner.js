@@ -205,7 +205,7 @@ Score 1-5. Regione: se il contenuto riguarda una regione italiana specifica scri
       muteHttpExceptions:true
     });
     const data=JSON.parse(resp.getContentText());
-    const parsed=JSON.parse(data.content[0].text.replace(/```json|```/g,'').trim());
+    const parsed=JSON.parse(_claudeTesto_(data).replace(/```json|```/g,'').trim());
     return {sommario:parsed.sommario||estratto.substring(0,300),tag:parsed.tag||[],score:parsed.score||3,tipologia:parsed.tipologia||'ricerca',regione:parsed.regione||''};
   } catch(err) { return {sommario:estratto.substring(0,300),tag:[],score:2,tipologia:'ricerca',regione:''}; }
 }

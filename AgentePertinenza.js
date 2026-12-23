@@ -201,7 +201,7 @@ function _pertClaudeBatch_(items, esempi) {
     });
     if (resp.getResponseCode() !== 200) { Logger.log('[Pertinenza] HTTP ' + resp.getResponseCode()); return {}; }
     var body = JSON.parse(resp.getContentText());
-    var txt = (body.content && body.content[0] && body.content[0].text) || '';
+    var txt = _claudeTesto_(body);
     var m = txt.match(/\[[\s\S]*\]/);
     if (!m) return {};
     var out = {};

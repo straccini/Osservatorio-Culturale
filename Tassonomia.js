@@ -113,7 +113,7 @@ function _txClaudeBatch_(items) {
       return {};
     }
     var body = JSON.parse(resp.getContentText());
-    var txt = (body.content && body.content[0] && body.content[0].text) || '';
+    var txt = _claudeTesto_(body);
     var m = txt.match(/\[[\s\S]*\]/);
     if (!m) return {};
     var arr = JSON.parse(m[0]);

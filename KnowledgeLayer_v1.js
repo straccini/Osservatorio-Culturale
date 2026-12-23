@@ -247,7 +247,7 @@ function _kb_extractEntitiesFromText_(titolo, sommario){
       var code = resp.getResponseCode();
       if (code === 429 || code >= 500){ if (attempt < 2){ Utilities.sleep(2000); continue; } return []; }
       var body = JSON.parse(resp.getContentText());
-      var content = (body.content && body.content[0] && body.content[0].text) || '[]';
+      var content = _claudeTesto_(body) || '[]';
       var m = content.match(/\[[\s\S]*\]/); if (!m) return [];
       var arr = JSON.parse(m[0]); return Array.isArray(arr) ? arr : [];
     } catch(e){ if (attempt < 2){ Utilities.sleep(2000); continue; } Logger.log('[kb extract] ' + e.message); return []; }

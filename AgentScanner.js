@@ -763,7 +763,7 @@ function _agentExtractWithClaude_(text, fonte, agent) {
       }
 
       var body = JSON.parse(resp.getContentText());
-      var content = body.content && body.content[0] && body.content[0].text || '[]';
+      var content = _claudeTesto_(body) || '[]';
       // Estrai JSON dal testo (gestisce markdown code blocks)
       var jsonMatch = content.match(/\[[\s\S]*\]/);
       if (!jsonMatch) return [];

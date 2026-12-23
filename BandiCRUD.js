@@ -170,7 +170,7 @@ function arricchisciBandiRadar(opts) {
       if (code !== 200) { errori++; continue; }
 
       var body = JSON.parse(resp.getContentText());
-      var txt = (body.content && body.content[0] && body.content[0].text) || '';
+      var txt = _claudeTesto_(body);
       // Estrai JSON dal testo (potrebbe avere backtick markdown)
       var jsonMatch = txt.match(/\{[\s\S]*\}/);
       if (!jsonMatch) { errori++; continue; }
@@ -263,7 +263,7 @@ function arricchisciBandiV5(opts) {
       if (code === 429 || code >= 500) { errori++; Utilities.sleep(3000); continue; }
       if (code !== 200) { errori++; continue; }
       var body = JSON.parse(resp.getContentText());
-      var txt = (body.content && body.content[0] && body.content[0].text) || '';
+      var txt = _claudeTesto_(body);
       var jm = txt.match(/\{[\s\S]*\}/); if (!jm) { errori++; continue; }
       var parsed = JSON.parse(jm[0]);
       if (!c.hasDescr && parsed.descrizione) sheet.getRange(c.rowIdx, iSom).setValue(String(parsed.descrizione).substring(0, 500));
@@ -580,7 +580,7 @@ function enrichBandiDeep(opts) {
       var prompt = 'Sei un esperto di appalti pubblici e bandi culturali.\n'
         + 'Bando: "' + c.titolo + '" — Ente: ' + c.ente + '\n'
         + 'Contenuto della pagina web del bando:\n---\n' + pageText + '\n---\n'
-        + 'Estrai dal testo SOLO le informazioni REALI (non inventare).\n'
+        + 'Estrai solo le informazioni presenti nel testo; se un dato non compare, lascia quel campo come stringa vuota.\n'
         + 'Rispondi SOLO con un JSON valido: {' + campiRichiesti.join(',') + '}';
 
       var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
@@ -595,7 +595,7 @@ function enrichBandiDeep(opts) {
       if (code !== 200) { report.errori++; continue; }
 
       var body = JSON.parse(resp.getContentText());
-      var txt = (body.content && body.content[0] && body.content[0].text) || '';
+      var txt = _claudeTesto_(body);
       var jm = txt.match(/\{[\s\S]*\}/);
       if (!jm) { report.errori++; continue; }
       var parsed = JSON.parse(jm[0]);
