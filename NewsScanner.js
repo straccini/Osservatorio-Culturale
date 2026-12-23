@@ -194,13 +194,14 @@ Ambito: ${ambitoDesc[ambito]||'cultura'}
 Titolo: ${titolo}
 Estratto: ${estratto.substring(0,500)}
 Rispondi SOLO JSON (no markdown):
-{"sommario":"2-3 frasi italiano max 300 caratteri","tag":["t1","t2","t3"],"score":4,"tipologia":"ricerca","regione":""}
-Score 1-5. Tipologia: ricerca|evento|caso|bando. Regione: se il contenuto riguarda una regione italiana specifica scrivi il nome (es. "Puglia", "Toscana"), altrimenti stringa vuota.`;
+{"sommario":"2-3 frasi italiano max 300 caratteri","tag":["<parola chiave>","<parola chiave>","<parola chiave>"],"score":<intero da 1 a 5>,"tipologia":"<una tra: ricerca, evento, caso, bando>","regione":""}
+I testi tra < > sono segnaposto: sostituiscili con il valore che assegni a questa notizia, senza copiarli e senza < >.
+Score 1-5. Regione: se il contenuto riguarda una regione italiana specifica scrivi il nome (es. "Puglia", "Toscana"), altrimenti stringa vuota.`;
   try {
     const resp=UrlFetchApp.fetch('https://api.anthropic.com/v1/messages',{
       method:'POST', deadline:30,
       headers:{'x-api-key':CLAUDE_API_KEY,'anthropic-version':'2023-06-01','content-type':'application/json'},
-      payload:JSON.stringify({model:'claude-haiku-4-5-20251001',max_tokens:350,messages:[{role:'user',content:prompt}]}),
+      payload:JSON.stringify({model:OC_CLAUDE_MODEL,max_tokens:350,messages:[{role:'user',content:prompt}]}),
       muteHttpExceptions:true
     });
     const data=JSON.parse(resp.getContentText());

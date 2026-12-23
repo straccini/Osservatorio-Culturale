@@ -167,6 +167,17 @@ function _trAutopilotaOn_() {
   } catch (e) { return false; }
 }
 
+/** @private Forma della risposta di Claude per la scelta editoriale (output strutturato). */
+var TR_SCHEMA_SCELTA = {
+  type: 'object',
+  properties: {
+    id: { anyOf: [{ type: 'string' }, { type: 'null' }] },   // null = nessuna merita l'evidenza
+    motivo: { type: 'string' }
+  },
+  required: ['id', 'motivo'],
+  additionalProperties: false
+};
+
 /**
  * @private Seleziona la news candidata con CRITERIO EDITORIALE (v4.27.60,
  * richiesta Silvano 29/07): non il semplice score, ma la notizia più "da
@@ -217,10 +228,11 @@ function _trSelezionaCandidata_(proposteIds) {
       + '5. Interesse anche per un pubblico TECNICO (progettisti, funzionari, operatori museali)\n\n'
       + 'EVITA: semplici annunci di mostre, anniversari, gossip culturale, notizie locali senza modello replicabile.\n\n'
       + 'CANDIDATE:\n' + lista + '\n\n'
-      + 'Rispondi SOLO con JSON: {"id":"<id scelto>","motivo":"<max 25 parole, in italiano>"}. '
-      + 'Se nessuna merita davvero l\'evidenza, {"id":null,"motivo":"..."}.';
+      + 'In "id" metti l\'id della notizia scelta (il valore dopo "id:") e in "motivo" il perché '
+      + '(max 25 parole, in italiano). Se nessuna merita davvero l\'evidenza, "id" è null e '
+      + '"motivo" spiega perché.';
     var model = (typeof OC_CLAUDE_MODEL !== 'undefined') ? OC_CLAUDE_MODEL : 'claude-haiku-4-5-20251001';
-    var r = _claudeApiCall_(apiKey, model, prompt, 300, 2);
+    var r = _claudeApiCall_(apiKey, model, prompt, 300, 2, TR_SCHEMA_SCELTA);
     if (r.fallback) return { skip: 'Claude non risponde (es. limite API esaurito): giro saltato' };
     var js = (typeof _cleanParseJson_ === 'function') ? _cleanParseJson_(r.text) : null;
     if (js && js.id) {
