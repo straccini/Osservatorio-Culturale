@@ -1,9 +1,9 @@
 # oc-riordina.ps1 - riordino locale di Osservatorio Culturale (una sola cartella di produzione).
 # Senza -Esegui mostra solo il PIANO, non modifica nulla.
-# Con -Esegui: per ogni copia vecchia fa prima il backup (tar.gz + bundle git + patch delle modifiche),
+# Con -Esegui: per ogni copia vecchia fa prima il backup (bundle git + patch; tar.gz con -ConTar),
 # poi la sposta (o la copia, se sta dentro un altro progetto) nell'ARCHIVIO. Non cancella niente.
 # Con -SpecchioLive: scarica in sola lettura il codice online di Apps Script (serve clasp login).
-param([switch]$Esegui, [switch]$SpecchioLive)
+param([switch]$Esegui, [switch]$SpecchioLive, [switch]$ConTar)
 $ErrorActionPreference = 'Stop'
 
 $base   = 'C:\Users\sstra\Desktop\01_DUEMILAMUSEI_PROGETTI'
@@ -20,12 +20,29 @@ function Fai($descr, [scriptblock]$blocco) {
 }
 
 # Copie vecchie note. Modo 'copia' = resta anche dov'e (sta dentro un altro progetto).
+$mm   = "$base\musemu matrix"
+$docs = 'C:\Users\sstra\Documents\Claude\Projects\Osservatorio Culturale'
+$arc  = 'C:\Users\sstra\Desktop\OSSERVATORIO\ARCHIVIO_Osservatorio_copie-vecchie'
 $vecchie = @(
-  @{ P = "$base\musemu matrix\oc-codebase";                                   Modo = 'copia'  },
-  @{ P = "$base\musemu matrix\oc-codebase-backup-2026-06-06-1458";            Modo = 'copia'  },
-  @{ P = 'C:\Users\sstra\Desktop\OC-produzione_ARCHIVIO_2026-10-02';          Modo = 'sposta' },
-  @{ P = 'C:\Users\sstra\Desktop\OSSERVATORIO\ARCHIVIO_Osservatorio_copie-vecchie\gas_project_COPIA-VECCHIA_2026-11-05'; Modo = 'sposta' },
-  @{ P = "$base\Osservatorio Culturale - codice";                             Modo = 'sposta' }
+  # Copie "vive" dentro altri progetti: si COPIANO nell'archivio, l'originale resta dov'e.
+  @{ P = "$mm\oc-codebase";                         Modo = 'copia'  },
+  @{ P = "$mm\oc-codebase-lavoro-2026-08-04";       Modo = 'copia'  },
+  @{ P = "$mm\Osservatorio Culturale - codice";     Modo = 'copia'  },
+  @{ P = "$docs\gas_project";                       Modo = 'copia'  },
+  @{ P = "$docs\gas_project-audit-notturno";        Modo = 'copia'  },
+  @{ P = "$docs\gas_project-audit-urgente";         Modo = 'copia'  },
+  @{ P = "$docs\gas_project-partner-t1";            Modo = 'copia'  },
+  # Backup e archivi gia etichettati come vecchi: si SPOSTANO nell'archivio.
+  @{ P = "$mm\oc-codebase-backup-2026-04-29";       Modo = 'sposta' },
+  @{ P = "$mm\oc-codebase-backup-2026-06-06-1458";  Modo = 'sposta' },
+  @{ P = "$mm\oc-codebase-backup-2026-07-18";       Modo = 'sposta' },
+  @{ P = "$mm\oc-codebase-backup-2026-08-01";       Modo = 'sposta' },
+  @{ P = "$mm\oc-codebase-backup-2026-08-02-sera";  Modo = 'sposta' },
+  @{ P = "$mm\oc-codebase-backup-20260610-1248";    Modo = 'sposta' },
+  @{ P = "$mm\oc-codebase-backup-20260718-1730";    Modo = 'sposta' },
+  @{ P = 'C:\Users\sstra\Desktop\OC-produzione_ARCHIVIO_2026-10-02'; Modo = 'sposta' },
+  @{ P = "$arc\gas_project_backup_948_20260811_102201"; Modo = 'sposta' },
+  @{ P = "$arc\gas_project_COPIA-VECCHIA_2026-11-05";   Modo = 'sposta' }
 )
 
 foreach ($v in $vecchie) {
@@ -34,14 +51,20 @@ foreach ($v in $vecchie) {
   $padre = Split-Path $v.P -Parent
   $tar   = Join-Path $bk "$nome.tar.gz"
 
-  Fai "backup di '$nome' in $bk (tar.gz, bundle git, patch)" {
+  Fai "backup di '$nome' in $bk (bundle git con tutti i commit + patch delle modifiche; tar.gz solo con -ConTar)" {
     New-Item -ItemType Directory -Force -Path $bk | Out-Null
-    & tar.exe -czf $tar -C $padre $nome
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tar) -or (Get-Item -LiteralPath $tar).Length -eq 0) {
-      throw "Backup fallito per ${nome} - mi fermo senza spostare nulla."
+    if ($ConTar) {
+      & tar.exe -czf $tar -C $padre $nome
+      if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tar) -or (Get-Item -LiteralPath $tar).Length -eq 0) {
+        throw "Backup tar fallito per ${nome} - mi fermo senza spostare nulla."
+      }
     }
     if (Test-Path -LiteralPath (Join-Path $v.P '.git')) {
-      git -C $v.P bundle create (Join-Path $bk "$nome.bundle") --all
+      $bundle = Join-Path $bk "$nome.bundle"
+      git -C $v.P bundle create $bundle --all
+      if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $bundle)) {
+        throw "Bundle git fallito per ${nome} - mi fermo senza spostare nulla."
+      }
       git -C $v.P diff HEAD | Set-Content -Encoding UTF8 (Join-Path $bk "$nome-modifiche.patch")
     }
   }
