@@ -956,6 +956,18 @@ function _claudeApiCall_(apiKey, model, prompt, maxTokens, maxRetry, schema) {
 }
 
 /**
+ * Testo di una risposta Claude: concatena i blocchi di tipo 'text' di body.content
+ * (ignora 'thinking' e altri). '' se body o content mancano.
+ */
+function _claudeTesto_(body) {
+  if (!body || !body.content || !body.content.filter) return '';
+  return body.content
+    .filter(function(blocco) { return blocco && blocco.type === 'text'; })
+    .map(function(blocco) { return blocco.text || ''; })
+    .join('');
+}
+
+/**
  * Pulisce markdown code blocks e parsa JSON.
  */
 function _cleanParseJson_(text) {

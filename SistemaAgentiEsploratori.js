@@ -342,7 +342,7 @@ function _seasClassifyWithClaude_(apiKey, link, seed) {
       return { score: 0, ambito: 'non_pertinente', motivo: 'HTTP ' + resp.getResponseCode(), tipo_contenuto: 'altro' };
     }
     var body = JSON.parse(resp.getContentText());
-    var text = (body.content && body.content[0]) ? body.content[0].text : '';
+    var text = _claudeTesto_(body);
     return _seasParseClassifica_(text);
   } catch(e) {
     return { score: 0, ambito: 'non_pertinente', motivo: e.message, tipo_contenuto: 'altro' };

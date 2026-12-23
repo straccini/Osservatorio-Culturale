@@ -170,7 +170,7 @@ function arricchisciBandiRadar(opts) {
       if (code !== 200) { errori++; continue; }
 
       var body = JSON.parse(resp.getContentText());
-      var txt = (body.content && body.content[0] && body.content[0].text) || '';
+      var txt = _claudeTesto_(body);
       // Estrai JSON dal testo (potrebbe avere backtick markdown)
       var jsonMatch = txt.match(/\{[\s\S]*\}/);
       if (!jsonMatch) { errori++; continue; }
@@ -263,7 +263,7 @@ function arricchisciBandiV5(opts) {
       if (code === 429 || code >= 500) { errori++; Utilities.sleep(3000); continue; }
       if (code !== 200) { errori++; continue; }
       var body = JSON.parse(resp.getContentText());
-      var txt = (body.content && body.content[0] && body.content[0].text) || '';
+      var txt = _claudeTesto_(body);
       var jm = txt.match(/\{[\s\S]*\}/); if (!jm) { errori++; continue; }
       var parsed = JSON.parse(jm[0]);
       if (!c.hasDescr && parsed.descrizione) sheet.getRange(c.rowIdx, iSom).setValue(String(parsed.descrizione).substring(0, 500));
@@ -595,7 +595,7 @@ function enrichBandiDeep(opts) {
       if (code !== 200) { report.errori++; continue; }
 
       var body = JSON.parse(resp.getContentText());
-      var txt = (body.content && body.content[0] && body.content[0].text) || '';
+      var txt = _claudeTesto_(body);
       var jm = txt.match(/\{[\s\S]*\}/);
       if (!jm) { report.errori++; continue; }
       var parsed = JSON.parse(jm[0]);

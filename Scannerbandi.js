@@ -319,8 +319,9 @@ function estraiConClaudeBandi(prompt, apiKey) {
     }
     var dati = JSON.parse(risposta.getContentText());
     if (dati.error) { Logger.log('  ! Claude: ' + dati.error.message); return []; }
-    if (!dati.content || !dati.content[0]) return [];
-    var match = dati.content[0].text.trim().match(/\[[\s\S]*\]/);
+    var testoClaude = _claudeTesto_(dati);
+    if (!testoClaude) return [];
+    var match = testoClaude.trim().match(/\[[\s\S]*\]/);
     if (!match) return [];
     var parsed = JSON.parse(match[0]);
     return Array.isArray(parsed) ? parsed : [];

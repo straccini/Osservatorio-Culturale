@@ -289,7 +289,7 @@ function _ed_generaConClaude_(brief) {
     }
 
     var body = JSON.parse(resp.getContentText());
-    var text = (body.content && body.content[0] && body.content[0].text) || '';
+    var text = _claudeTesto_(body);
 
     // Estrai JSON dalla risposta
     var jsonMatch = text.match(/\{[\s\S]*"titolo"[\s\S]*"testo"[\s\S]*\}/);

@@ -447,7 +447,7 @@ function _composeSocialDraft_(news) {
     }
 
     var data = JSON.parse(res.getContentText());
-    var text = (data && data.content && data.content[0] && data.content[0].text) || '';
+    var text = _claudeTesto_(data);
     if (!text) return null;
 
     // Estrai JSON dal testo (potrebbe avere preamboli)
