@@ -907,26 +907,36 @@ function _estraiConClaudeV5_(testoHtml, urlFonte, enteDefault) {
 
 /**
  * Chiamata Claude API con retry e backoff esponenziale.
- * @return {Object} {text, fallback:boolean}
+ * @param {Object=} schema JSON Schema facoltativo: se presente chiede output strutturato
+ *   (output_config.format). Ogni oggetto deve avere additionalProperties:false.
+ * @return {Object} {text, fallback:boolean} — text = blocchi di tipo 'text' ('' se assenti,
+ *   es. refusal); fallback:true solo per errore HTTP o di rete.
  */
-function _claudeApiCall_(apiKey, model, prompt, maxTokens, maxRetry) {
+function _claudeApiCall_(apiKey, model, prompt, maxTokens, maxRetry, schema) {
   for (var attempt = 0; attempt <= maxRetry; attempt++) {
     try {
       if (attempt > 0) {
         Utilities.sleep(Math.pow(2, attempt) * 1000); // 2s, 4s backoff
       }
+      var richiesta = { model: model, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] };
+      if (schema) richiesta.output_config = { format: { type: 'json_schema', schema: schema } };
       var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
         method: 'post',
         contentType: 'application/json',
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-        payload: JSON.stringify({ model: model, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] }),
+        payload: JSON.stringify(richiesta),
         muteHttpExceptions: true,
         deadline: 30
       });
       var code = resp.getResponseCode();
       if (code === 200) {
         var body = JSON.parse(resp.getContentText());
-        var text = (body.content && body.content[0]) ? body.content[0].text : '';
+        var usage = body.usage || {};
+        Logger.log('Claude API ' + model + ' token input=' + usage.input_tokens + ' output=' + usage.output_tokens + ' stop=' + body.stop_reason);
+        var text = (body.content || [])
+          .filter(function(blocco) { return blocco && blocco.type === 'text'; })
+          .map(function(blocco) { return blocco.text || ''; })
+          .join('');
         return { text: text, fallback: false };
       }
       // Rate limit o server error: retry
