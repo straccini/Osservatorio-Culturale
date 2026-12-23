@@ -50,6 +50,33 @@ function _ldnFontiEditori_() {
   return out;
 }
 
+/** @private Forma della risposta di Claude per la classificazione (output strutturato). */
+var LDN_SCHEMA_ESITI = {
+  type: 'object',
+  properties: {
+    notizie: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          n: { type: 'integer' },
+          libro: { type: 'boolean' },
+          titolo: { type: 'string' },
+          autore: { type: 'string' },
+          editore: { type: 'string' },
+          anno: { type: 'string' },
+          ambito: { type: 'integer', enum: [1, 2, 3, 4, 5] },
+          descrizione: { type: 'string' }
+        },
+        required: ['n', 'libro'],              // con libro=false bastano questi due
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['notizie'],
+  additionalProperties: false
+};
+
 /** @private Chiede a Claude quali candidate sono libri. null = API non disponibile. */
 function _ldnClassifica_(lotto, apiKey) {
   var lista = lotto.map(function (c, i) {
@@ -64,18 +91,18 @@ function _ldnClassifica_(lotto, apiKey) {
     + 'generale; è narrativa o saggistica senza legame con cultura, patrimonio, musei, turismo o territori; '
     + 'è un articolo scientifico o una rivista.\n\n'
     + 'NOTIZIE:\n' + lista + '\n\n'
-    + 'Rispondi SOLO con un array JSON, un oggetto per notizia, nello stesso ordine:\n'
-    + '[{"n":1,"libro":true,"titolo":"titolo del libro","autore":"Nome Cognome o AA.VV.","editore":"",'
+    + 'In "notizie" metti un oggetto per notizia, nello stesso ordine, con questa forma:\n'
+    + '{"notizie":[{"n":1,"libro":true,"titolo":"titolo del libro","autore":"Nome Cognome o AA.VV.","editore":"",'
     + '"anno":"<anno di pubblicazione, 4 cifre>","ambito":<intero da 1 a 5>,"descrizione":"max 40 parole in italiano sul contenuto del libro"}, '
-    + '{"n":2,"libro":false}]\n'
+    + '{"n":2,"libro":false}]}\n'
     + 'ambito: 1 identità e narrazione, 2 inclusione e accessibilità, 3 programma mostre collezioni, '
     + '4 comunità welfare turismo e territori, 5 digitale AI governance. Lascia "" i campi che non conosci.\n'
     + 'I testi tra < > sono segnaposto: sostituiscili con i dati del libro, senza copiarli e senza < >.';
   var model = (typeof OC_CLAUDE_MODEL !== 'undefined') ? OC_CLAUDE_MODEL : 'claude-haiku-4-5-20251001';
-  var r = _claudeApiCall_(apiKey, model, prompt, 1500, 2);
+  var r = _claudeApiCall_(apiKey, model, prompt, 2500, 2, LDN_SCHEMA_ESITI);
   if (r.fallback) return null;
-  var arr = (typeof _cleanParseJsonArray_ === 'function') ? _cleanParseJsonArray_(r.text) : [];
-  return Array.isArray(arr) ? arr : [];
+  var js = (typeof _cleanParseJson_ === 'function') ? _cleanParseJson_(r.text) : null;
+  return (js && Array.isArray(js.notizie)) ? js.notizie : [];   // vuoto/troncato: lotto "saltato"
 }
 
 /**
