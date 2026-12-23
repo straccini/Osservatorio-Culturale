@@ -38,7 +38,7 @@ foreach ($v in $vecchie) {
     New-Item -ItemType Directory -Force -Path $bk | Out-Null
     & tar.exe -czf $tar -C $padre $nome
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tar) -or (Get-Item -LiteralPath $tar).Length -eq 0) {
-      throw "Backup fallito per $nome: mi fermo senza spostare nulla."
+      throw "Backup fallito per ${nome} - mi fermo senza spostare nulla."
     }
     if (Test-Path -LiteralPath (Join-Path $v.P '.git')) {
       git -C $v.P bundle create (Join-Path $bk "$nome.bundle") --all
@@ -49,7 +49,7 @@ foreach ($v in $vecchie) {
   Fai "$($v.Modo) '$nome' in $arch" {
     New-Item -ItemType Directory -Force -Path $arch | Out-Null
     $dest = Join-Path $arch $nome
-    if (Test-Path -LiteralPath $dest) { throw "Esiste gia $dest: mi fermo." }
+    if (Test-Path -LiteralPath $dest) { throw "Esiste gia ${dest} - mi fermo." }
     if ($v.Modo -eq 'sposta') { Move-Item -LiteralPath $v.P -Destination $dest }
     else { Copy-Item -LiteralPath $v.P -Destination $dest -Recurse }
   }
