@@ -80,7 +80,10 @@ function trAzioneRedazione(id, azione, token) {
   if (!trPuoGestireTrend(token)) return { ok: false, error: 'forbidden' };
   // trendEsegui accetta adminToken oppure il token della proposta; qui abbiamo
   // già verificato il permesso, quindi si passa il token amministrativo.
-  return trendEsegui(id, azione, { adminToken: token, _redazione: true });
+  var auth = { adminToken: token, _redazione: true };
+  var righe = _trSheet_().getDataRange().getValues();
+  for (var i = 1; i < righe.length; i++) if (String(righe[i][0]) === String(id)) auth.tk = String(righe[i][7] || '');
+  return trendEsegui(id, azione, auth);
 }
 
 /** Il criterio editoriale in vigore, per mostrarlo a chi decide. */
@@ -210,4 +213,91 @@ function trSelfTest() {
   ok('chatId di gruppo accettato', /^-?\d+$/.test('-1001234567890'));
   ok('chatId vuoto rifiutato', !/^-?\d+$/.test(''));
   return { ok: fail === 0, pass: pass, fail: fail, totale: pass + fail, falliti: falliti };
+}
+
+// ---------------------------------------------------------------------------
+// v4.65.4 — CREA / RIGENERA dalla pagina «Notizia trend»
+// ---------------------------------------------------------------------------
+
+/** Notizie degli ultimi 7 giorni non ancora proposte, per punteggio. Senza AI. */
+function trCandidateRedazione(token) {
+  if (!trPuoGestireTrend(token)) return { ok: false, error: 'forbidden' };
+  try {
+    var gia = {};
+    _trSheet_().getDataRange().getValues().slice(1).forEach(function (r) { gia[String(r[1])] = true; });
+    var limite = Date.now() - 7 * 86400000;
+    var lista = getNewsListV42(400).filter(function (n) {
+      var d = n && n.id && !gia[String(n.id)] ? _trParseData_(n.dataAcquisizione || n.data) : null;
+      return d && d.getTime() >= limite;
+    });
+    lista.sort(function (a, b) { return Number(b.score || 0) - Number(a.score || 0); });
+    return { ok: true, notizie: lista.slice(0, 20).map(function (n) {
+      return { id: String(n.id), titolo: String(n.titolo || ''), fonte: String(n.fonte || ''), url: String(n.link || '') };
+    }) };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+/**
+ * Crea una proposta in attesa di approvazione, senza AI.
+ * @param {Object} dati {itemId} da una notizia rilevata, oppure {titolo, url, fonte}
+ * L'eventuale proposta già in attesa passa a "scartata".
+ */
+function trCreaProposta(dati, token) {
+  if (!trPuoGestireTrend(token)) return { ok: false, error: 'forbidden' };
+  try {
+    dati = dati || {};
+    var voce;
+    if (dati.itemId) {
+      var n = getNewsListV42(400).filter(function (x) { return x && String(x.id) === String(dati.itemId); })[0];
+      if (!n) return { ok: false, error: 'notizia non trovata' };
+      voce = { itemId: String(n.id), titolo: n.titolo, fonte: n.fonte, url: n.link };
+    } else {
+      voce = { itemId: '', titolo: dati.titolo, fonte: dati.fonte, url: dati.url };
+    }
+    // apostrofo iniziale: un testo che comincia con = + - @ non diventa formula nel foglio
+    var pulito = function (x) { var t = String(x || '').trim(); return /^[=+\-@]/.test(t) ? "'" + t : t; };
+    var titolo = pulito(voce.titolo), url = String(voce.url || '').trim();
+    if (!titolo) return { ok: false, error: 'manca il titolo' };
+    if (!/^https?:\/\/\S+$/i.test(url)) return { ok: false, error: 'il link deve iniziare con http:// o https://' };
+    var sh = _trSheet_();
+    var v = sh.getDataRange().getValues();
+    for (var i = 1; i < v.length; i++) {
+      if (String(v[i][6] || '') !== 'proposta') continue;
+      sh.getRange(i + 1, 7).setValue('scartata');
+      sh.getRange(i + 1, 9).setValue(new Date());
+    }
+    var id = 'TR' + Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyyMMddHHmmss');
+    sh.appendRow([id, voce.itemId, titolo, pulito(voce.fonte), url, new Date(), 'proposta',
+                  Utilities.getUuid().replace(/-/g, ''), '']);
+    PropertiesService.getScriptProperties().setProperty('OC_TREND_LAST', String(Date.now()));
+    return { ok: true, id: id, titolo: titolo };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+/**
+ * Scarta la proposta in attesa e ne chiede subito un'altra a Claude.
+ * Se Claude non ne produce una (es. limite API), quella scartata torna in attesa.
+ */
+function trRigeneraRedazione(id, token) {
+  if (!trPuoGestireTrend(token)) return { ok: false, error: 'forbidden' };
+  var sh = _trSheet_();
+  var v = sh.getDataRange().getValues();
+  var sospese = [];
+  for (var i = 1; i < v.length; i++) {
+    if (String(v[i][6] || '') !== 'proposta') continue;
+    sh.getRange(i + 1, 7).setValue('scartata');
+    sh.getRange(i + 1, 9).setValue(new Date());
+    sospese.push(String(v[i][0]));
+  }
+  var r = trendProponi({ force: true });
+  if (!r.proposta) {
+    var ora = sh.getDataRange().getValues();
+    for (var j = 1; j < ora.length; j++) {
+      if (sospese.indexOf(String(ora[j][0])) < 0) continue;
+      sh.getRange(j + 1, 7).setValue('proposta');
+      sh.getRange(j + 1, 9).setValue('');
+    }
+  }
+  if (!r.ok) return { ok: false, error: r.errore };
+  return { ok: true, proposta: r.proposta, motivo: r.motivoSkip };
 }

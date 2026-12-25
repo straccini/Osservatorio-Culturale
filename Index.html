@@ -2212,6 +2212,66 @@
       </div>
     </section>
 
+    <!-- ===== PAGE NOTIZIA TREND (v4.65.4 — ex tab di Impostazioni) ===== -->
+    <section class="page" id="page-trend">
+      <div class="page-head">
+        <div class="page-eyebrow">Sinopia &middot; Osservatorio Culturale</div>
+        <h1 class="page-title">Notizia trend</h1>
+      </div>
+
+        <div class="admin-card" style="margin-bottom:14px">
+          <h3>Crea una proposta</h3>
+          <p class="hint">La proposta resta in attesa finch&eacute; non la approvate. La scelta dall&rsquo;elenco e l&rsquo;inserimento a mano non usano l&rsquo;API Claude. Una nuova proposta sostituisce quella in attesa.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <button class="btn btn-primary" onclick="OC.trendRigenera('',this)" style="font-size:12px;padding:7px 14px">Genera con Claude</button>
+            <button class="btn btn-secondary" onclick="OC.trendCandidate(this)" style="font-size:12px;padding:7px 14px">Scegli tra le notizie recenti</button>
+          </div>
+          <div id="trendCandidateBox" style="font-size:12.5px;max-height:320px;overflow-y:auto;margin-bottom:10px"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <input id="trendNewTitolo" type="text" placeholder="Titolo" style="flex:2;min-width:220px;padding:7px 10px">
+            <input id="trendNewUrl" type="url" placeholder="https://..." style="flex:2;min-width:220px;padding:7px 10px">
+            <input id="trendNewFonte" type="text" placeholder="Fonte" style="flex:1;min-width:140px;padding:7px 10px">
+            <button class="btn btn-secondary" onclick="OC.trendCrea('',this)" style="font-size:12px;padding:7px 14px">Crea a mano</button>
+          </div>
+        </div>
+
+
+        <!-- v4.28.21 — TREND: notizia in evidenza. Il modulo esisteva (v4.27.60)
+             ma viveva solo negli Strumenti admin e su Telegram. Qui la redazione
+             lo governa dall'app: admin e redattori nominati in OC_EDITOR_EMAILS. -->
+        <div class="admin-card" style="margin-bottom:14px">
+          <h3>Notizia in evidenza &middot; trend</h3>
+          <p class="hint">Ogni due giorni il sistema propone una notizia per la home. La proposta resta qui e su Telegram: <strong>compare in home solo dopo l&rsquo;approvazione</strong> di un admin o di un redattore abilitato. Uno scarto lascia in home la notizia gi&agrave; in evidenza. Con l&rsquo;<strong>autopilota</strong> attivo, se nessuno risponde entro marted&igrave; la proposta viene pubblicata automaticamente.</p>
+
+          <div id="trendEvidenzaBox" style="margin:12px 0"></div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <button class="btn btn-secondary" onclick="OC.trendRedLoad(this)" style="font-size:12px;padding:7px 14px">Carica proposte</button>
+            <button class="btn btn-secondary" onclick="OC.trendRedCriterio(this)" style="font-size:12px;padding:7px 14px" title="Mostra la griglia editoriale con cui il sistema sceglie">Criterio editoriale</button>
+          </div>
+
+          <div id="trendRedList" style="font-size:13px;color:var(--ink-2)"></div>
+        </div>
+
+        <!-- Canale di approvazione: chi riceve le proposte su Telegram -->
+        <div class="admin-card" style="margin-bottom:14px">
+          <h3>Chi pu&ograve; approvare</h3>
+          <p class="hint">Gli approvatori ricevono la proposta su Telegram con i pulsanti Pubblica e Scarta. Per aggiungere una persona serve il suo <em>chat-id</em>: si ottiene facendogli scrivere un messaggio qualsiasi al bot, poi leggendolo qui.</p>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <button class="btn btn-secondary" onclick="OC.trendApprovatori(this)" style="font-size:12px;padding:7px 14px">Stato approvatori</button>
+            <button class="btn btn-secondary" onclick="OC.trendMittenti(this)" style="font-size:12px;padding:7px 14px" title="Legge gli ultimi messaggi ricevuti dal bot e mostra i chat-id dei mittenti">Leggi chi ha scritto al bot</button>
+          </div>
+
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+            <input id="trendChatIdRiccardo" placeholder="chat-id di Riccardo (solo numeri)" style="padding:8px 10px;border:1px solid var(--rule);font-size:13px;min-width:230px" />
+            <button class="btn btn-primary" onclick="OC.trendRegistraRiccardo(this)" style="font-size:12px;padding:8px 16px">Registra Riccardo</button>
+          </div>
+
+          <div id="trendApprovatoriBox" style="font-size:12.5px;color:var(--ink-2)"></div>
+        </div>
+    </section>
+
     <!-- ===== PAGE DIGEST (v4.20 — dashboard unica, rimosso duplicato da Impostazioni) ===== -->
     <section class="page" id="page-digest">
       <div class="page-head">
@@ -2717,7 +2777,6 @@
         <button class="settings-tab active" data-tab="tutti" style="background:none;border:none;padding:8px 14px;font-size:13px;font-weight:600;color:var(--amb-5);border-bottom:3px solid var(--amb-5);margin-bottom:-2px;cursor:pointer">Fonti</button>
         <button class="settings-tab" data-tab="salute" style="background:none;border:none;padding:8px 14px;font-size:13px;font-weight:600;color:#888;border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer">Salute</button>
         <button class="settings-tab" data-tab="utenti" style="background:none;border:none;padding:8px 14px;font-size:13px;font-weight:600;color:#888;border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer">Utenti</button>
-        <button class="settings-tab" data-tab="trend" style="background:none;border:none;padding:8px 14px;font-size:13px;font-weight:600;color:#888;border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer">Trend in evidenza</button>
         <span style="width:1px;height:18px;background:var(--rule);margin:0 4px 6px"></span>
         <button class="settings-tab" data-tab="sistema" style="background:none;border:none;padding:8px 14px;font-size:13px;font-weight:600;color:#888;border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer">Sistema</button>
         <button class="settings-tab" data-tab="config" style="background:none;border:none;padding:8px 14px;font-size:13px;font-weight:600;color:#888;border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer">Configurazione</button>
@@ -3340,47 +3399,6 @@
           <div id="mpResult" style="margin-top:8px;font-size:12px;color:var(--ink-3);max-height:200px;overflow-y:auto"></div>
         </div>
       </div>
-      <!-- TAB SEGNALAZIONI (v4.19.1) -->
-      <div class="settings-tab-content" data-tab-content="trend" hidden>   <!-- v4.46.0 — ex "Segnalazioni": contiene la notizia di trend -->
-
-        <!-- v4.28.21 — TREND: notizia in evidenza. Il modulo esisteva (v4.27.60)
-             ma viveva solo negli Strumenti admin e su Telegram. Qui la redazione
-             lo governa dall'app: admin e redattori nominati in OC_EDITOR_EMAILS. -->
-        <div class="admin-card" style="margin-bottom:14px">
-          <h3>Notizia in evidenza &middot; trend</h3>
-          <p class="hint">Ogni due giorni il sistema propone una notizia per la home. La proposta resta qui e su Telegram: <strong>compare in home solo dopo l&rsquo;approvazione</strong> di un admin o di un redattore abilitato. Uno scarto lascia in home la notizia gi&agrave; in evidenza. Con l&rsquo;<strong>autopilota</strong> attivo, se nessuno risponde entro marted&igrave; la proposta viene pubblicata automaticamente.</p>
-
-          <div id="trendEvidenzaBox" style="margin:12px 0"></div>
-
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-            <button class="btn btn-secondary" onclick="OC.trendRedLoad(this)" style="font-size:12px;padding:7px 14px">Carica proposte</button>
-            <button class="btn btn-secondary" onclick="OC.adminTool('trendProponi', this)" style="font-size:12px;padding:7px 14px" title="Valuta subito le candidate e invia una nuova proposta, scartando l'eventuale pendente">Proponi adesso</button>
-            <button class="btn btn-secondary" onclick="OC.trendRedCriterio(this)" style="font-size:12px;padding:7px 14px" title="Mostra la griglia editoriale con cui il sistema sceglie">Criterio editoriale</button>
-          </div>
-
-          <div id="trendRedList" style="font-size:13px;color:var(--ink-2)"></div>
-        </div>
-
-        <!-- Canale di approvazione: chi riceve le proposte su Telegram -->
-        <div class="admin-card" style="margin-bottom:14px">
-          <h3>Chi pu&ograve; approvare</h3>
-          <p class="hint">Gli approvatori ricevono la proposta su Telegram con i pulsanti Pubblica e Scarta. Per aggiungere una persona serve il suo <em>chat-id</em>: si ottiene facendogli scrivere un messaggio qualsiasi al bot, poi leggendolo qui.</p>
-
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-            <button class="btn btn-secondary" onclick="OC.trendApprovatori(this)" style="font-size:12px;padding:7px 14px">Stato approvatori</button>
-            <button class="btn btn-secondary" onclick="OC.trendMittenti(this)" style="font-size:12px;padding:7px 14px" title="Legge gli ultimi messaggi ricevuti dal bot e mostra i chat-id dei mittenti">Leggi chi ha scritto al bot</button>
-          </div>
-
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-            <input id="trendChatIdRiccardo" placeholder="chat-id di Riccardo (solo numeri)" style="padding:8px 10px;border:1px solid var(--rule);font-size:13px;min-width:230px" />
-            <button class="btn btn-primary" onclick="OC.trendRegistraRiccardo(this)" style="font-size:12px;padding:8px 16px">Registra Riccardo</button>
-          </div>
-
-          <div id="trendApprovatoriBox" style="font-size:12.5px;color:var(--ink-2)"></div>
-        </div>
-
-      </div>
-
       <!-- TAB DIGEST & NEWSLETTER (v4.19.1 — ex page-digest) -->
       <!-- v4.20 — Tab Digest rimosso: tutto nella pagina Digest dedicata (sidebar) -->
 
@@ -3624,7 +3642,7 @@
   var PAGE_TITLES = {
     home:'Home', chisiamo:'Chi siamo', consulenza:'Consulenza', 'analisi-bando':'Analisi bando', privacy:'Note legali & Privacy', bandi:'Radar Bandi', news:'News', podcast:'Podcast', video:'Video & YouTube', libri:'Libri & Pubblicazioni',
     norme:'Norme & Riferimenti', social:'Social Wall', editoria:'Editoria', giornale:'OCS news',
-    search:'Ricerca', stats:'Statistiche', ambito:'Ambito', digest:'Digest Reader',
+    search:'Ricerca', stats:'Statistiche', ambito:'Ambito', digest:'Digest Reader', trend:'Notizia trend',
     matrix:'Valuta il tuo museo', 'matrix-landing':'MuseMu Matrix', lavoro:'Lavoro cultura',
     settings:'Impostazioni', archivio:'Archivio', cestino:'Cestino',
     kb:'Tassonomia KB', compilatori:'Compilatori e lettori', sondaggio:'Sondaggio mirato',
@@ -3778,6 +3796,7 @@
     if (page==='social')   loadSocialWall(false);
     // v4.19.1 — Pannello admin fuso in Impostazioni
     if (page==='admin') { go('settings'); setTimeout(function(){ if(typeof switchSettingsTab==='function') switchSettingsTab('config'); },200); return; }
+    if (page==='trend')        { try { OC.trendRedLoad(null); } catch(_eTr){} } // v4.65.4
     if (page==='digest')       loadDigestPage();   // v4.18.11 — card digest spostate qui
     if (page==='kb')           loadKBPage();       // v4.18.16 F3 — tassonomia Sinopia
     if (page==='compilatori')  loadCompilatori();  // v4.18.16 J — CRM compilatori Matrix
@@ -14261,7 +14280,7 @@
             + '<button class="btn btn-secondary" style="font-size:11px;padding:5px 12px;margin-left:auto" onclick="OC.trendAutopilota(' + (ap ? 'false' : 'true') + ',this)">' + (ap ? 'Disattiva' : 'Attiva') + '</button>'
             + '</div>';
           var ps = r.proposte || [];
-          if (!ps.length) { box.innerHTML = apHtml + '<div style="color:var(--ink-3)">Nessuna proposta in elenco. Usa <em>Proponi adesso</em> per valutare le candidate.</div>'; return; }
+          if (!ps.length) { box.innerHTML = apHtml + '<div style="color:var(--ink-3)">Nessuna proposta in elenco. Crea una proposta dal riquadro qui sopra.</div>'; return; }
           var html = apHtml;
           ps.forEach(function(p){
             var attesa = (p.stato === 'proposta' || !p.stato);
@@ -14274,6 +14293,7 @@
               + '</div>';
             if (attesa) {
               html += '<button class="btn btn-primary" style="font-size:11px;padding:6px 14px;margin-right:6px" onclick="OC.trendRedAzione(\'' + p.id + '\',\'pubblica\',this)">Pubblica in home</button>'
+                    + '<button class="btn btn-secondary" style="font-size:11px;padding:6px 14px;margin-right:6px" onclick="OC.trendRigenera(\'' + p.id + '\',this)">Rigenera</button>'
                     + '<button class="btn btn-secondary" style="font-size:11px;padding:6px 14px;margin-right:6px" onclick="OC.trendRedAzione(\'' + p.id + '\',\'scarta\',this)">Scarta</button>';
             }
             html += '<button class="btn btn-secondary" style="font-size:11px;padding:6px 14px" onclick="OC.trendRedAzione(\'' + p.id + '\',\'elimina\',this)">Elimina</button>'
@@ -14310,6 +14330,44 @@
         })
         .withFailureHandler(function(e){ if (btn) btn.disabled=false; if (typeof showToast==='function') showToast('Trend: ' + (e && e.message || e), 'err'); })
         .trAzioneRedazione(id, azione, tk);
+    },
+    // v4.65.4 — crea / rigenera la notizia trend dalla pagina dedicata
+    _trendChiama: function(btn, fn, args, ok){
+      if (btn) btn.disabled = true;
+      var run = google.script.run
+        .withSuccessHandler(function(r){
+          if (btn) btn.disabled = false;
+          if (!r || !r.ok) { if (typeof showToast==='function') showToast('Trend: ' + ((r&&r.error)||'errore'), 'err'); return; }
+          ok(r);
+        })
+        .withFailureHandler(function(e){ if (btn) btn.disabled=false; if (typeof showToast==='function') showToast('Trend: ' + (e && e.message || e), 'err'); });
+      run[fn].apply(run, args.concat((window.OC_SESSION && OC_SESSION.token) || ''));
+    },
+    trendRigenera: function(id, btn){
+      OC._trendChiama(btn, 'trRigeneraRedazione', [id], function(r){
+        if (typeof showToast==='function') showToast(r.proposta ? 'Nuova proposta: ' + r.proposta.titolo : (r.motivo || 'Nessuna nuova proposta'), r.proposta ? 'ok' : 'err');
+        OC.trendRedLoad(null);
+      });
+    },
+    trendCandidate: function(btn){
+      var box = document.getElementById('trendCandidateBox');
+      OC._trendChiama(btn, 'trCandidateRedazione', [], function(r){
+        box.innerHTML = r.notizie.length ? r.notizie.map(function(n){
+          return '<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--rule)">'
+            + '<span style="flex:1">' + OC._esc(n.titolo) + ' <span style="color:var(--ink-3);font-size:11px">' + OC._esc(n.fonte) + '</span></span>'
+            + '<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="OC.trendCrea(\'' + OC._esc(n.id) + '\',this)">Proponi</button></div>';
+        }).join('') : 'Nessuna notizia recente disponibile.';
+      });
+    },
+    trendCrea: function(itemId, btn){
+      var v = function(k){ return (document.getElementById(k)||{}).value || ''; };
+      var dati = itemId ? { itemId: itemId } : { titolo: v('trendNewTitolo'), url: v('trendNewUrl'), fonte: v('trendNewFonte') };
+      OC._trendChiama(btn, 'trCreaProposta', [dati], function(){
+        if (!itemId) ['trendNewTitolo','trendNewUrl','trendNewFonte'].forEach(function(k){ document.getElementById(k).value=''; });
+        document.getElementById('trendCandidateBox').innerHTML = '';
+        if (typeof showToast==='function') showToast('Proposta creata: ora potete approvarla qui sotto.', 'ok');
+        OC.trendRedLoad(null);
+      });
     },
     trendRedCriterio: function(btn){
       var box = document.getElementById('trendRedList');
@@ -14414,6 +14472,7 @@
           if (typeof showToast==='function') showToast(r && r.ok ? 'Evidenza rimossa' : ((r&&r.error)||'errore'), r && r.ok ? 'ok' : 'err');
           var slot = document.getElementById('homeTrendSlot'); if (slot) { slot.hidden = true; slot.innerHTML=''; }
           OC.trendLoad(null);
+          OC.trendRedLoad(null);
         })
         .withFailureHandler(function(e){ if (btn) btn.disabled=false; })
         .trendRimuoviEvidenza(tk);

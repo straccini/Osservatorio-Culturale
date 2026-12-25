@@ -321,9 +321,9 @@ function trendEsegui(id, azione, auth) {
 
 /** Rimuove la notizia in evidenza corrente (torna una news normale). */
 function trendRimuoviEvidenza(adminToken) {
-  if (typeof _isCurrentUserAdmin_ === 'function' && !_isCurrentUserAdmin_(adminToken)) {
-    return { ok: false, error: 'forbidden' };
-  }
+  var puo = (typeof trPuoGestireTrend === 'function') ? trPuoGestireTrend(adminToken)   // admin o redattore
+    : (typeof _isCurrentUserAdmin_ !== 'function' || _isCurrentUserAdmin_(adminToken));
+  if (!puo) return { ok: false, error: 'forbidden' };
   PropertiesService.getScriptProperties().deleteProperty('OC_TREND_EVIDENZA');
   return { ok: true };
 }
