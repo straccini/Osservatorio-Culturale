@@ -240,7 +240,6 @@ var OC_JOB_MODIFICANO_CONTENUTI = {
   scMinerRun: 'scout fonti',
   scUniversitaRun: 'scout fonti università',
   trendProponi: 'propone/pubblica la notizia in evidenza',
-  redazionaleRitentaEditoriale: 'riprova l\'editoriale mancante',
   libriDaNewsRun: 'sposta nei Libri le news dedicate a un libro (archivia la news)',
   socialPubblicaApprovati: 'pubblica post sui social',
   normeAutoPopolaRun: 'crea schede Norme dalle news',
