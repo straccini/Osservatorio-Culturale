@@ -1,4 +1,6 @@
 # Funzioni condivise (non eseguire da solo).
+# git scrive in UTF-8: senza questa riga le lettere accentate risultano "modificate".
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 function Normalizza([string]$t) { return ($t -replace "`r`n", "`n") }
 
 # Confronta i file di codice scaricati da Apps Script con un riferimento git (branch o tag).
