@@ -11046,8 +11046,11 @@
         var stato = String(ed.stato || 'bozza');
         var statoColor = stato === 'approvato' ? 'var(--amb-2)' : (stato === 'bozza' ? 'var(--accent)' : 'var(--ink-3)');
         var statoLabel = stato === 'approvato' ? 'APPROVATO' : (stato === 'bozza' ? 'BOZZA — da approvare' : stato.toUpperCase());
+        if (r.delCiclo === false) statoLabel += ' · settimana precedente: non entra negli invii';
         // v4.54.0 — SICUREZZA EDITORIALE: finché non è approvato NON esce nelle email
-        var statoWarn = (stato !== 'approvato')
+        var statoWarn = (r.delCiclo === false)
+          ? '<div style="margin-top:12px;background:#FDF3E7;border:1px solid #F0C98B;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.5;color:#8A4B10">⚠ Questa settimana non c\'è ancora un editoriale. Premi "Genera nuovo", oppure sovrascrivi titolo e testo qui sotto e salva: nascerà una nuova bozza da approvare.</div>'
+          : (stato !== 'approvato')
           ? '<div style="margin-top:12px;background:#FDF3E7;border:1px solid #F0C98B;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.5;color:#8A4B10">'
             + '⚠ Questo editoriale <b>non è approvato</b>: finché resta bozza <b>non viene incluso</b> negli invii (newsletter e digest). '
             + 'Approvalo qui sotto per includerlo; altrimenti riceverai un allert prima di ogni invio.</div>'

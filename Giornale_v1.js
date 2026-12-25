@@ -167,8 +167,8 @@ function _gioArricchisciFoto_(numero) {
 /** Editoriale approvato della settimana, per la copertina. */
 function _gioEditoriale_() {
   try {
-    if (typeof getEditorialeCorrente !== 'function') return null;
-    var e = getEditorialeCorrente();
+    if (typeof getEditorialeSettimana_ !== 'function') return null;
+    var e = getEditorialeSettimana_();
     if (!e || !e.titolo) return null;
     var t = String(e.testo || '').replace(/\s+/g, ' ').trim();
     return { titolo: String(e.titolo), firma: String(e.firma || ''),

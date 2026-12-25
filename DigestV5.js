@@ -377,7 +377,7 @@ function buildDigestHTMLV5_(items, dest, readerUrl, filterAmbiti) {
   lista.forEach(function (i) { var a = Number(i.Ambito || i.ambito); if (gruppi[a] && (!scelti || scelti[a])) gruppi[a].push(i); });
 
   var edit = null;
-  try { if (typeof getEditorialeCorrente === 'function') edit = _dv5Comune_('editoriale', '', getEditorialeCorrente); } catch (_) {}
+  try { if (typeof getEditorialeSettimana_ === 'function') edit = _dv5Comune_('editoriale', '', getEditorialeSettimana_); } catch (_) {}
   if (edit && !edit.testo) edit = null;
 
   var totNews = 0, voci = [];
