@@ -924,7 +924,7 @@ function _claudeApiCall_(apiKey, model, prompt, maxTokens, maxRetry, schema) {
         method: 'post',
         contentType: 'application/json',
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-        payload: JSON.stringify(richiesta),
+        payload: JSON.stringify(_claudeRichiesta_(richiesta)),
         muteHttpExceptions: true,
         deadline: 30
       });
@@ -1846,11 +1846,11 @@ function testClaudeAPIKey() {
       method: 'post',
       contentType: 'application/json',
       headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      payload: JSON.stringify({
+      payload: JSON.stringify(_claudeRichiesta_({
         model: OC_CLAUDE_MODEL,
         max_tokens: 10,
         messages: [{ role: 'user', content: 'Rispondi solo: OK' }]
-      }),
+      })),
       muteHttpExceptions: true,
       deadline: 30
     });

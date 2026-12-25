@@ -882,12 +882,12 @@ function _pub_claudeFilter_(items) {
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01'
       },
-      payload: JSON.stringify({
+      payload: JSON.stringify(_claudeRichiesta_({
         model: OC_CLAUDE_MODEL,
         max_tokens: 1200,
         system: systemPrompt,
         messages: [{ role: 'user', content: userPrompt }]
-      }),
+      })),
       muteHttpExceptions: true,
       deadline: 30
     });

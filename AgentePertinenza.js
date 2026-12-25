@@ -193,14 +193,14 @@ function _pertClaudeBatch_(items, esempi) {
     var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
       method: 'post', muteHttpExceptions: true,
       headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      payload: JSON.stringify({
+      payload: JSON.stringify(_claudeRichiesta_({
         model: (typeof OC_CLAUDE_MODEL !== 'undefined' ? OC_CLAUDE_MODEL : 'claude-haiku-4-5-20251001'),
         max_tokens: 2000,
         messages: [{ role: 'user', content: prompt }]
-      })
+      }))
     });
     if (resp.getResponseCode() !== 200) { Logger.log('[Pertinenza] HTTP ' + resp.getResponseCode()); return {}; }
-    var body = JSON.parse(resp.getContentText());
+    var body = JSON.parse(resp.getContentText()); _claudeUso_(body);
     var txt = _claudeTesto_(body);
     var m = txt.match(/\[[\s\S]*\]/);
     if (!m) return {};

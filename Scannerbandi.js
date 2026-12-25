@@ -307,7 +307,7 @@ function estraiConClaudeBandi(prompt, apiKey) {
     var opts = {
       method:'post', muteHttpExceptions:true, deadline:30,
       headers:{'x-api-key':apiKey,'anthropic-version':'2023-06-01','content-type':'application/json'},
-      payload:JSON.stringify({ model:OC_CLAUDE_MODEL, max_tokens:2500, messages:[{role:'user',content:prompt}] }),
+      payload:JSON.stringify(_claudeRichiesta_({ model:OC_CLAUDE_MODEL, max_tokens:2500, messages:[{role:'user',content:prompt}] })),
     };
     var risposta = UrlFetchApp.fetch(url, opts);
     var code = risposta.getResponseCode();

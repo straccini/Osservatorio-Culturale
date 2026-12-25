@@ -3254,6 +3254,15 @@
               <button class="btn btn-secondary" onclick="if(confirm('Archivia i contenuti chiaramente fuori tema (aderenza sotto 30). Controllare prima l\'anteprima. Procedere?')) OC.adminTool('redCoerenzaApply', this)" style="font-size:12px;padding:6px 12px;border-color:var(--accent);color:var(--accent)" title="Archivia i fuori tema confermati dall'anteprima">🧭 Coerenza tematica (applica)</button>
             </div>
           </div>
+          <!-- v4.65.4 — modello AI veloce: confronto e interruttore -->
+          <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--rule)">
+            <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--ink-3);margin-bottom:8px">Modello AI &middot; Haiku 4.5 / 5.5</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-secondary" onclick="OC.adminTool('modelloConfronto', this)" style="font-size:12px;padding:6px 12px" title="Valuta 45 notizie con i due modelli e scrive il foglio ConfrontoModelli">Prova di confronto</button>
+              <button class="btn btn-secondary" onclick="if(confirm('Passare a Haiku 5.5? Fatelo solo dopo aver letto il confronto.')) OC.adminTool('modelloNuovo', this)" style="font-size:12px;padding:6px 12px">Usa Haiku 5.5</button>
+              <button class="btn btn-secondary" onclick="OC.adminTool('modelloAttuale', this)" style="font-size:12px;padding:6px 12px">Torna a Haiku 4.5</button>
+            </div>
+          </div>
           <!-- v4.27.59 — GESTIONE TREND: proposte notizia in evidenza (approvazione Telegram) -->
           <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--rule)">
             <div style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--ink-3);margin-bottom:8px">Gestione Trend &middot; notizia in evidenza</div>

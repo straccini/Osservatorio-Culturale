@@ -201,7 +201,7 @@ Score 1-5. Regione: se il contenuto riguarda una regione italiana specifica scri
     const resp=UrlFetchApp.fetch('https://api.anthropic.com/v1/messages',{
       method:'POST', deadline:30,
       headers:{'x-api-key':CLAUDE_API_KEY,'anthropic-version':'2023-06-01','content-type':'application/json'},
-      payload:JSON.stringify({model:OC_CLAUDE_MODEL,max_tokens:350,messages:[{role:'user',content:prompt}]}),
+      payload:JSON.stringify(_claudeRichiesta_({model:OC_CLAUDE_MODEL,max_tokens:350,messages:[{role:'user',content:prompt}]})),
       muteHttpExceptions:true
     });
     const data=JSON.parse(resp.getContentText());
