@@ -9,7 +9,8 @@
  * - giornaleArchivioLista(token)      → elenco per gli utenti (sfogliano/scaricano).
  * - giornaleNumeroArchiviato(token,d) → lo snapshot JSON del numero, per lo sfoglio.
  * - gioArchivioElimina / gioArchivioRigenera (SOLO admin).
- *   "Rigenera" riapplica la grafica attuale allo snapshot salvato (non ricalcola le news).
+ *   "Rigenera" riapplica la grafica attuale allo snapshot salvato (non ricalcola le news) e
+ *   recepisce l'editoriale di quella settimana, anche se approvato dopo il lunedì.
  */
 
 var GIO_ARCH_SHEET = 'GiornaleArchivio';
@@ -85,7 +86,7 @@ function _gioArchNumeroEnriched_(dataKey) {
   numero.sottotitolo = 'notizie della settimana';
   numero.social = _gioSocial_(6);
   numero.libri = _gioLibri_(4, dataKey);
-  numero.editoriale = _gioEditoriale_();
+  numero.editoriale = _gioEditoriale_(null, numero.evidenza && numero.evidenza.img);
   numero.podcast = _gioPodcast_(4, dataKey);
   return numero;
 }
@@ -186,8 +187,8 @@ function _gioArchCopertine_(numeri, idDi) {
     try { var c = _gioArchCopertinaDi_(idDi[numeri[i].data], numeri[i].data, cache); numeri[i].copertina = { titolo: c.titolo, foto: c.foto }; } catch (e) {}
   }
 }
-function _gioArchScordaCopertina_() {
-  try { var c = CacheService.getScriptCache(); c.remove('gio_cop_ultima'); c.remove('gio_usciti_v1'); } catch (e) {}
+function _gioArchScordaCopertina_(jsonId) {
+  try { var c = CacheService.getScriptCache(); c.remove('gio_cop_ultima'); c.remove('gio_usciti_v1'); if (jsonId) c.remove('gio_cop_v1:' + jsonId); } catch (e) {}
 }
 /**
  * Titoli di libri e podcast degli ultimi 16 numeri: [{ d: 'yyyy-MM-dd', t: [titoli] }]. In cache 6 ore.
@@ -281,6 +282,16 @@ function gioArchivioElimina(token, data) {
   return { ok: true, data: String(data) };
 }
 
+/** Aggiorna l'editoriale dello snapshot (approvato o rivisto dopo l'uscita). true se è cambiato. */
+function _gioArchAggiornaEditoriale_(numero, dataKey) {
+  var nuovo = _gioEditoriale_(new Date(dataKey + 'T12:00:00'), numero.evidenza && numero.evidenza.img);
+  var vecchio = numero.editoriale;
+  if (!nuovo) return false;
+  if (!nuovo.delCiclo && vecchio && vecchio.titolo && vecchio.delCiclo !== false) return false;   // mai sostituire quello della settimana con uno precedente
+  numero.editoriale = nuovo;
+  return true;
+}
+
 /** SOLO admin: rigenera il PDF riapplicando la grafica attuale allo snapshot salvato. */
 function gioArchivioRigenera(token, data) {
   if (!_gioArchAdmin_(token)) return _ocVietato_('gioArchivioRigenera');
@@ -288,10 +299,16 @@ function gioArchivioRigenera(token, data) {
   for (var i = 1; i < rows.length; i++) {
     if (i === _gioArchRiga_(rows, data)) {
       try {
-        var numero = JSON.parse(DriveApp.getFileById(String(rows[i][3])).getBlob().getDataAsString());
-        var titolo = String(rows[i][1] || ('Numero del ' + data));
-        _gioArchTrash_(rows[i][4]);
-        var pdfId = _gioArchGeneraPdf_(numero, String(data), titolo);
+        var json = DriveApp.getFileById(String(rows[i][3]));
+        var numero = JSON.parse(json.getBlob().getDataAsString());
+        var chiave = _gioArchChiave_(rows[i][0]);
+        var titolo = String(rows[i][1] || ('Numero del ' + chiave));
+        if (_gioArchAggiornaEditoriale_(numero, chiave)) {   // prima del PDF, che filtra lo snapshot in memoria
+          json.setContent(JSON.stringify(numero));
+          _gioArchScordaCopertina_(String(rows[i][3]));
+        }
+        var pdfId = _gioArchGeneraPdf_(numero, chiave, titolo);
+        _gioArchTrash_(rows[i][4]);   // il vecchio PDF si toglie solo a quello nuovo fatto
         sh.getRange(i + 1, 5).setValue(pdfId);
         return { ok: true, data: String(data), pdfId: pdfId };
       } catch (e) { return { ok: false, error: e.message }; }

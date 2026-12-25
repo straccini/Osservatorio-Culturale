@@ -164,17 +164,69 @@ function _gioArricchisciFoto_(numero) {
 // ------------------------------------------------------------- accesso -----
 
 /** Attivo per questa email? (property OC_GIORNALE_ATTIVA). */
-/** Editoriale approvato della settimana, per la copertina. */
-function _gioEditoriale_() {
+/**
+ * Editoriale del numero: quello approvato del ciclo di `rif` (default: adesso); se manca,
+ * l'ultimo approvato fino a quel momento, con la sua data (`delCiclo: false`). La rivista lo
+ * mostra sempre; le email restano sulla regola della settimana (getEditorialeSettimana_).
+ * `testo` è completo: finisce nello snapshot del numero.
+ */
+function _gioEditoriale_(rif, imgEvidenza) {
   try {
     if (typeof getEditorialeSettimana_ !== 'function') return null;
-    var e = getEditorialeSettimana_();
+    var e = getEditorialeSettimana_(rif || null), delCiclo = !!(e && e.titolo);
+    if (!delCiclo) {
+      if (!rif) e = (typeof getEditorialeCorrente === 'function') ? getEditorialeCorrente() : null;
+      else e = _ed_ultimoApprovato_(function (H, riga) {
+        var i = H.indexOf('data_approvazione'), j = H.indexOf('data_generazione');
+        var q = (i >= 0 && riga[i]) || (j >= 0 && riga[j]) || '';
+        return !!q && _ed_ciclo_(q) <= _ed_ciclo_(rif);
+      });
+    }
     if (!e || !e.titolo) return null;
-    var t = String(e.testo || '').replace(/\s+/g, ' ').trim();
-    return { titolo: String(e.titolo), firma: String(e.firma || ''),
-             settimana: String(e.settimana || ''), foto: String(e.foto || ''),
+    var par = _gioParagrafi_(e.testo), t = par.join(' '), data = '';
+    var quando = e.data ? new Date(e.data) : null;
+    if (quando && !isNaN(quando.getTime())) data = Utilities.formatDate(quando, 'Europe/Rome', 'yyyy-MM-dd');
+    var foto = String(e.foto || '') || (typeof _ed_risolviFoto_ === 'function' ? _ed_risolviFoto_('', imgEvidenza) : String(imgEvidenza || ''));
+    return { titolo: String(e.titolo), firma: String(e.firma || ''), settimana: String(e.settimana || ''),
+             foto: foto, data: data, delCiclo: delCiclo, testo: par.join('\n\n'),
              incipit: t.length > 240 ? t.slice(0, 239).replace(/\s+\S*$/, '') + '\u2026' : t };
-  } catch (e2) { return null; }
+  } catch (e2) { Logger.log('_gioEditoriale_: ' + e2.message); return null; }
+}
+
+/** Testo dell'editoriale in paragrafi, senza segni di markdown né «Tempo di lettura». Gemella in GiornaleV5.html. */
+function _gioParagrafi_(testo) {
+  return String(testo || '').split(/\n+/).map(function (p) {
+    return _gioIncipit_(p.replace(/^\s*#+\s*/, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()).trim();
+  }).filter(Boolean);
+}
+
+/** «L'editoriale [del 4 dicembre 2026] [di Nome]»: la data compare se non è della settimana. */
+function _gioOcchielloEd_(ed) {
+  return 'L\u2019editoriale' + (ed.delCiclo === false && ed.data ? ' del ' + _gioDataEstesa_(ed.data) : '')
+    + (ed.firma ? (' di ' + ed.firma).replace(/^ di (la )?redazione/i, ' della redazione') : '');
+}
+
+/**
+ * Divide i paragrafi in facciate di stampa senza perdere testo: taglia a fine frase (o a parola).
+ * cap1/cap = righe disponibili sulla prima facciata e sulle successive; perRiga = caratteri per riga.
+ */
+function _gioSpezzaEditoriale_(paragrafi, cap1, cap, perRiga) {
+  var pag = [[]], usate = 0, coda = paragrafi.slice();
+  while (coda.length) {
+    var p = coda.shift(), qui = pag[pag.length - 1], max = pag.length === 1 ? cap1 : cap;
+    var righe = Math.ceil(p.length / perRiga);
+    if (usate + righe <= max) { qui.push(p); usate += righe + 0.6; continue; }
+    var spazio = Math.floor(max - usate) * perRiga;
+    if (spazio >= perRiga * 3 || !qui.length) {
+      var testa = p.slice(0, spazio), m = testa.match(/^[\s\S]*[.!?\u2026\u00bb](?=\s)/);
+      var k = m && m[0].length > spazio * 0.5 ? m[0].length : testa.lastIndexOf(' ');
+      if (k <= 0) k = spazio;
+      qui.push(p.slice(0, k).trim());
+      coda.unshift(p.slice(k).trim());
+    } else coda.unshift(p);
+    pag.push([]); usate = 0;
+  }
+  return pag.filter(function (x) { return x.length; });
 }
 
 /**
@@ -337,7 +389,7 @@ function giornaleNumero(token) {
     numero.social = _gioSocial_(6);   // v4.51: pagina Social Wall nel numero
     var settimana = (typeof _gioArchLunedi_ === 'function') ? _gioArchLunedi_() : '';   // il numero in corso non esclude sé stesso
     numero.libri = _gioLibri_(4, settimana);
-    numero.editoriale = _gioEditoriale_();
+    numero.editoriale = _gioEditoriale_(null, numero.evidenza && numero.evidenza.img);
     numero.podcast = _gioPodcast_(4, settimana);
     return numero;
   } catch (e) { return { ok: false, error: e.message }; }
@@ -364,7 +416,7 @@ function gioGeneraPDF(token) {
     var settimana = (typeof _gioArchLunedi_ === 'function') ? _gioArchLunedi_() : '';   // il numero in corso non esclude sé stesso
     numero.libri = _gioLibri_(4, settimana);
     numero.podcast = _gioPodcast_(4, settimana);
-    numero.editoriale = _gioEditoriale_();
+    numero.editoriale = _gioEditoriale_(null, numero.evidenza && numero.evidenza.img);
     var oggi = new Date(), tz = Session.getScriptTimeZone() || 'Europe/Rome';
     var nome = 'OCS news anteprima ' + Utilities.formatDate(oggi, tz, 'yyyy-MM-dd');
     var html = _gioPdfHtml_(numero, oggi, tz);
@@ -436,8 +488,9 @@ function _gioPdfHtml_(numero, oggi, tz) {
   function usa(v) { var k = chiave(v); if (k) usate[k] = 1; return v; }
   function vociAsse(s) { var o = []; ORD.forEach(function (g) { (s.geo[g] || []).forEach(function (v) { v._geo = g; o.push(v); }); }); return o; }
   function taglia(s, n) { return _gioTaglia_(s, n); }
+  var scaricate = {};
   function foto(url, maxW, maxH) {
-    var d = _gioImgData_(url, budget); if (!d) return '';
+    var d = scaricate[url] || (scaricate[url] = _gioImgData_(url, budget)); if (!d) return '';
     var k = Math.min(maxW / d.w, maxH / d.h, 2), w = Math.round(d.w * k), h = Math.round(d.h * k);
     return '<img src="' + d.src + '" width="' + w + '" height="' + h + '" style="width:' + w + 'px;height:' + h + 'px" />';
   }
@@ -462,14 +515,18 @@ function _gioPdfHtml_(numero, oggi, tz) {
   }).filter(Boolean);
   var tot = assi.length, H = [];
 
-  // --- copertina ---
+  // --- editoriale: quante facciate occupa (serve a indice e numerazione) ---
   var ed = numero.editoriale && numero.editoriale.titolo ? numero.editoriale : null;
-  var fotoEd = ed ? foto(ed.foto, LARGA, 340) : '', fotoCop = fotoEd || foto(ev && ev.img, LARGA, 340);
+  var fotoEd = ed ? foto(ed.foto, LARGA, 300) : '';
+  var parti = ed ? _gioSpezzaEditoriale_(_gioParagrafi_(ed.testo), fotoEd ? 15 : 28, 30, 78) : [], nEd = parti.length;
+
+  // --- copertina ---
+  var fotoCop = fotoEd || foto(ev && ev.img, LARGA, 340);
   var cop = '<table width="100%" cellspacing="0" cellpadding="0" style="border-bottom:1px solid ' + INK + '"><tr><td style="padding-bottom:6px">' + marchio(52) + '</td>'
     + '<td align="right" valign="bottom" style="padding-bottom:14px;' + T(12, INK2) + '">Osservatorio Culturale Sinopia<br>' + esc(dataIt) + '</td></tr></table>'
     + (fotoCop ? '<div style="margin:16px 0 0">' + fotoCop + '</div>' : '');
   if (ed) {
-    cop += '<div style="' + T(12, ACC, 'margin:14px 0 4px;font-weight:bold') + '">L&rsquo;editoriale' + (ed.firma ? (' di ' + esc(ed.firma)).replace(/^ di (la )?redazione/i, ' della redazione') : '') + '</div>'
+    cop += '<div style="' + T(12, ACC, 'margin:14px 0 4px;font-weight:bold') + '">' + esc(_gioOcchielloEd_(ed)) + '</div>'
       + '<div style="' + G(30) + '">' + esc(ed.titolo) + '</div>'
       + (ed.incipit ? '<div style="' + T(13, INK2, 'margin:8px 0 0') + '">' + esc(taglia(_gioIncipit_(ed.incipit), 190)) + '</div>' : '')
       + (ev ? '<div style="' + T(12, INK3, 'margin:10px 0 0') + '">' + (!fotoEd && fotoCop ? 'Nella foto: ' : 'In evidenza: ') + A(ev.url, esc(ev.titolo)) + (ev.fonte ? ' (' + esc(ev.fonte) + ')' : '') + '</div>' : '');
@@ -479,20 +536,36 @@ function _gioPdfHtml_(numero, oggi, tz) {
       + (ev.fonte ? '<div style="' + T(12, INK3, 'margin:8px 0 0') + '">Fonte: ' + esc(ev.fonte) + '</div>' : '');
   }
   cop += '<div style="' + T(13, INK, 'font-weight:bold;margin:20px 0 6px') + '">In questo numero</div><table width="100%" cellspacing="0" cellpadding="0">'
+    + (nEd ? '<tr><td width="210" valign="top" style="border-top:1px solid ' + INK + ';padding:8px 0 9px;' + T(11, ACC, 'font-weight:bold') + '">L&rsquo;editoriale</td>'
+        + '<td valign="top" style="border-top:1px solid ' + INK + ';padding:8px 0 9px"><span style="' + G(16) + '">' + esc(taglia(ed.titolo, 110)) + '</span></td>'
+        + '<td width="30" align="right" valign="top" style="border-top:1px solid ' + INK + ';padding:8px 0 9px"><span style="' + G(16) + '">2</span></td></tr>' : '')
     + assi.map(function (x, i) {
-        var bordo = 'border-top:1px solid ' + (i ? RULE : INK) + ';padding:8px 0 9px';
+        var bordo = 'border-top:1px solid ' + (i || nEd ? RULE : INK) + ';padding:8px 0 9px';
         return '<tr><td width="210" valign="top" style="' + bordo + ';' + T(11, x.col, 'font-weight:bold') + '">' + esc(x.nome) + '</td>'
           + '<td valign="top" style="' + bordo + '"><span style="' + G(16) + '">' + A(x.lead.url, esc(taglia(x.lead.titolo, 110))) + '</span></td>'
-          + '<td width="30" align="right" valign="top" style="' + bordo + '"><span style="' + G(16) + '">' + (i + 2) + '</span></td></tr>';
+          + '<td width="30" align="right" valign="top" style="' + bordo + '"><span style="' + G(16) + '">' + (i + 2 + nEd) + '</span></td></tr>';
       }).join('') + '</table>';
   H.push(pagina(true, cop));
+
+  // --- le facciate dell'editoriale: testo completo ---
+  parti.forEach(function (paragrafi, n) {
+    var ultima = n === nEd - 1, quando = ed.data ? 'Pubblicato il ' + _gioDataEstesa_(ed.data) : '';
+    H.push(pagina(false, testatina(n + 2)
+      + '<div style="border-top:8px solid ' + ACC + ';margin:16px 0 0;padding:8px 0 0;' + T(13, ACC, 'font-weight:bold') + '">' + esc(_gioOcchielloEd_(ed)) + (n ? ' (segue)' : '') + '</div>'
+      + '<div style="' + G(n ? 20 : 34, 'line-height:1.1;margin:10px 0 8px') + '">' + esc(ed.titolo) + '</div>'
+      + (n ? '' : '<div style="' + T(12, INK3, 'margin:0 0 12px') + '">' + esc([ed.firma, quando].filter(Boolean).join(' \u00b7 ')) + '</div>'
+          + (fotoEd ? '<div style="margin:0 0 14px">' + fotoEd + '</div>' : ''))
+      + paragrafi.map(function (p) { return '<div style="' + G(15, 'line-height:1.6;margin:0 0 11px') + '">' + esc(p) + '</div>'; }).join('')
+      + '<div style="' + T(12, INK2, 'border-top:1px solid ' + RULE + ';margin:14px 0 0;padding:8px 0 0') + '">'
+      + (ultima ? esc(ed.firma || 'La redazione') : 'Continua a pagina ' + (n + 3)) + '</div>'));
+  });
 
   // --- una facciata per asse ---
   assi.forEach(function (x, idx) {
     var v = x.lead, tit = taglia(v.titolo, 140), f = foto(v.img, LARGA, tit.length > 80 ? 310 : 380), t = _gioTesti_(v), url = /^https?:/i.test(v.url || '');
     // senza foto il titolo prende il posto dell'immagine, in grande e nel colore dell'asse
     var corpo = f ? 32 : (tit.length > 80 ? 44 : 54), tinta = f ? INK : x.col;
-    H.push(pagina(false, testatina(idx + 2)
+    H.push(pagina(false, testatina(idx + 2 + nEd)
       + '<div style="border-top:8px solid ' + x.col + ';margin:16px 0 0;padding:8px 0 0"><span style="' + T(13, x.col, 'font-weight:bold') + '">' + esc(x.nome) + '</span> <span style="' + T(12, INK3) + '">' + esc(GEO[v._geo] || '') + '</span></div>'
       + (f ? '<div style="margin:12px 0 0">' + f + '</div><div style="' + T(11, INK3, 'margin:2px 0 0') + '">Foto: ' + esc(v.fonte || 'fonte originale') + '</div>' : '')
       + '<div style="' + G(corpo, 'line-height:1.08;margin:' + (f ? '12px 0 14px' : '34px 0 40px')) + '">' + A(v.url, '<span style="color:' + tinta + '">' + esc(tit) + '</span>') + '</div>'
@@ -511,7 +584,7 @@ function _gioPdfHtml_(numero, oggi, tz) {
   // --- da leggere e da ascoltare ---
   var lib = (numero.libri || []).slice(0, 4), pod = (numero.podcast || []).slice(0, 4);
   if (lib.length || pod.length) {
-    var b2 = testatina(tot + 2) + '<div style="' + G(54, 'line-height:1;margin:34px 0 34px') + '">Da leggere e&nbsp;da&nbsp;ascoltare</div>';
+    var b2 = testatina(tot + 2 + nEd) + '<div style="' + G(54, 'line-height:1;margin:34px 0 34px') + '">Da leggere e&nbsp;da&nbsp;ascoltare</div>';
     if (lib.length) {
       var celle = lib.map(function (xx) {
         var c = foto(xx.img, 80, 120);

@@ -135,7 +135,7 @@ body.com-on .oc-cbtn{display:inline-flex}
     }).commentiInAttesa(tok());
   }
 
-  // L'editoriale si apre in #oc-edito-overlay (HomeViewV5): all'apertura aggiungo i commenti in fondo.
+  // L'editoriale è la pagina page-editoriale (PagineLettura.html), dentro #oc-edito-overlay: quando cambia, aggiungo i commenti in fondo.
   function agganciaEditoriale() {
     var ov = el('oc-edito-overlay'); if (!ov || ov.__comObs || !window.MutationObserver) return;
     ov.__comObs = new MutationObserver(function () {

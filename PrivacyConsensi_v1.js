@@ -239,23 +239,14 @@ function _ocPaginaPreferenze_(params) {
   var email = String(params.e || '').trim().toLowerCase();
   var sig = String(params.s || '');
   var ok = _ocPrefSigOk_(email, sig);
-  var head = '<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Le tue preferenze privacy · Sinopia</title><style>'
-    + 'body{font-family:Georgia,"Times New Roman",serif;background:#faf8f5;color:#2a2522;margin:0;padding:32px 16px}'
-    + '.box{max-width:620px;margin:0 auto;background:#fff;border:1px solid #e5e1d8;border-radius:10px;padding:28px}'
-    + 'h1{font-size:24px;margin:0 0 8px}p,li,label{font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55}'
-    + '.opt{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-top:1px solid #eee}.opt input{width:20px;height:20px;margin-top:3px;flex:none}'
-    + '.btn{display:inline-block;background:#935851;color:#fff;border:0;border-radius:8px;padding:12px 22px;font-size:15px;cursor:pointer;margin:8px 8px 0 0}'
-    + '.btn2{background:#fff;color:#935851;border:1px solid #935851}.small{font-size:12.5px;color:#6b625c}#esito{margin-top:14px;font-weight:bold}'
-    + '</style></head><body><div class="box">';
   if (!ok) {
-    return head + '<h1>Link non valido</h1><p>Il link non è valido o è stato modificato. Usa il link ricevuto per email '
-      + 'oppure scrivi a sinopiaconsulting@gmail.com.</p></div></body></html>';
+    return _ocGuscio_('<h1>Link non valido</h1><p>Il link non è valido o è stato modificato. Usa il link ricevuto per email '
+      + 'oppure scrivi a sinopiaconsulting@gmail.com.</p>');
   }
   var p = _ocPrefLeggi_(email) || {};
   var chk = function (v) { return v === true ? ' checked' : ''; };   // solo scelte GIÀ espresse dall'interessato: mai preselezione
   var scad = _ocPrivProp_('OC_REGOLARIZZA_SCADENZA');
-  return head
+  return _ocGuscio_(''
     + '<h1>Le tue preferenze privacy</h1>'
     + '<p>Indirizzo: <b>' + _ocPrivH_(email) + '</b></p>'
     + '<p>Abbiamo aggiornato l\'<a href="' + _ocPrivH_(_ocInformativaUrl_()) + '" target="_blank" rel="noopener">informativa privacy</a> '
@@ -267,8 +258,8 @@ function _ocPaginaPreferenze_(params) {
     + 'Usiamo le informazioni che ci hai dato (es. questionario Matrix, temi di interesse, ruolo) per selezionare i contenuti più utili per te.</label></div>'
     + '<div class="opt"><input type="checkbox" id="c"' + chk(p.commerciale) + '><label for="c"><b>Proposte di servizi Sinopia</b><br>'
     + 'Inviti a webinar, colloqui gratuiti e proposte di consulenza professionale. Possiamo valutare le tue interazioni per proporti servizi pertinenti.</label></div>'
-    + '<button class="btn" onclick="salva(false)">Salva le mie scelte</button>'
-    + '<button class="btn btn2" onclick="salva(true)">Non voglio ricevere nulla</button>'
+    + '<button class="ocs-btn" onclick="salva(false)">Salva le mie scelte</button>'
+    + '<button class="ocs-btn alt" onclick="salva(true)">Non voglio ricevere nulla</button>'
     + '<div id="esito"></div>'
     + '<p class="small">' + (scad ? 'Se non esprimi una scelta entro il ' + _ocPrivH_(scad) + ', dopo quella data riceverai comunicazioni solo se le avrai confermate. ' : 'Finché non esprimi una scelta continui a ricevere le comunicazioni attuali. ')
     + 'Per accedere ai tuoi dati, scaricarli o cancellarli puoi usare l\'area personale dell\'Osservatorio o scrivere a sinopiaconsulting@gmail.com.</p>'
@@ -280,7 +271,7 @@ function _ocPaginaPreferenze_(params) {
     + 'google.script.run.withSuccessHandler(function(r){document.getElementById("esito").textContent=(r&&r.ok)?"Scelte salvate. Grazie.":"Errore: "+((r&&r.error)||"riprova");for(var i=0;i<b.length;i++)b[i].disabled=false;})'
     + '.withFailureHandler(function(){document.getElementById("esito").textContent="Errore di rete, riprova.";for(var i=0;i<b.length;i++)b[i].disabled=false;})'
     + '.privacySalvaPreferenze(E,S,s);}'
-    + '</script></div></body></html>';
+    + '</script>');
 }
 
 function _ocInformativaUrl_() {

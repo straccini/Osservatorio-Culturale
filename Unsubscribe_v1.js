@@ -314,73 +314,38 @@ function _renderUnsubscribePage_(email, success, errorMsg, details) {
     var details2 = details && details.disattivati ? details.disattivati : { mailing:0, sessioni:0 };
     var detailRow = '';
     if ((details2.mailing || 0) + (details2.sessioni || 0) === 0) {
-      detailRow = '<p style="font-size:13px;color:#8B5E2B;margin:14px 0 0;font-style:italic">'
-        + 'Risultavi già disiscritto/a. Nessuna ulteriore azione necessaria.'
-        + '</p>';
+      detailRow = '<p class="meta">Risultavi già disiscritto/a. Nessuna ulteriore azione necessaria.</p>';
     }
     bodyHtml = ''
-      + '<div style="font-family:Georgia,serif;font-style:italic;font-size:38px;color:#8B3A1F;text-align:center;margin:0 0 6px">Sinopia</div>'
-      + '<div style="font-family:Arial,sans-serif;font-size:10.5px;letter-spacing:.20em;text-transform:uppercase;color:#5C4332;text-align:center;margin:0 0 32px">Osservatorio Culturale</div>'
-      + '<h1 style="font-family:Georgia,serif;font-size:24px;font-weight:500;color:#3A2818;line-height:1.3;margin:0 0 16px">Disiscrizione confermata</h1>'
-      + '<p style="font-size:15px;line-height:1.6;color:#3A2818;margin:0 0 14px">L\'indirizzo <b>' + emEsc + '</b> è stato rimosso dalla lista di invio.</p>'
-      + '<p style="font-size:14px;line-height:1.6;color:#5C4332;margin:0 0 22px">Non riceverai più digest settimanali, alert bandi e altre comunicazioni dall\'Osservatorio Sinopia. Ti abbiamo inviato una email di conferma.</p>'
+      + '<h1>Disiscrizione confermata</h1>'
+      + '<p>L\'indirizzo <b>' + emEsc + '</b> è stato rimosso dalla lista di invio.</p>'
+      + '<p>Non riceverai più digest settimanali, alert bandi e altre comunicazioni dall\'Osservatorio Sinopia. Ti abbiamo inviato una email di conferma.</p>'
       + detailRow
-      + '<div style="background:#F5F0E1;border-left:3px solid #B8902A;padding:14px 16px;border-radius:6px;font-size:13px;line-height:1.6;color:#6B5418;margin:24px 0">'
-      + '<b>Hai cambiato idea?</b><br>Puoi reiscriverti in qualsiasi momento dalla home di Sinopia o richiedendo una consulenza gratuita.'
-      + '</div>'
-      + '<div style="text-align:center;margin:32px 0 0">'
-      + '<a href="https://sinopia.netlify.app" style="display:inline-block;background:#8B3A1F;color:#FFFFFF;text-decoration:none;padding:12px 28px;border-radius:8px;font-family:Arial,sans-serif;font-size:14px;font-weight:600">Torna a Sinopia &rarr;</a>'
-      + '</div>';
+      + '<div class="box"><b>Hai cambiato idea?</b><br>Puoi reiscriverti in qualsiasi momento dalla home di Sinopia o richiedendo una consulenza gratuita.</div>'
+      + '<a class="ocs-btn" href="https://sinopia.netlify.app" target="_top">Torna a Sinopia &rarr;</a>';
   } else {
     bodyHtml = ''
-      + '<div style="font-family:Georgia,serif;font-style:italic;font-size:38px;color:#8B3A1F;text-align:center;margin:0 0 6px">Sinopia</div>'
-      + '<div style="font-family:Arial,sans-serif;font-size:10.5px;letter-spacing:.20em;text-transform:uppercase;color:#5C4332;text-align:center;margin:0 0 32px">Osservatorio Culturale</div>'
-      + '<h1 style="font-family:Georgia,serif;font-size:24px;font-weight:500;color:#A32D2D;line-height:1.3;margin:0 0 16px">Non è stato possibile completare la cancellazione</h1>'
-      + '<p style="font-size:15px;line-height:1.6;color:#3A2818;margin:0 0 14px">' + _h_unsub_(errorMsg || 'Errore non specificato') + '</p>'
-      + '<p style="font-size:13px;line-height:1.6;color:#5C4332;margin:0 0 22px">Se il problema persiste, scrivi una email a <a href="mailto:sinopiaconsulting@gmail.com?subject=Disiscrizione%20Sinopia&body=Vorrei%20disiscrivermi%20dalla%20newsletter%20Sinopia" style="color:#8B3A1F">sinopiaconsulting@gmail.com</a> con oggetto "RIMUOVI" e ti rimuoveremo manualmente entro 48h.</p>'
-      + '<div style="text-align:center;margin:32px 0 0">'
-      + '<a href="https://sinopia.netlify.app" style="display:inline-block;background:#5C4332;color:#FFFFFF;text-decoration:none;padding:12px 28px;border-radius:8px;font-family:Arial,sans-serif;font-size:14px;font-weight:600">Torna a Sinopia</a>'
-      + '</div>';
+      + '<h1>Non è stato possibile completare la cancellazione</h1>'
+      + '<div class="err">' + _h_unsub_(errorMsg || 'Errore non specificato') + '</div>'
+      + '<p>Se il problema persiste, scrivi una email a <a href="mailto:sinopiaconsulting@gmail.com?subject=Disiscrizione%20Sinopia&body=Vorrei%20disiscrivermi%20dalla%20newsletter%20Sinopia">sinopiaconsulting@gmail.com</a> con oggetto "RIMUOVI" e ti rimuoveremo manualmente entro 48h.</p>'
+      + '<a class="ocs-btn alt" href="https://sinopia.netlify.app" target="_top">Torna a Sinopia</a>';
   }
 
-  return ''
-    + '<!doctype html><html lang="it"><head><meta charset="utf-8">'
-    + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>' + (success ? 'Disiscrizione confermata' : 'Errore disiscrizione') + ' · Sinopia</title>'
-    + '<style>body{margin:0;padding:0;background:#F1E6D6;font-family:Georgia,serif;color:#3A2818}'
-    + '.wrap{max-width:560px;margin:48px auto;padding:0 20px}'
-    + '.card{background:#FFFFFF;border:1px solid #D4BFA0;border-radius:14px;padding:42px 36px;box-shadow:0 4px 14px rgba(58,40,24,.05)}'
-    + '@media(max-width:600px){.wrap{margin:24px auto}.card{padding:28px 22px}}'
-    + '</style></head>'
-    + '<body><div class="wrap"><div class="card">' + bodyHtml + '</div>'
-    + '<p style="text-align:center;font-size:11px;color:#8B5E2B;margin:24px 0 0;font-style:italic">Sinopia · Osservatorio Culturale · Il disegno preparatorio della cultura italiana</p>'
-    + '</div></body></html>';
+  return _ocGuscio_(bodyHtml);
 }
 
 /** v4.28.65 — Pagina intermedia: chiede conferma prima di disiscrivere. */
 function _renderUnsubscribeConfirmPage_(email, confirmUrl) {
   var gia = _ocEDisiscritto_(email);
   var body = ''
-    + '<div style="font-family:Georgia,serif;font-style:italic;font-size:38px;color:#8B3A1F;text-align:center;margin:0 0 6px">Sinopia</div>'
-    + '<div style="font-family:Arial,sans-serif;font-size:10.5px;letter-spacing:.20em;text-transform:uppercase;color:#5C4332;text-align:center;margin:0 0 32px">Osservatorio Culturale</div>'
-    + '<h1 style="font-family:Georgia,serif;font-size:24px;font-weight:500;color:#3A2818;line-height:1.3;margin:0 0 16px">'
-    + (gia ? 'Risulti già disiscritto/a' : 'Vuoi disiscriverti?') + '</h1>'
-    + '<p style="font-size:15px;line-height:1.6;color:#3A2818;margin:0 0 22px">'
+    + '<h1>' + (gia ? 'Risulti già disiscritto/a' : 'Vuoi disiscriverti?') + '</h1>'
+    + '<p>'
     + (gia ? 'L\'indirizzo <b>' + _h_unsub_(email) + '</b> non riceve più le nostre comunicazioni.'
            : 'Confermando, l\'indirizzo <b>' + _h_unsub_(email) + '</b> non riceverà più digest, newsletter e alert dall\'Osservatorio Sinopia.')
     + '</p>'
-    + (gia ? '' : '<div style="text-align:center;margin:28px 0 0">'
-      + '<a href="' + _h_unsub_(confirmUrl) + '" target="_top" style="display:inline-block;background:#8B3A1F;color:#FFFFFF;text-decoration:none;padding:12px 28px;border-radius:8px;font-family:Arial,sans-serif;font-size:14px;font-weight:600">Conferma la disiscrizione</a>'
-      + '</div>'
-      + '<p style="font-size:12.5px;color:#8B5E2B;text-align:center;margin:18px 0 0">Se hai aperto questo link per errore, chiudi semplicemente la pagina.</p>');
-  return '<!doctype html><html lang="it"><head><meta charset="utf-8">'
-    + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>Disiscrizione · Sinopia</title>'
-    + '<style>body{margin:0;padding:0;background:#F1E6D6;font-family:Georgia,serif;color:#3A2818}'
-    + '.wrap{max-width:560px;margin:48px auto;padding:0 20px}'
-    + '.card{background:#FFFFFF;border:1px solid #D4BFA0;border-radius:14px;padding:42px 36px}'
-    + '@media(max-width:600px){.wrap{margin:24px auto}.card{padding:28px 22px}}</style></head>'
-    + '<body><div class="wrap"><div class="card">' + body + '</div></div></body></html>';
+    + (gia ? '' : '<a class="ocs-btn" href="' + _h_unsub_(confirmUrl) + '" target="_top">Conferma la disiscrizione</a>'
+      + '<p class="meta">Se hai aperto questo link per errore, chiudi semplicemente la pagina.</p>');
+  return _ocGuscio_(body);
 }
 
 function _h_unsub_(s) {

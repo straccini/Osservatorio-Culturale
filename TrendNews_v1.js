@@ -299,6 +299,7 @@ function trendEsegui(id, azione, auth) {
     if (azione === 'pubblica') {
       var ev = { itemId: String(v[row][1] || ''), titolo: titolo, fonte: String(v[row][3] || ''),
                  url: String(v[row][4] || ''), dataPubblicazione: new Date().toISOString() };
+      var _som = _trSommario_(ev.itemId); if (_som !== null) ev.sommario = _som;
       try { if (typeof _extractOgImage_ === 'function' && ev.url) { var _oi = _extractOgImage_(ev.url); if (_oi && _oi.imageUrl) ev.ogImage = _oi.imageUrl; else ev._noimg = true; } } catch (_e) {}
       PropertiesService.getScriptProperties().setProperty('OC_TREND_EVIDENZA', JSON.stringify(ev));
       sh.getRange(row + 1, 7).setValue('pubblicata');
@@ -328,6 +329,32 @@ function trendRimuoviEvidenza(adminToken) {
   return { ok: true };
 }
 
+/**
+ * @private Sommario della news dal foglio Items (rivisto a mano, AI o estratto).
+ * '' se la news non c'è o non ha testo; null se il foglio non è leggibile (si riproverà).
+ */
+function _trSommario_(itemId) {
+  if (!itemId) return '';
+  try {
+    var ss = (typeof getMainSS === 'function') ? getMainSS() : SpreadsheetApp.getActiveSpreadsheet();
+    var sh = ss.getSheetByName('Items');
+    if (!sh) return null;
+    var v = sh.getDataRange().getValues(), h = v[0], iId = h.indexOf('ID');
+    if (iId < 0) return null;
+    for (var r = 1; r < v.length; r++) {
+      if (String(v[r][iId]) !== String(itemId)) continue;
+      var col = ['SommarioEditato', 'SommarioAI', 'Estratto'];
+      for (var c = 0; c < col.length; c++) {
+        var i = h.indexOf(col[c]);
+        var t = i < 0 ? '' : String(v[r][i] || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (t) return t.length > 600 ? t.slice(0, 599).replace(/\s+\S*$/, '') + '\u2026' : t;
+      }
+      return '';
+    }
+    return '';
+  } catch (e) { Logger.log('[_trSommario_] ' + e.message); return null; }
+}
+
 /** Evidenza corrente per la home (pubblico, nessun dato sensibile). */
 function getTrendInEvidenza() {
   try {
@@ -346,6 +373,12 @@ function getTrendInEvidenza() {
         }
       } catch (e2) {}
     }
+    // evidenza salvata prima del campo sommario: si completa una volta sola
+    if (ev && ev.sommario === undefined) {
+      var som = _trSommario_(ev.itemId);
+      if (som !== null) { ev.sommario = som; try { PropertiesService.getScriptProperties().setProperty('OC_TREND_EVIDENZA', JSON.stringify(ev)); } catch (e3) {} }
+    }
+    if (ev && ev.sommario && typeof _ocRiparaTesto_ === 'function') ev.sommario = _ocRiparaTesto_(ev.sommario);
     if (typeof _ocRiparaTesto_ === 'function') { ev.titolo = _ocRiparaTesto_(ev.titolo); ev.fonte = _ocRiparaTesto_(ev.fonte); }   // v4.61.2b — lettere rovinate
     return ev;
   } catch (e) { return null; }
@@ -380,17 +413,12 @@ function getTrendProposte(adminToken) {
 function _trRenderEsitoPage_(params) {
   var azione = (params.trend === 'ok') ? 'pubblica' : 'scarta';
   var r = trendEsegui(params.id, azione, { tk: params.tk });
-  var colore = r.ok ? '#3F7A5E' : '#B91C1C';
   var titolo = r.ok
     ? (azione === 'pubblica' ? 'Notizia pubblicata in evidenza' : 'Proposta scartata')
     : 'Operazione non riuscita';
   var dett = r.ok ? String(r.titolo || '') : String(r.error || '');
-  return HtmlService.createHtmlOutput(
-    '<div style="font-family:Georgia,serif;max-width:560px;margin:60px auto;padding:0 20px;text-align:center">'
-    + '<div style="font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#A65138;font-weight:700">Osservatorio Culturale Sinopia</div>'
-    + '<h1 style="font-size:26px;color:' + colore + ';margin:18px 0 10px">' + titolo + '</h1>'
-    + '<p style="font-size:15px;color:#3A3A3C;line-height:1.6">' + dett.replace(/</g, '&lt;') + '</p>'
-    + '<p style="font-size:13px;color:#8A8578;margin-top:26px">Puoi chiudere questa pagina.</p>'
-    + '</div>'
-  ).setTitle('OCS — Trend').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return _ocPagina_(
+    '<h1>' + titolo + '</h1>'
+    + '<div class="' + (r.ok ? 'ok' : 'err') + '">' + dett.replace(/</g, '&lt;') + '</div>'
+    + '<p class="meta">Puoi chiudere questa pagina.</p>', 'OCS — Trend');
 }

@@ -235,7 +235,7 @@ function _nl5Editoriale_(edit, appUrl) {
   return '<tr><td class="nl5-pad" style="padding:34px 36px 0 36px;">' +
     '<div style="font-family:' + NL5.sans + ';font-size:10.5px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:' + NL5.accent + ';margin-bottom:8px;">L’approfondimento</div>' +
     _nl5Titolo_(edit.titolo || '', '', 26) +
-    (edit.foto ? '<img class="nl5-img" src="' + _nl5h_(edit.foto) + '" alt="" width="568" style="display:block;width:568px;max-width:100%;height:auto;border:0;margin:16px 0 4px 0;">' : '') +
+    (edit.foto ? '<img class="nl5-img" src="' + _nl5h_(_tsDriveImg_(edit.foto)) + '" alt="" width="568" style="display:block;width:568px;max-width:100%;height:auto;border:0;margin:16px 0 4px 0;">' : '') +
     paragrafi.map(function (p, i) {
       return '<p style="margin:' + (i ? '12px' : '14px') + ' 0 0 0;font-family:' + NL5.sans + ';font-size:15px;line-height:1.7;color:' + NL5.ink2 + ';">' + _nl5h_(p) + '</p>';
     }).join('') +

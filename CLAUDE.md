@@ -1,7 +1,7 @@
 # Osservatorio Culturale — Codebase Map
 
 **Stack**: Google Apps Script (GAS) + HTML/JS frontend + Google Sheets backend
-**Versione corrente**: v4.65.5 (Constants.js, 25/12/2026, non ancora pubblicata; in produzione v4.65.3) · base = `clasp pull` del 20/12/2026 (branch gas-sync-2026-12-20). ⚠ Da confermare: numero di deploy attivo e confronto con la cartella locale del PC (vedi docs/ALLINEAMENTO-2026-12-20.md). La cronaca degli sprint (`docs/sprint-archive/CRONACA_SPRINT.md`) descrive la storia fino a v4.18 e non l'elenco completo dei file attuali.
+**Versione corrente**: v4.66.0 (Constants.js, 25/12/2026, non ancora pubblicata; in produzione v4.65.3) · base = `clasp pull` del 20/12/2026 (branch gas-sync-2026-12-20). ⚠ Da confermare: numero di deploy attivo e confronto con la cartella locale del PC (vedi docs/ALLINEAMENTO-2026-12-20.md). La cronaca degli sprint (`docs/sprint-archive/CRONACA_SPRINT.md`) descrive la storia fino a v4.18 e non l'elenco completo dei file attuali.
 **URL produzione DEFINITIVO** (accesso "Chiunque"): `https://script.google.com/macros/s/AKfycbyUpp_zM0I4vg3AKVXQKsvhwiKUHFP4YOURGjh5a05evdeEQpuOQIjakngeWyfIzVqs/exec`
 **URL precedente DEPRECATO** (v4.6.0 e antecedenti): `https://script.google.com/macros/s/AKfycbzpfAFUPEtfHD-zSWmYkhOQ9z_nLyPogWRZhZfCr2Xy6p3Jh8QICSemUHPeEICEIa5O/exec`
 **Script ID**: `1VXXzcHRB6kv34Dvqfp5p0x1zMzRtDhSDzmf-jsMtiD2hK2U0gG6uaTPx`
@@ -76,6 +76,7 @@ Regole: (1) nel dubbio, il modello più leggero che garantisca la qualità; se i
 | `Navigation.html` | **Orchestrator JS frontend**: oggetto globale `OC` con metodi |
 | `Styles.html` | CSS — design system editoriale v4.12 (palette carta da museo, dark mode, tipografia) |
 | `Digestreader.html` | Pagina dedicata digest reader (link da email digest) |
+| `PagineLettura.html` | Pagine `page-editoriale` e `page-notizia` (grafica OCS news, ultimo numero della rivista), oggetto `OC_LETT`; incluso da Index.html |
 
 ### Backend (JS / GS)
 | File | Responsabilità | Note |
@@ -142,6 +143,7 @@ Regole: (1) nel dubbio, il modello più leggero che garantisca la qualità; se i
 | `SvgBando_v1.js` | Generazione SVG preview card bandi | |
 | `AdminToken_v1.js` | Token admin per operazioni privilegiate | |
 | `Sheet_Cleanup.js` | Utility pulizia fogli (righe vuote, duplicati) | |
+| `PagineServizio.js` | Guscio grafico comune delle pagine di `doGet` fuori dal menu (`_ocGuscio_`, `_ocPagina_`) | Solo veste, nessuna logica |
 
 ---
 

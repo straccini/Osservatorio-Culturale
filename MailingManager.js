@@ -188,21 +188,21 @@ function _deleteMailing_(id) { // v4.28.65 SEC — interna: usata solo dal doPos
 function _handleConfirmNewsletter(params) {
   var email = decodeURIComponent(params.e || '').trim().toLowerCase();
   var sig = params.s || '';
-  if (!email || !sig) return '<h1>Link non valido</h1>';
+  if (!email || !sig) return _ocGuscio_('<h1>Link non valido</h1>');
 
   // Verify HMAC
   var secret = _nlConfirmSecret_();
   var raw = email + ':confirmNl:' + secret;
   var expected = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, raw)
     .map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
-  if (sig !== expected) return '<h1>Link non valido</h1><p>La firma non corrisponde. Richiedi una nuova iscrizione.</p>';
+  if (sig !== expected) return _ocGuscio_('<h1>Link non valido</h1><p>La firma non corrisponde. Richiedi una nuova iscrizione.</p>');
 
   // Find subscriber and update Stato
   var sh = getMainSS().getSheetByName(SH.MAILING);
-  if (!sh) return '<h1>Errore</h1><p>Foglio mailing non trovato.</p>';
+  if (!sh) return _ocGuscio_('<h1>Errore</h1><p>Foglio mailing non trovato.</p>');
   var rows = sh.getDataRange().getValues(), h = rows[0];
   var emailCol = h.indexOf('Email'), statoCol = h.indexOf('Stato');
-  if (emailCol < 0 || statoCol < 0) return '<h1>Errore</h1><p>Colonne mancanti.</p>';
+  if (emailCol < 0 || statoCol < 0) return _ocGuscio_('<h1>Errore</h1><p>Colonne mancanti.</p>');
 
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][emailCol] || '').toLowerCase().trim() === email) {
@@ -215,15 +215,12 @@ function _handleConfirmNewsletter(params) {
       try { _setOptInDigestUtente_(email, true); } catch (eO) { Logger.log('optin utente: ' + eO.message); }
       // v4.55.0 PRIVACY — prova del consenso (art. 7.1): registro preferenze + ConsensiLog
       try { if (typeof _ocPrefSalva_ === 'function') _ocPrefSalva_(email, { newsletter: true }, 'conferma_doppio_optin'); } catch (eP) { Logger.log('pref conferma: ' + eP.message); }
-      return '<!DOCTYPE html><html><body style="font-family:sans-serif;max-width:520px;margin:60px auto;padding:20px;text-align:center">'
-        + '<div style="font-size:48px;margin-bottom:16px">&#10003;</div>'
-        + '<h1 style="font-size:24px;color:#1a1a1a">Iscrizione confermata!</h1>'
-        + '<p style="color:#555;line-height:1.6">Riceverai la newsletter settimanale di <b>Sinopia</b> con news, bandi e opportunita selezionate per il settore culturale.</p>'
-        + '<a href="' + ScriptApp.getService().getUrl() + '" style="display:inline-block;margin-top:20px;background:#935851;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600">Vai all\'Osservatorio</a>'
-        + '</body></html>';
+      return _ocGuscio_('<h1>Iscrizione confermata!</h1>'
+        + '<p>Riceverai la newsletter settimanale di <b>Sinopia</b> con news, bandi e opportunita selezionate per il settore culturale.</p>'
+        + '<a class="ocs-btn" href="' + ScriptApp.getService().getUrl() + '" target="_top">Vai all\'Osservatorio</a>');
     }
   }
-  return '<h1>Email non trovata</h1><p>Nessuna iscrizione in attesa per questo indirizzo.</p>';
+  return _ocGuscio_('<h1>Email non trovata</h1><p>Nessuna iscrizione in attesa per questo indirizzo.</p>');
 }
 
 function _toggleMailingField_(id,field) { // v4.28.65 SEC — interna (prima chiunque modificava qualsiasi campo di un iscritto)
