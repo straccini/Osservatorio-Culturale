@@ -535,6 +535,8 @@ function adminConfirmSendWithToken(draftId, authToken) {
     // per esaurimento quota. Si prosegue da dove si era arrivati.
     statoPrecedente = draft.stato;
     draft.stato = 'invio_in_corso';
+    // v4.65.4 — gli invii ripresi nei giorni seguenti tengono l'editoriale del primo invio
+    if (!draft.primoInvioAt || !(draft.inviatiA && draft.inviatiA.length)) draft.primoInvioAt = new Date().toISOString();
     draft.invioInCorsoDal = new Date().toISOString();
     PropertiesService.getScriptProperties().setProperty(OC_DRAFT_PROP_PFX_ + draftId, JSON.stringify(draft));
   } finally {

@@ -75,7 +75,7 @@ function buildNewsletterHtml_(draft) {
 
   // v4.22 E1 — Editoriale settimanale (se approvato, sostituisce l'intro generica)
   var _editoriale = null;
-  try { if (typeof getEditorialeCorrente === 'function') _editoriale = getEditorialeCorrente(); } catch(_){}
+  try { if (typeof getEditorialeSettimana_ === 'function') _editoriale = getEditorialeSettimana_((draft.inviatiA && draft.inviatiA.length && draft.primoInvioAt) || null); } catch(_){}
   if (_editoriale && _editoriale.testo) {
     parts.push('<tr><td style="padding:20px 28px 4px 28px;">');
     // v4.25.14 — RIPRISTINO regressione 1ff01773: foto banner + firma (da 2775252c)
@@ -807,7 +807,7 @@ function buildDigestHeaderOnlyHtml_() {
 
   // Editoriale (se approvato)
   var _editoriale = null;
-  try { if (typeof getEditorialeCorrente === 'function') _editoriale = getEditorialeCorrente(); } catch(_){}
+  try { if (typeof getEditorialeSettimana_ === 'function') _editoriale = getEditorialeSettimana_(); } catch(_){}
   if (_editoriale && _editoriale.testo) {
     parts.push('<tr><td style="padding:20px 28px 4px 28px;">');
     if (_editoriale.foto) parts.push('<img src="' + String(_editoriale.foto) + '" alt="" width="564" style="width:100%;max-width:564px;display:block;margin-bottom:14px"/>');

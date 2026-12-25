@@ -241,7 +241,7 @@ function _kb_extractEntitiesFromText_(titolo, sommario){
       var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
         method: 'post', contentType: 'application/json',
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-        payload: JSON.stringify({ model: OC_CLAUDE_MODEL, max_tokens: 800, messages: [{ role:'user', content: prompt }] }),
+        payload: JSON.stringify(_claudeRichiesta_({ model: OC_CLAUDE_MODEL, max_tokens: 800, messages: [{ role:'user', content: prompt }] })),
         muteHttpExceptions: true, deadline: 30
       });
       var code = resp.getResponseCode();

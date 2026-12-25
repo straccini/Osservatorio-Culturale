@@ -47,6 +47,9 @@ function adminRunTool(tool, token) {
       case 'podcastAttivi':      r = podcastAggiungiBatchAttivi(); break;    // podcast internazionali attivi (rianimazione +0/30gg)
       case 'socialEditoriale':   r = generateSocialDraftFromEditoriale({ force: true }); break; // editoriale → coda social (manuale)
       case 'rassegnaTop':        r = rassegnaTopNews(); break;               // referenze multi-fonte delle top news
+      case 'modelloConfronto':   r = confrontoModelli(45); break;            // Haiku 4.5 contro 5.5 (non tocca Items)
+      case 'modelloNuovo':       r = modelloImposta('nuovo'); break;         // attiva Haiku 5.5
+      case 'modelloAttuale':     r = modelloImposta('attuale'); break;       // torna a Haiku 4.5
       case 'socialStato':        r = socialStatoCanali(); break;             // stato canali IG/LI + ponte
       case 'socialPubblica':     r = socialPubblicaApprovati({ cap: 3 }); break; // pubblica/ponte i post approvati
       case 'socialPonte':        r = socialPubblicaApprovati({ cap: 3, soloPonte: true }); break; // solo ponte Telegram

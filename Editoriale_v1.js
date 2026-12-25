@@ -18,7 +18,7 @@
  *  editorialeApprova()          — approva la bozza più recente
  *  editorialeTest()             — dry-run: costruisce brief e lo logga (no Claude)
  *  editorialeSetupTrigger()     — installa trigger settimanale (domenica 18:00)
- *  getEditorialeCorrente()      — ritorna l'editoriale approvato per la settimana (usato dal digest builder)
+ *  getEditorialeCorrente()      — ultimo approvato, per la lettura nell'app (gli invii: getEditorialeSettimana_)
  *
  *  DIPENDENZE
  *  ----------
@@ -366,11 +366,30 @@ function _ed_approva_(token) {
 }
 
 /**
- * Ritorna l'editoriale approvato per la settimana corrente (o la più recente).
- * Usato dal builder newsletter per anteporre l'intro.
- * @return {Object|null} {titolo, testo, settimana} o null se non c'è
+ * v4.65.4 — CICLO EDITORIALE: da venerdì (creazione) a giovedì (digest), data
+ * italiana. Ritorna il venerdì di apertura del ciclo della data indicata.
  */
-function getEditorialeCorrente() {
+function _ed_ciclo_(d) {
+  d = d ? new Date(d) : new Date();
+  if (isNaN(d.getTime())) return '';
+  var tz = 'Europe/Rome';
+  var dow = Number(Utilities.formatDate(d, tz, 'u')); // 1 = lunedì … 7 = domenica
+  var ymd = Utilities.formatDate(d, tz, 'yyyy-MM-dd').split('-');
+  var ven = new Date(Date.UTC(+ymd[0], +ymd[1] - 1, +ymd[2] - ((dow + 2) % 7)));
+  return ven.toISOString().substring(0, 10);
+}
+
+/** Vero se la riga è stata generata o approvata nel ciclo della data di riferimento. */
+function _ed_rigaDelCiclo_(H, riga, rif) {
+  var ciclo = _ed_ciclo_(rif);
+  return ['data_generazione', 'data_approvazione'].some(function (col) {
+    var i = H.indexOf(col);
+    return i >= 0 && !!riga[i] && _ed_ciclo_(riga[i]) === ciclo;
+  });
+}
+
+/** Ultimo editoriale approvato che soddisfa il filtro (facoltativo), o null. */
+function _ed_ultimoApprovato_(filtro) {
   try {
     var sh = _ed_ss_().getSheetByName(OC_EDITORIALI_SHEET);
     if (!sh || sh.getLastRow() < 2) return null;
@@ -386,21 +405,40 @@ function getEditorialeCorrente() {
 
     // Cerca l'ultimo approvato (dal fondo)
     for (var r = vals.length - 1; r >= 1; r--) {
-      if (String(vals[r][iStato]) === 'approvato') {
-        return {
-          titolo: String(vals[r][iTitolo] || ''),
-          testo: String(vals[r][iTesto] || ''),
-          settimana: String(vals[r][iSett] || ''),
-          firma: iFirma >= 0 ? String(vals[r][iFirma] || '') : '',
-          foto: iFoto >= 0 ? String(vals[r][iFoto] || '') : ''
-        };
-      }
+      if (String(vals[r][iStato]) !== 'approvato') continue;
+      if (filtro && !filtro(H, vals[r])) continue;
+      return {
+        titolo: String(vals[r][iTitolo] || ''),
+        testo: String(vals[r][iTesto] || ''),
+        settimana: String(vals[r][iSett] || ''),
+        firma: iFirma >= 0 ? String(vals[r][iFirma] || '') : '',
+        foto: iFoto >= 0 ? String(vals[r][iFoto] || '') : ''
+      };
     }
     return null;
   } catch (e) {
-    Logger.log('[getEditorialeCorrente] err: ' + e.message);
+    Logger.log('[_ed_ultimoApprovato_] err: ' + e.message);
     return null;
   }
+}
+
+/**
+ * Ultimo editoriale approvato, di qualunque settimana. Per la sola LETTURA
+ * nell'app (home, link "Continua a leggere" delle email già spedite).
+ * Gli invii usano getEditorialeSettimana_.
+ * @return {Object|null} {titolo, testo, settimana, firma, foto} o null
+ */
+function getEditorialeCorrente() {
+  return _ed_ultimoApprovato_();
+}
+
+/**
+ * v4.65.4 — Editoriale da mettere in un invio: approvato E del ciclo della data
+ * di riferimento (default: adesso). Senza, l'invio parte senza editoriale.
+ */
+function getEditorialeSettimana_(rif) {
+  var quando = rif || new Date();
+  return _ed_ultimoApprovato_(function (H, riga) { return _ed_rigaDelCiclo_(H, riga, quando); });
 }
 
 // ============================================================================
@@ -427,6 +465,9 @@ function editorialeSalvaRevisione(payload, token) {
     var vals = sh.getDataRange().getValues();
     var H = vals[0];
     var r = vals.length - 1; // ultima riga = editoriale corrente
+    // v4.65.4 — se l'ultima riga è di un ciclo precedente, il testo scritto a mano
+    // diventa una NUOVA bozza: lo storico resta intatto.
+    var nuova = !_ed_rigaDelCiclo_(H, vals[r], new Date());
 
     var iTit = H.indexOf('titolo');
     var iTesto = H.indexOf('testo');
@@ -437,6 +478,17 @@ function editorialeSalvaRevisione(payload, token) {
     // Fogli vecchi senza le colonne firma/foto_url → aggiungile in coda
     if (iFirma === -1) { iFirma = H.length; sh.getRange(1, iFirma + 1).setValue('firma'); H.push('firma'); }
     if (iFoto === -1)  { iFoto = H.length;  sh.getRange(1, iFoto + 1).setValue('foto_url'); H.push('foto_url'); }
+
+    if (nuova) {
+      var riga = H.map(function () { return ''; });
+      var valori = { id: 'ED' + Date.now(), settimana: _ed_isoWeek_(), data_generazione: new Date().toISOString(),
+                     stato: 'bozza', note: 'Scritto a mano',
+                     titolo: String(vals[r][iTit] || ''), testo: String(vals[r][iTesto] || '') };
+      Object.keys(valori).forEach(function (k) { var i = H.indexOf(k); if (i >= 0) riga[i] = valori[k]; });
+      sh.appendRow(riga);
+      r = vals.length;
+      vals.push(riga);
+    }
 
     if (typeof payload.titolo === 'string' && iTit >= 0) sh.getRange(r + 1, iTit + 1).setValue(payload.titolo);
     if (typeof payload.testo === 'string' && iTesto >= 0) sh.getRange(r + 1, iTesto + 1).setValue(payload.testo);
@@ -517,7 +569,7 @@ function getEditoriale(opts) {
     var r = vals.length - 1; // ultima riga
     var obj = {};
     for (var c = 0; c < H.length; c++) obj[H[c]] = vals[r][c];
-    return { ok: true, editoriale: obj };
+    return { ok: true, editoriale: obj, delCiclo: _ed_rigaDelCiclo_(H, vals[r], new Date()) };
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
@@ -557,29 +609,41 @@ function _ed_notificaAdmin_(titolo, parole) {
 // ============================================================================
 
 /**
- * Stato dell'editoriale più recente (ultima riga del foglio), in sola lettura.
+ * Stato dell'editoriale DEL CICLO IN CORSO, in sola lettura (v4.65.4: prima
+ * guardava l'ultima riga, e un approvato vecchio spegneva l'allert).
  * @return {Object} {esiste, stato, approvato, bozza, titolo, settimana, id}
+ *   "bozza" = nel ciclo in corso non c'è un editoriale approvato.
  */
 function _ed_statoCorrente_() {
+  var ciclo = _ed_ciclo_();
+  var assente = { esiste: false, stato: '', approvato: false, bozza: true, titolo: '', settimana: ciclo, id: '' };
   try {
     var sh = _ed_ss_().getSheetByName(OC_EDITORIALI_SHEET);
-    if (!sh || sh.getLastRow() < 2) return { esiste: false, stato: '', approvato: false, bozza: false, titolo: '', settimana: '', id: '' };
+    if (!sh || sh.getLastRow() < 2) return assente;
     var vals = sh.getDataRange().getValues();
     var H = vals[0];
-    var r = vals.length - 1; // ultima riga = editoriale corrente
-    var stato = String(vals[r][H.indexOf('stato')] || '').toLowerCase();
+    var iStato = H.indexOf('stato');
+    var scelta = null;
+    for (var r = vals.length - 1; r >= 1; r--) {
+      if (!_ed_rigaDelCiclo_(H, vals[r], new Date())) continue;
+      if (!scelta) scelta = vals[r];
+      if (String(vals[r][iStato]).toLowerCase() === 'approvato') { scelta = vals[r]; break; }
+    }
+    if (!scelta) return assente;
+    var stato = String(scelta[iStato] || '').toLowerCase();
     return {
       esiste: true,
       stato: stato,
       approvato: stato === 'approvato',
       bozza: stato !== 'approvato',
-      titolo: String(vals[r][H.indexOf('titolo')] || ''),
-      settimana: String(vals[r][H.indexOf('settimana')] || ''),
-      id: String(vals[r][H.indexOf('ID')] || '')
+      titolo: String(scelta[H.indexOf('titolo')] || ''),
+      settimana: ciclo,
+      id: String(scelta[H.indexOf('id')] || '')
     };
   } catch (e) {
     Logger.log('[_ed_statoCorrente_] err: ' + e.message);
-    return { esiste: false, stato: '', approvato: false, bozza: false, titolo: '', settimana: '', id: '' };
+    assente.bozza = false;
+    return assente;
   }
 }
 
@@ -603,7 +667,7 @@ function _ed_alertNonApprovato_(canale) {
     var chiave = 'OC_ED_ALERT_' + (st.settimana || _ed_isoWeek_()) + '_' + canale;
     if (props.getProperty(chiave)) return { inviato: false, motivo: 'gia_avvisato' };
 
-    var titolo = st.esiste ? (st.titolo || '(senza titolo)') : '(nessun editoriale generato)';
+    var titolo = st.esiste ? (st.titolo || '(senza titolo)') : '(nessun editoriale per questa settimana)';
     var msgTxt = 'Editoriale della settimana NON approvato.\n'
       + 'Canale in partenza: ' + canale + '.\n'
       + 'Titolo bozza: ' + titolo + '\n'

@@ -126,7 +126,10 @@ function dimsFromAmbiti(ambiti) {
 // ============================================================================
 
 var OC_VERSION = 'v4.65.4';
-var OC_VERSION_DATE = '2026-12-23';
+var OC_VERSION_DATE = '2026-12-25';
+// v4.65.4 — Notizia trend: voce di menu propria (crea, approva, rigenera). Editoriale mancante: ritentativo quotidiano.
+// v4.65.4 — Editoriale: negli invii entra solo quello approvato della settimana (ciclo venerdì-giovedì), mai quello
+// precedente. L'allert scatta anche quando manca. Il testo scritto a mano crea una nuova bozza senza sovrascrivere lo storico.
 // v4.64.3 — OCS news, pagina Podcast e newsletter: durata dei podcast in ore e minuti (prima compariva in secondi, «3677»).
 // v4.64.2 — I link delle email aspettano il riconoscimento dell'account prima di aprire la pagina.
 // v4.64.1 — I link delle email (?goto=…) aprono la pagina giusta invece della Home; OCS news mostra un solo

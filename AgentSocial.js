@@ -433,11 +433,11 @@ function _composeSocialDraft_(news) {
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01'
       },
-      payload: JSON.stringify({
+      payload: JSON.stringify(_claudeRichiesta_({
         model: OC_CLAUDE_MODEL,
         max_tokens: 3000,
         messages: [{ role: 'user', content: prompt }]
-      })
+      }))
     });
 
     var code = res.getResponseCode();

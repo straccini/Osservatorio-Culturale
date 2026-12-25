@@ -101,6 +101,25 @@ function redazionaleVenerdi() {
   return rep;
 }
 
+/**
+ * v4.65.4 — Se l'editoriale della settimana manca (generazione fallita, es. limite
+ * di spesa API) riprova una volta al giorno fino al giovedì. Se c'è già, non fa nulla.
+ */
+function redazionaleRitentaEditoriale() {
+  var dow = Number(Utilities.formatDate(new Date(), 'Europe/Rome', 'u'));
+  if (dow === 5) return { ok: true, motivo: 'il venerdì genera redazionaleVenerdi' };
+  if (_ed_statoCorrente_().esiste) return { ok: true, motivo: 'editoriale già presente' };
+  var ed;
+  try { ed = editorialeGenera(); } catch (e) { ed = { ok: false, error: e.message }; }
+  var msg = ed && ed.ok !== false
+    ? '📰 Editoriale della settimana generato al nuovo tentativo: va rivisto e APPROVATO dalla pagina Digest.'
+    : '⚠️ Editoriale ancora mancante. ' + (/usage limits?|credit balance/i.test(String(ed && ed.error))
+        ? 'Il limite di spesa o il credito dell\'API Claude è esaurito: alzarlo dalla console Anthropic. Riprovo domani.'
+        : 'Errore: ' + String((ed && ed.error) || '?').substring(0, 200));
+  try { if (typeof sendTelegram === 'function') sendTelegram(msg); } catch (_) {}
+  return { ok: !!(ed && ed.ok !== false), messaggio: msg };
+}
+
 // ============================================================================
 //  2) REVISIONE — rigenera il digest col mix scelto dal pannello (solo admin)
 // ============================================================================

@@ -161,8 +161,8 @@ function arricchisciBandiRadar(opts) {
       var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
         method: 'post', muteHttpExceptions: true,
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        payload: JSON.stringify({ model: OC_CLAUDE_MODEL, max_tokens: 400,
-          messages: [{ role: 'user', content: prompt }] })
+        payload: JSON.stringify(_claudeRichiesta_({ model: OC_CLAUDE_MODEL, max_tokens: 400,
+          messages: [{ role: 'user', content: prompt }] }))
       });
 
       var code = resp.getResponseCode();
@@ -257,7 +257,7 @@ function arricchisciBandiV5(opts) {
       var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
         method: 'post', muteHttpExceptions: true,
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        payload: JSON.stringify({ model: OC_CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] })
+        payload: JSON.stringify(_claudeRichiesta_({ model: OC_CLAUDE_MODEL, max_tokens: 400, messages: [{ role: 'user', content: prompt }] }))
       });
       var code = resp.getResponseCode();
       if (code === 429 || code >= 500) { errori++; Utilities.sleep(3000); continue; }
@@ -586,8 +586,8 @@ function enrichBandiDeep(opts) {
       var resp = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
         method: 'post', muteHttpExceptions: true,
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        payload: JSON.stringify({ model: OC_CLAUDE_MODEL, max_tokens: 500,
-          messages: [{ role: 'user', content: prompt }] })
+        payload: JSON.stringify(_claudeRichiesta_({ model: OC_CLAUDE_MODEL, max_tokens: 500,
+          messages: [{ role: 'user', content: prompt }] }))
       });
 
       var code = resp.getResponseCode();

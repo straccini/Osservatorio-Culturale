@@ -351,7 +351,7 @@ function buildNewsletterHtmlV5_(draft) {
       pod = dedup(draft.podcast), vid = dedup(draft.video), lib = dedup(draft.libri),
       edi = (draft.editoria || []).slice(0, 4);
   var edit = null;
-  try { if (typeof getEditorialeCorrente === 'function') edit = getEditorialeCorrente(); } catch (_) {}
+  try { if (typeof getEditorialeSettimana_ === 'function') edit = getEditorialeSettimana_((draft.inviatiA && draft.inviatiA.length && draft.primoInvioAt) || null); } catch (_) {}
   if (edit && !edit.testo) edit = null;
 
   var P = [];

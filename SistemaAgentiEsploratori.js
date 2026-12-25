@@ -331,11 +331,11 @@ function _seasClassifyWithClaude_(apiKey, link, seed) {
       contentType: 'application/json',
       deadline: 30,
       headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      payload: JSON.stringify({
+      payload: JSON.stringify(_claudeRichiesta_({
         model: OC_CLAUDE_MODEL,
         max_tokens: 256,
         messages: [{ role: 'user', content: prompt }]
-      }),
+      })),
       muteHttpExceptions: true
     });
     if (resp.getResponseCode() !== 200) {

@@ -218,7 +218,7 @@ function buildDigestHTML(items, dest, readerUrl, filterAmbiti) {
   // v4.22 E1 — Editoriale settimanale (hook additivo, try-catch per sicurezza)
   let editorialeBlock = '';
   try {
-    const _ed = (typeof getEditorialeCorrente === 'function') ? getEditorialeCorrente() : null;
+    const _ed = (typeof getEditorialeSettimana_ === 'function') ? getEditorialeSettimana_() : null;
     if (_ed && _ed.testo) {
       const _edTesto = String(_ed.testo).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
       const _edTitolo = String(_ed.titolo||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');

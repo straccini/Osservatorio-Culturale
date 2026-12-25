@@ -743,11 +743,11 @@ function _agentExtractWithClaude_(text, fonte, agent) {
           'x-api-key': apiKey,
           'anthropic-version': '2023-06-01'
         },
-        payload: JSON.stringify({
+        payload: JSON.stringify(_claudeRichiesta_({
           model: OC_CLAUDE_MODEL,
           max_tokens: 2500,
           messages: [{ role: 'user', content: prompt }]
-        }),
+        })),
         muteHttpExceptions: true,
         deadline: 30
       });

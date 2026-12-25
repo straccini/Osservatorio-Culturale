@@ -153,6 +153,7 @@ var OC_CRON_EXTRA = [
   { fn: 'scApplicaDecisioni', tipo: 'daily', ora: 1, desc: 'Scout: applica le decisioni approvata/scartata dal foglio FontiCandidate' },
   { fn: 'newsletterRiprendiInvii', tipo: 'daily', ora: 7, desc: 'Newsletter: riprende gli invii a tronconi rimasti in sospeso' },
   { fn: 'redazionaleVenerdi',    tipo: 'weekly', giorno: ScriptApp.WeekDay.FRIDAY, ora: 18, desc: 'Redazionale: crea editoriale+bozza digest e avvisa gli admin' },
+  { fn: 'redazionaleRitentaEditoriale', tipo: 'daily', ora: 8, desc: 'Redazionale: se l\'editoriale della settimana manca, riprova a generarlo' },
   { fn: 'redazionaleLunedi',     tipo: 'weekly', giorno: ScriptApp.WeekDay.MONDAY, ora: 10, desc: 'Redazionale: scadenza termine → email autorizzazione al superadmin' },
   // v4.27 — Arricchimento bandi: Claude Haiku aggiunge descrizione e tipo appalto
   // ai bandi che ne sono privi. 50 per run, daily ore 3 → ~50/giorno, ~48gg per 2400.
