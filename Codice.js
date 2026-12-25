@@ -109,13 +109,7 @@ function _doGetSurvey(params) {
 }
 
 function _doGetReader(params) {
-  if (typeof renderDigestReaderPage === 'function') {
-    return renderDigestReaderPage(params.t);
-  }
-  return HtmlService
-    .createHtmlOutput('<h1>Digest Reader</h1><p>Token: ' + escTok_(params.t) + '</p>')
-    .setTitle('Osservatorio \xb7 Digest')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return _serveDigestReader(params.t);
 }
 
 function doGet(e) {
@@ -519,12 +513,10 @@ function doGet(e) {
   if (!CLAUDE_API_KEY) _bootErrors.push('CLAUDE_API_KEY mancante nelle ScriptProperties');
   try { if (typeof OC_MATRIX_SCHEMA === 'undefined' || !OC_MATRIX_SCHEMA) _bootErrors.push('Matrix_schema non caricato'); } catch(_){}
   if (_bootErrors.length > 0) {
-    return HtmlService.createHtmlOutput(
-      '<h2 style="color:#935851;font-family:sans-serif">Sinopia — Errore di configurazione</h2>'
-      + '<p style="font-family:sans-serif">L\'app non puo avviarsi. Problemi rilevati:</p>'
-      + '<ul style="font-family:sans-serif">' + _bootErrors.map(function(e){ return '<li>'+e+'</li>'; }).join('') + '</ul>'
-      + '<p style="font-family:sans-serif;color:#666">Configura le ScriptProperties nel pannello GAS e rideploya.</p>'
-    ).setTitle('Sinopia — Setup richiesto');
+    return _ocPagina_('<h1>Errore di configurazione</h1>'
+      + '<p>L\'app non può avviarsi. Problemi rilevati:</p>'
+      + '<ul>' + _bootErrors.map(function(e){ return '<li>'+e+'</li>'; }).join('') + '</ul>'
+      + '<p class="meta">Configura le ScriptProperties nel pannello GAS e rideploya.</p>', 'Sinopia — Setup richiesto');
   }
 
   // v4.18.1 (2026-05-11) — Token admin URL: ?adm=TOKEN attiva sessione admin 24h
@@ -563,7 +555,7 @@ function doGet(e) {
   // v4.27.59 — Trend: esito approvazione da link Telegram (?trend=ok|no&id=&tk=)
   if (params.trend === 'ok' || params.trend === 'no') {
     try { return _trRenderEsitoPage_(params); }
-    catch (eTr) { return HtmlService.createHtmlOutput('<p>Errore: ' + String(eTr.message).replace(/</g, '&lt;') + '</p>'); }
+    catch (eTr) { return _ocPagina_('<h1>Errore</h1><p>' + escTok_(eTr.message) + '</p>', 'OCS — Trend'); }
   }
 
   // v4.27.39 — Diagnostica contatori NEW via URL (?diag=contatori): solo conteggi
@@ -1229,11 +1221,10 @@ function doGet(e) {
 
   // ---------- 0b) Sondaggio pubblico (?survey=accessibilita) — NO AUTH ----------
   if (params.survey) {
-    if (_rateLimited_('survey', 30, 3600)) return HtmlService.createHtmlOutput('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>');
+    if (_rateLimited_('survey', 30, 3600)) return _ocPagina_('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>', 'Troppe richieste · Sinopia');
     try { return _doGetSurvey(params); }
     catch(eSurvey) {
-      return HtmlService.createHtmlOutput('<h1>Errore</h1><p>' + String(eSurvey.message) + '</p>')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_('<h1>Errore</h1><p>' + escTok_(eSurvey.message) + '</p>', 'Errore · Sinopia');
     }
   }
 
@@ -1252,12 +1243,12 @@ function doGet(e) {
 
   // ---------- 1) Flusso Digest Reader (token) ----------
   if (params.reader === '1' && params.t) {
-    if (_rateLimited_('reader', 60, 3600)) return HtmlService.createHtmlOutput('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>');
+    // limite per token + tetto globale; l'ora nella chiave evita che il conteggio si trascini (TTL rinnovato a ogni hit)
+    var rlOra = Math.floor(Date.now() / 3600000);
+    if (_rateLimited_('reader_' + String(params.t).substring(0, 64) + '_' + rlOra, 60, 3600) || _rateLimited_('reader_tot_' + rlOra, 2000, 3600)) return _ocPagina_('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>', 'Troppe richieste · Sinopia');
     try { return _doGetReader(params); }
     catch(err) {
-      return HtmlService
-        .createHtmlOutput('<h1>Errore</h1><pre>' + escTok_(String(err)) + '</pre>')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_('<h1>Errore</h1><pre>' + escTok_(String(err)) + '</pre>', 'Errore · Sinopia');
     }
   }
 
@@ -1266,33 +1257,28 @@ function doGet(e) {
   if (params.action === 'unsubscribe') {
     // v4.28.65 — limite PER INDIRIZZO (prima globale: 10/ora per tutti, bastavano
     // pochi clic o uno scanner di link per bloccare la disiscrizione di chiunque)
-    if (_rateLimited_('unsub_' + String(params.e || '').trim().toLowerCase().substring(0, 120), 10, 3600)) return HtmlService.createHtmlOutput('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>');
+    if (_rateLimited_('unsub_' + String(params.e || '').trim().toLowerCase().substring(0, 120), 10, 3600)) return _ocPagina_('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>', 'Troppe richieste · Sinopia');
     try {
       if (typeof _handleUnsubscribe_ === 'function') {
-        return HtmlService.createHtmlOutput(_handleUnsubscribe_(params))
-          .setTitle('Disiscrizione · Sinopia')
-          .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+        return _ocPagina_(_handleUnsubscribe_(params), 'Disiscrizione · Sinopia');
       }
-      return HtmlService.createHtmlOutput('<h1>Servizio non disponibile</h1><p>Funzione unsubscribe non trovata.</p>')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_('<h1>Servizio non disponibile</h1><p>Funzione unsubscribe non trovata.</p>', 'Disiscrizione · Sinopia');
     } catch(errU) {
-      return HtmlService.createHtmlOutput('<h1>Errore</h1><pre>' + escTok_(String(errU)) + '</pre>')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_('<h1>Errore</h1><pre>' + escTok_(String(errU)) + '</pre>', 'Disiscrizione · Sinopia');
     }
   }
 
   // ---------- 1-bis-PRIV) v4.55.0 — Pagina «Le tue preferenze privacy» (?action=privacy&e=...&s=...) ----------
   // Pubblica: protetta dalla firma HMAC del link. Il salvataggio avviene via google.script.run.
   if (params.action === 'privacy') {
-    if (_rateLimited_('privpg_' + String(params.e || '').trim().toLowerCase().substring(0, 120), 30, 3600)) return HtmlService.createHtmlOutput('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>');
+    if (_rateLimited_('privpg_' + String(params.e || '').trim().toLowerCase().substring(0, 120), 30, 3600)) return _ocPagina_('<h1>Troppe richieste</h1><p>Riprova tra qualche minuto.</p>', 'Troppe richieste · Sinopia');
     try {
       return HtmlService.createHtmlOutput(_ocPaginaPreferenze_(params))
         .setTitle('Le tue preferenze privacy · Sinopia')
         .addMetaTag('viewport', 'width=device-width, initial-scale=1')
         .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
     } catch(errP) {
-      return HtmlService.createHtmlOutput('<h1>Errore</h1><p>Pagina non disponibile, riprova più tardi.</p>')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_('<h1>Errore</h1><p>Pagina non disponibile, riprova più tardi.</p>', 'Preferenze privacy · Sinopia');
     }
   }
 
@@ -1300,12 +1286,9 @@ function doGet(e) {
   if (params.action === 'confirmNl' && params.e && params.s) {
     try {
       var confirmResult = _handleConfirmNewsletter(params);
-      return HtmlService.createHtmlOutput(confirmResult)
-        .setTitle('Conferma iscrizione · Sinopia')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_(confirmResult, 'Conferma iscrizione · Sinopia');
     } catch(errC) {
-      return HtmlService.createHtmlOutput('<h1>Errore</h1><pre>' + escTok_(String(errC)) + '</pre>')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_('<h1>Errore</h1><pre>' + escTok_(String(errC)) + '</pre>', 'Conferma iscrizione · Sinopia');
     }
   }
 
@@ -1358,13 +1341,9 @@ function doGet(e) {
       var nlHtml44 = (params.confirm === '1')
         ? _executeApproveNewsletter_(params.approveNl, params.t)
         : _renderApproveNewsletterPage_(params.approveNl, params.t);
-      return HtmlService.createHtmlOutput(nlHtml44)
-        .setTitle('Approvazione invio — Osservatorio Culturale')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_(nlHtml44, 'Approvazione invio — Osservatorio Culturale');
     } catch(errNl) {
-      return HtmlService
-        .createHtmlOutput('<h1>Errore autorizzazione</h1><pre>' + escTok_(String(errNl)) + '</pre>')
-        .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+      return _ocPagina_('<h1>Errore autorizzazione</h1><pre>' + escTok_(String(errNl)) + '</pre>', 'Approvazione invio — Osservatorio Culturale');
     }
   }
 
@@ -1638,38 +1617,19 @@ function include(filename) {
 function _serveDigestReader(token) {
   try {
     var data = _getDigestByToken_(token);
-    var page = HtmlService.createHtmlOutputFromFile('DigestReader');
-    var html = page.getContent()
-      .replace('READER_DATA_PLACEHOLDER', JSON.stringify(data))
-      .replace('GAS_URL_PLACEHOLDER', ScriptApp.getService().getUrl());
-    page.setContent(html);
-    page.setTitle('Digest Osservatorio Culturale - ' + (data.destinatario || ''));
-    page.addMetaTag('viewport', 'width=device-width, initial-scale=1');
-    page.setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-    return page;
+    delete data.email; delete data.token;   // alla pagina non servono
+    // '<' come \u003c: un titolo con «</script>» non deve chiudere lo script
+    var json = JSON.stringify(data).replace(/</g, '\\u003c');
+    var html = HtmlService.createHtmlOutputFromFile('Digestreader').getContent()
+      .replace('READER_DATA_PLACEHOLDER', function () { return json; });
+    return _ocPagina_(html, 'Il tuo digest · Osservatorio Culturale');
   } catch(e) {
     Logger.log('_serveDigestReader error: ' + e.message);
-    var motivo = e.message || 'Errore sconosciuto';
-    var errHtml = '<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link non valido</title>'
-      + '<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#f8f7f4;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px}'
-      + '.box{background:#fff;border-radius:16px;padding:36px 32px;max-width:460px;width:100%;text-align:center;box-shadow:0 4px 24px rgba(0,0,0,.08)}'
-      + '.ico{font-size:48px;margin-bottom:16px}'
-      + 'h2{color:#A32D2D;font-size:20px;margin-bottom:10px}'
-      + 'p{color:#5a5a5a;font-size:14px;line-height:1.6;margin-bottom:20px}'
-      + '.detail{font-size:12px;color:#aaa;background:#f4f2ed;border-radius:8px;padding:10px 14px;margin-bottom:20px;text-align:left}'
-      + 'a.btn{display:inline-block;background:#0F2744;color:#fff;text-decoration:none;padding:11px 24px;border-radius:9px;font-size:14px;font-weight:600}'
-      + '</style></head><body>'
-      + '<div class="box">'
-      + '<div class="ico">&#128279;</div>'
-      + '<h2>Link non accessibile</h2>'
+    return _ocPagina_('<h1>Link non accessibile</h1>'
       + '<p>Il link del tuo digest personale non è più valido. I link hanno una durata di <strong>30 giorni</strong> e vengono rigenerati ad ogni nuovo invio.</p>'
-      + '<div class="detail">Motivo tecnico: ' + motivo + '</div>'
-      + '<a class="btn" href="mailto:sinopiaconsulting@gmail.com">Richiedi un nuovo digest</a>'
-      + '</div></body></html>';
-    var err = HtmlService.createHtmlOutput(errHtml);
-    err.setTitle('Link non valido — Osservatorio Culturale');
-    err.addMetaTag('viewport', 'width=device-width, initial-scale=1');
-    return err;
+      + '<div class="box">Motivo tecnico: ' + escTok_(e.message || 'Errore sconosciuto') + '</div>'
+      + '<a class="ocs-btn" href="mailto:sinopiaconsulting@gmail.com">Richiedi un nuovo digest</a>',
+      'Link non valido — Osservatorio Culturale');
   }
 }
 

@@ -11,7 +11,7 @@
  *   _executeApproveNewsletter_(draftId, token)     → esegue invio dopo conferma admin
  *
  * Helper privati:
- *   _approvePage_(css, inner)                       → wrapper HTML
+ *   _approvePage_(inner)                            → guscio comune (PagineServizio.js)
  *   _hEsc_(s)                                       → escape HTML
  * ================================================================
  */
@@ -24,18 +24,6 @@
 function _renderApproveNewsletterPage_(draftId, token) {
   var email = '';
   try { email = Session.getActiveUser().getEmail() || ''; } catch(e) { email = ''; }
-
-  var css = 'body{font-family:Inter,system-ui,sans-serif;background:#F4F4F6;margin:0;padding:40px 20px;color:#1D1D1F;}' +
-            '.card{max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:28px;box-shadow:0 4px 24px rgba(0,0,0,.06);}' +
-            'h1{font-size:20px;margin:0 0 8px;}' +
-            'p{font-size:14px;line-height:1.55;color:#3A3A3C;margin:8px 0;}' +
-            '.btn{display:inline-block;padding:12px 24px;border-radius:8px;background:#1D1D1F;color:#fff;text-decoration:none;font-weight:600;font-size:14px;margin-top:16px;}' +
-            '.btn.danger{background:#C0392B;}' +
-            '.box{background:#F7F7F9;padding:12px 14px;border-radius:8px;font-size:13px;color:#5A5A5E;margin:12px 0;}' +
-            '.err{background:#FBECEC;color:#8B1E1E;padding:12px 14px;border-radius:8px;}' +
-            '.ok{background:#E8F5EE;color:#1B7A3E;padding:12px 14px;border-radius:8px;}' +
-            '.warn{background:#FDF3E7;color:#8A4B10;border:1px solid #F0C98B;padding:12px 14px;border-radius:8px;font-size:13px;margin:12px 0;}' +
-            '.meta{font-size:12px;color:#8A8A8E;margin-top:14px;}';
 
   // v4.24.8 — NIENTE gate su Session.getActiveUser(): su deploy ANONIMO e' SEMPRE vuoto
   // e bloccava chiunque ("Accesso richiesto"), admin compreso. L'autorizzazione e' il
@@ -50,17 +38,17 @@ function _renderApproveNewsletterPage_(draftId, token) {
     if (json) draft = JSON.parse(json);
   } catch(e) {}
   if (!draft) {
-    return _approvePage_(css,
+    return _approvePage_(
       '<h1>Bozza non trovata</h1>' +
       '<div class="err">La bozza <code>' + _hEsc_(draftId) + '</code> non esiste o è scaduta.</div>');
   }
   if (!draft.authToken || draft.authToken !== token) {
-    return _approvePage_(css,
+    return _approvePage_(
       '<h1>Token non valido</h1>' +
       '<div class="err">Il link di approvazione non è valido o è già stato usato.</div>');
   }
   if (draft.stato === 'inviato') {
-    return _approvePage_(css,
+    return _approvePage_(
       '<h1>Già inviata</h1>' +
       '<div class="ok">Questa newsletter è già stata inviata a ' + (draft.sentTo||0) + ' destinatari.</div>');
   }
@@ -79,7 +67,7 @@ function _renderApproveNewsletterPage_(draftId, token) {
   } catch(eU) { _webUrl = ''; }
   var _confirmUrl = _webUrl + '?approveNl=' + encodeURIComponent(draftId) +
                     '&t=' + encodeURIComponent(token) + '&confirm=1';
-  var _confirmLink = '<a class="btn" target="_top" rel="noopener" href="' + _hEsc_(_confirmUrl) + '">✉️ Invia adesso</a>';
+  var _confirmLink = '<a class="ocs-btn" target="_top" rel="noopener" href="' + _hEsc_(_confirmUrl) + '">✉️ Invia adesso</a>';
 
   // v4.54.0 — SICUREZZA EDITORIALE: avviso se l'editoriale non è approvato.
   // Negli invii viene incluso solo l'editoriale approvato: qui l'admin conferma
@@ -113,7 +101,7 @@ function _renderApproveNewsletterPage_(draftId, token) {
     '<p class="meta">Richiesto da: ' + _hEsc_(draft.autore||'—') + ' · Approvato da: ' + _hEsc_(email || 'link Telegram autorizzato') + '</p>' +
     _confirmLink;
 
-  return _approvePage_(css, body);
+  return _approvePage_(body);
 }
 
 /**
@@ -121,28 +109,22 @@ function _renderApproveNewsletterPage_(draftId, token) {
  * Richiamata da doGet() quando params.approveNl && params.t && params.confirm.
  */
 function _executeApproveNewsletter_(draftId, token) {
-  var css = 'body{font-family:Inter,system-ui,sans-serif;background:#F4F4F6;margin:0;padding:40px 20px;color:#1D1D1F;}' +
-            '.card{max-width:560px;margin:0 auto;background:#fff;border-radius:14px;padding:28px;box-shadow:0 4px 24px rgba(0,0,0,.06);}' +
-            'h1{font-size:20px;margin:0 0 8px;}' +
-            '.ok{background:#E8F5EE;color:#1B7A3E;padding:12px 14px;border-radius:8px;font-size:14px;}' +
-            '.err{background:#FBECEC;color:#8B1E1E;padding:12px 14px;border-radius:8px;font-size:14px;}';
-
   var res = adminConfirmSendWithToken(draftId, token);
   // v4.24.14 — Gia inviata (doppio caricamento del link): pagina amichevole, nessun nuovo invio
   if (res && res.ok && res.alreadySent) {
-    return _approvePage_(css,
+    return _approvePage_(
       '<h1>Già inviata ✓</h1>' +
       '<div class="ok">Questa newsletter risulta già inviata a <b>' + (res.sent || 0) + '</b> destinatari' +
       (res.sentAt ? ' il ' + _hEsc_(String(res.sentAt).substring(0, 16).replace('T', ' ')) : '') +
       '. Nessun nuovo invio è stato eseguito.</div>');
   }
   if (res && res.error === 'invio_in_corso') {
-    return _approvePage_(css,
+    return _approvePage_(
       '<h1>Invio in corso…</h1>' +
       '<div class="box">La conferma è già stata ricevuta e l\'invio sta procedendo. Controlla lo Storico invii tra qualche istante.</div>');
   }
   if (!res || !res.ok) {
-    return _approvePage_(css,
+    return _approvePage_(
       '<h1>Errore invio</h1>' +
       '<div class="err">' + _hEsc_(res && res.error || 'errore_sconosciuto') + '</div>');
   }
@@ -154,12 +136,11 @@ function _executeApproveNewsletter_(draftId, token) {
   var warnHtml = (res.warn && res.warn.length)
     ? '<div class="err" style="margin-top:10px">⚠️ Nota: ' + _hEsc_(res.warn.join(' · ')) + '</div>'
     : '';
-  return _approvePage_(css, '<h1>Invio completato</h1><div class="ok">' + msg + '</div>' + warnHtml);
+  return _approvePage_('<h1>Invio completato</h1><div class="ok">' + msg + '</div>' + warnHtml);
 }
 
-function _approvePage_(css, inner) {
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' + css + '</style></head>' +
-         '<body><div class="card">' + inner + '</div></body></html>';
+function _approvePage_(inner) {
+  return _ocGuscio_(inner);
 }
 
 function _hEsc_(s) {

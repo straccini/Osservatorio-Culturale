@@ -318,6 +318,8 @@ function _ed_salvaBozza_(titolo, testo, brief) {
     newsAutorevoli: (brief.newsAutorevoli || []).length
   };
 
+  var ered = _ed_firmaFotoPrecedenti_(sh);   // firma e foto restano da un numero all'altro
+
   sh.appendRow([
     id,
     settimana,
@@ -329,8 +331,8 @@ function _ed_salvaBozza_(titolo, testo, brief) {
     '',             // approvato_da
     '',             // data_approvazione
     'Generato automaticamente',
-    '',             // firma
-    ''              // foto_url
+    ered.firma,
+    ered.foto
   ]);
 
   return { ok: true, id: id, settimana: settimana, titolo: titolo, parole: testo.split(/\s+/).length };
@@ -388,6 +390,65 @@ function _ed_rigaDelCiclo_(H, riga, rif) {
   });
 }
 
+/** Firma e foto più recenti: prima l'ultima riga, poi l'ultimo approvato che le ha. */
+function _ed_firmaFotoPrecedenti_(sh) {
+  var out = { firma: '', foto: '' };
+  try {
+    var vals = sh.getDataRange().getValues();
+    var H = vals[0], iStato = H.indexOf('stato'), col = { firma: H.indexOf('firma'), foto: H.indexOf('foto_url') };
+    Object.keys(col).forEach(function (k) {
+      if (col[k] < 0) return;
+      for (var r = vals.length - 1; r >= 1; r--) {
+        if (r !== vals.length - 1 && String(vals[r][iStato]) !== 'approvato') continue;
+        var v = String(vals[r][col[k]] || '').trim();
+        if (v) { out[k] = v; return; }
+      }
+    });
+  } catch (e) { Logger.log('[_ed_firmaFotoPrecedenti_] ' + e.message); }
+  return out;
+}
+
+/** Foto dell'ultimo editoriale approvato che ne ha una, o ''. */
+function _ed_ultimaFotoApprovata_() {
+  try {
+    var sh = _ed_ss_().getSheetByName(OC_EDITORIALI_SHEET);
+    if (!sh || sh.getLastRow() < 2) return '';
+    var vals = sh.getDataRange().getValues(), H = vals[0];
+    var iStato = H.indexOf('stato'), iFoto = H.indexOf('foto_url');
+    if (iFoto < 0) return '';
+    for (var r = vals.length - 1; r >= 1; r--) {
+      var v = String(vals[r][iFoto] || '').trim();
+      if (v && String(vals[r][iStato]) === 'approvato') return v;
+    }
+  } catch (e) { Logger.log('[_ed_ultimaFotoApprovata_] ' + e.message); }
+  return '';
+}
+
+/**
+ * UNICO risolutore della foto dell'editoriale, in quest'ordine: foto caricata →
+ * ScriptProperty OC_EDITORIALE_FOTO_DEFAULT → ultima foto di un editoriale
+ * approvato → immagine della notizia in evidenza. Solo indirizzi già presenti nei
+ * dati: se non ce n'è nessuno ritorna '' (mai immagini inventate).
+ * @param {string} foto foto dell'editoriale (può essere vuota)
+ * @param {string=} imgEvidenza immagine dell'evidenza già nota al chiamante
+ */
+function _ed_risolviFoto_(foto, imgEvidenza) {
+  function ok(u) { u = String(u == null ? '' : u).trim(); return /^(https?:\/\/|data:image\/)/i.test(u) ? u : ''; }
+  var u = ok(foto);
+  if (u) return u;
+  try { u = ok(PropertiesService.getScriptProperties().getProperty('OC_EDITORIALE_FOTO_DEFAULT')); } catch (e) {}
+  if (u) return u;
+  u = ok(_ed_ultimaFotoApprovata_());
+  if (u) return u;
+  u = ok(imgEvidenza);
+  if (u) return u;
+  try {
+    var ev = (typeof getTrendInEvidenza === 'function') ? getTrendInEvidenza() : null;
+    u = ok(ev && ev.ogImage);
+  } catch (e2) {}
+  return u;
+}
+
 /** Ultimo editoriale approvato che soddisfa il filtro (facoltativo), o null. */
 function _ed_ultimoApprovato_(filtro) {
   try {
@@ -407,12 +468,18 @@ function _ed_ultimoApprovato_(filtro) {
     for (var r = vals.length - 1; r >= 1; r--) {
       if (String(vals[r][iStato]) !== 'approvato') continue;
       if (filtro && !filtro(H, vals[r])) continue;
+      var foto = _ed_risolviFoto_(iFoto >= 0 ? vals[r][iFoto] : '');
+      var iAppr = H.indexOf('data_approvazione'), iGen = H.indexOf('data_generazione');
+      var quando = (iAppr >= 0 && vals[r][iAppr]) || (iGen >= 0 && vals[r][iGen]) || '';
       return {
         titolo: String(vals[r][iTitolo] || ''),
         testo: String(vals[r][iTesto] || ''),
         settimana: String(vals[r][iSett] || ''),
         firma: iFirma >= 0 ? String(vals[r][iFirma] || '') : '',
-        foto: iFoto >= 0 ? String(vals[r][iFoto] || '') : ''
+        foto: foto,
+        fotoUrl: foto,
+        data: (quando && typeof quando.toISOString === 'function') ? quando.toISOString() : String(quando),
+        delCiclo: _ed_rigaDelCiclo_(H, vals[r], new Date())
       };
     }
     return null;
@@ -426,7 +493,8 @@ function _ed_ultimoApprovato_(filtro) {
  * Ultimo editoriale approvato, di qualunque settimana. Per la sola LETTURA
  * nell'app (home, link "Continua a leggere" delle email già spedite).
  * Gli invii usano getEditorialeSettimana_.
- * @return {Object|null} {titolo, testo, settimana, firma, foto} o null
+ * @return {Object|null} {titolo, testo, settimana, firma, foto, fotoUrl, data, delCiclo} o null
+ *   (delCiclo: falso se è di un ciclo precedente; foto e fotoUrl passano dal risolutore _ed_risolviFoto_)
  */
 function getEditorialeCorrente() {
   return _ed_ultimoApprovato_();
@@ -483,7 +551,11 @@ function editorialeSalvaRevisione(payload, token) {
       var riga = H.map(function () { return ''; });
       var valori = { id: 'ED' + Date.now(), settimana: _ed_isoWeek_(), data_generazione: new Date().toISOString(),
                      stato: 'bozza', note: 'Scritto a mano',
-                     titolo: String(vals[r][iTit] || ''), testo: String(vals[r][iTesto] || '') };
+                     titolo: String(vals[r][iTit] || ''), testo: String(vals[r][iTesto] || ''),
+                     firma: String(vals[r][iFirma] || ''), foto_url: String(vals[r][iFoto] || '') };
+      var ered = _ed_firmaFotoPrecedenti_(sh);
+      if (!valori.firma) valori.firma = ered.firma;
+      if (!valori.foto_url) valori.foto_url = ered.foto;
       Object.keys(valori).forEach(function (k) { var i = H.indexOf(k); if (i >= 0) riga[i] = valori[k]; });
       sh.appendRow(riga);
       r = vals.length;
@@ -799,8 +871,8 @@ function getEditorialiLista(opts) {
     if (!sh || sh.getLastRow() < 2) return { ok: true, lista: [] };
     var vals = sh.getDataRange().getValues();
     var H = vals[0];
-    var iId = H.indexOf('ID'), iTit = H.indexOf('titolo'), iSett = H.indexOf('settimana');
-    var iStato = H.indexOf('stato'), iFirma = H.indexOf('firma'), iData = H.indexOf('DataGenerazione');
+    var iId = H.indexOf('id'), iTit = H.indexOf('titolo'), iSett = H.indexOf('settimana');
+    var iStato = H.indexOf('stato'), iFirma = H.indexOf('firma'), iData = H.indexOf('data_generazione');
     var limit = Math.min(Number(opts.limit) || 20, 50);
     var lista = [];
     for (var r = vals.length - 1; r >= 1 && lista.length < limit; r--) {
@@ -810,7 +882,7 @@ function getEditorialiLista(opts) {
         titolo: String(vals[r][iTit] || '').substring(0, 80),
         stato: String(vals[r][iStato] || ''),
         firma: iFirma >= 0 ? String(vals[r][iFirma] || '') : '',
-        dataGenerazione: iData >= 0 ? String(vals[r][iData] || '').substring(0, 16) : '',
+        dataGenerazione: iData >= 0 && vals[r][iData] ? String(typeof vals[r][iData].toISOString === 'function' ? vals[r][iData].toISOString() : vals[r][iData]).substring(0, 16) : '',
         riga: r + 1
       });
     }
@@ -834,7 +906,7 @@ function ripristinaEditoriale(editorialeId, token) {
     if (sh.getLastRow() < 2) return { ok: false, error: 'Foglio editoriali vuoto' };
     var vals = sh.getDataRange().getValues();
     var H = vals[0];
-    var iId = H.indexOf('ID');
+    var iId = H.indexOf('id');
     var source = null;
     for (var r = 1; r < vals.length; r++) {
       if (String(vals[r][iId]) === editorialeId) { source = vals[r]; break; }
@@ -842,7 +914,7 @@ function ripristinaEditoriale(editorialeId, token) {
     if (!source) return { ok: false, error: 'Editoriale ' + editorialeId + ' non trovato' };
 
     var iTit = H.indexOf('titolo'), iTesto = H.indexOf('testo'), iFirma = H.indexOf('firma');
-    var iFoto = H.indexOf('foto_url'), iPilastri = H.indexOf('pilastri');
+    var iFoto = H.indexOf('foto_url'), iPilastri = H.indexOf('pilastri_json');
 
     // Crea nuova riga come bozza con i contenuti ripristinati
     var newId = 'ED' + Date.now();

@@ -24,9 +24,9 @@
     <div class="hv5-edito-shade"></div>
     <div class="hv5-edito-txt">
       <div class="hv5-k">L&rsquo;editoriale della settimana</div>
-      <h1 class="hv5-edito-h1" id="homeEditTitolo">&nbsp;</h1>
+      <h1 class="hv5-edito-h1" id="homeEditTitolo" onclick="OC.go('editoriale')" style="cursor:pointer">&nbsp;</h1>
       <div class="hv5-edito-inc" id="homeEditTesto"></div>
-      <div class="hv5-sig" role="link" tabindex="0" onclick="try{HV5.apriEditoriale()}catch(e){}">Leggi l&rsquo;editoriale &rarr;</div>
+      <div class="hv5-sig" role="link" tabindex="0" onclick="try{OC.go('editoriale')}catch(e){}">Leggi l&rsquo;editoriale &rarr;</div>
     </div>
   </section>
 
@@ -35,9 +35,9 @@
     <div class="hv5-trend-img" id="hv5TrendImg" aria-hidden="true"></div>
     <div class="hv5-trend-body">
       <div class="hv5-trend-k">La notizia della settimana</div>
-      <h2 class="hv5-trend-t" id="hv5TrendTit"></h2>
+      <h2 class="hv5-trend-t" id="hv5TrendTit" onclick="OC.go('notizia')" style="cursor:pointer"></h2>
       <div class="hv5-trend-meta" id="hv5TrendMeta"></div>
-      <a class="hv5-trend-cta" id="hv5TrendLink" href="#" target="_blank" rel="noopener">Leggi la notizia &rarr;</a>
+      <a class="hv5-trend-cta" role="link" tabindex="0" style="cursor:pointer" onclick="try{OC.go('notizia')}catch(e){}">Leggi la notizia &rarr;</a>
     </div>
   </section>
 
@@ -417,8 +417,6 @@
       var trunc = full.length>240 ? full.substring(0,240).replace(/\s+\S*$/,'')+'…' : full;
       if (txt) txt.textContent = trunc;
       if (bg && ed.foto){ bg.style.backgroundImage = 'url("'+String(ed.foto).replace(/"/g,'&quot;')+'")'; bg.style.backgroundColor='#2a0d05'; }
-      window._approfondimentoData = { titolo: ed.titolo, testo: full };
-      if (window._edApriBoot){ window._edApriBoot=false; setTimeout(function(){ try{OC._apriApprofondimento();}catch(e){} },350); }
     }).withFailureHandler(function(e){ console.warn('HV5 editoriale', e); box.hidden = true; }).getEditorialeCorrente();
   }
 
@@ -440,14 +438,13 @@
     if (!box || typeof google==='undefined' || !google.script) return;
     google.script.run.withSuccessHandler(function(ev){
       if (!ev || !ev.titolo){ box.hidden = true; return; }
-      var tit=el('hv5TrendTit'), meta=el('hv5TrendMeta'), lnk=el('hv5TrendLink'), img=el('hv5TrendImg');
+      var tit=el('hv5TrendTit'), meta=el('hv5TrendMeta'), img=el('hv5TrendImg');
       if (tit) tit.textContent = ev.titolo;
       if (meta){
         var bits=[]; if(ev.fonte) bits.push(ev.fonte);
         try{ if(ev.dataPubblicazione){ var dd=new Date(ev.dataPubblicazione); if(!isNaN(dd.getTime())) bits.push(dd.toLocaleDateString('it-IT',{day:'numeric',month:'long'})); } }catch(_){}
         meta.textContent = bits.join(' \u00b7 ');
       }
-      if (lnk){ if(ev.url){ lnk.href=ev.url; lnk.style.display=''; } else { lnk.style.display='none'; } }
       if (img && ev.ogImage){ img.style.backgroundImage='url("'+String(ev.ogImage).replace(/"/g,'&quot;')+'")'; img.style.backgroundColor='#2a0d05'; }
       _pronto(box);
     }).withFailureHandler(function(e){ console.warn('HV5 trend', e); box.hidden=true; }).getTrendInEvidenza();
@@ -532,19 +529,6 @@
     errore: function(){
       ['homeEditoriale','hv5Trend'].forEach(function(id){ var b=el(id); if(b) b.hidden=true; });
       var sk=document.querySelectorAll('#hv5Root .hv5-sk'); for(var i=0;i<sk.length;i++) sk[i].parentNode.removeChild(sk[i]);
-    },
-    apriEditoriale: function(){
-      function show(ed){
-        var ov=document.getElementById('oc-edito-overlay');
-        if (!ed || !ed.testo){ if(window.showToast) window.showToast('Editoriale non ancora disponibile', 'info'); return; }
-        var t=document.getElementById('ocEditoTit'), m=document.getElementById('ocEditoMeta'), b=document.getElementById('ocEditoBody');
-        if(t) t.textContent = ed.titolo || 'Editoriale della settimana';
-        if(m){ var meta=[]; if(ed.firma) meta.push('di '+ed.firma); if(ed.settimana) meta.push(ed.settimana); m.textContent = meta.join('  \u00b7  '); }
-        if(b){ b.innerHTML=''; String(ed.testo).split(/\n+/).forEach(function(par){ par=par.trim(); if(par){ var p=document.createElement('p'); p.textContent=par; b.appendChild(p); } }); }
-        if(ov){ ov.hidden=false; ov.style.display='flex'; try{ ov.scrollTop=0; }catch(e){} }
-      }
-      if (typeof google==='undefined' || !google.script){ if(window._approfondimentoData) show(window._approfondimentoData); return; }
-      google.script.run.withSuccessHandler(show).withFailureHandler(function(){ if(window._approfondimentoData) show(window._approfondimentoData); }).getEditorialeCorrente();
     },
     bandi: function(list){ try { renderBandi(list); } catch(e){ console.warn('HV5 bandi', e); } },
     libri: function(list){ try { renderLibri(list); } catch(e){ console.warn('HV5 libri', e); } }

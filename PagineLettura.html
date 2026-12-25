@@ -1,0 +1,273 @@
+<!-- Pagine di lettura: editoriale della settimana e notizia in evidenza, con la grafica di OCS news.
+     Incluso da Index.html dentro l'area delle pagine. go('editoriale') / go('notizia') chiamano OC_LETT. -->
+<style>
+/* Solo token V5 (con ripiego per la shell classica): angoli vivi, niente ombre, filetti da 1px */
+.lett{--l-serif:var(--font-serif,Georgia,serif);--l-ui:var(--font-ui,Inter,sans-serif);--l-marchio:var(--font-display,'Inter Tight',Inter,sans-serif)}
+.lett-in{max-width:1080px;margin:0 auto;padding:28px var(--gutter,24px) 72px;box-sizing:border-box;color:var(--ink)}
+.lett-indietro{display:inline-block;margin:0 0 18px;padding:4px 0;border:0;background:none;color:var(--ink-3);font:600 11px/1.4 var(--l-ui);letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+.lett-indietro:hover{color:var(--accent)}
+.lett-testata{display:flex;align-items:baseline;justify-content:space-between;gap:8px 24px;flex-wrap:wrap;border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);padding:12px 0}
+.lett-marchio{font:800 26px/1 var(--l-marchio);letter-spacing:-.04em;word-spacing:.08em;color:var(--ink);white-space:nowrap}
+.lett-marchio em{font-style:normal;color:var(--accent)}
+.lett-rubrica{font:700 11px/1.3 var(--l-ui);letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+.lett-quando{font:500 12px/1.3 var(--l-ui);color:var(--ink-3)}
+.lett h1.lett-tit{margin:34px 0 0;max-width:20ch;font:500 clamp(32px,5.4vw,60px)/1.06 var(--l-serif);letter-spacing:-.015em;color:var(--ink);text-wrap:balance;overflow-wrap:break-word}
+.lett-firma{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin:18px 0 0;font:500 13px/1.4 var(--l-ui);color:var(--ink-3)}
+.lett-firma b{font-weight:600;color:var(--ink)}
+.lett-firma button{border:0;background:none;padding:0;font:600 13px/1.4 var(--l-ui);color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lett-firma [hidden]{display:none}
+.lett-foto{margin:28px 0 0;aspect-ratio:16/8.5;background:var(--rule);overflow:hidden}
+.lett-foto img{display:block;width:100%;height:100%;object-fit:cover}
+/* copertina tipografica: quando la foto manca o non si carica */
+.lett-cop{container-type:inline-size;box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(18px,4vw,44px);background:#141210;color:#FBFAF7;border:1px solid var(--rule-2)}
+.lett-cop b{font:800 clamp(40px,13cqw,140px)/.9 var(--l-marchio);letter-spacing:-.05em;word-spacing:.08em}
+.lett-cop span{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;border-top:1px solid rgba(251,250,247,.4);padding-top:12px;font:700 11px/1.4 var(--l-ui);letter-spacing:.18em;text-transform:uppercase}
+.lett-corpo{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:48px 56px;align-items:start;margin-top:40px}
+.lett-testo{max-width:66ch;min-width:0;font:400 19px/1.72 var(--l-serif);color:var(--ink-2);overflow-wrap:break-word}
+.lett-testo p{margin:0 0 1.05em}
+.lett-testo p.lett-capo::first-letter{float:left;margin:.06em .12em 0 0;font:600 3.7em/.82 var(--l-serif);color:var(--accent)}
+.lett-segno{display:block;margin:4px 0 22px;padding:8px 0;border-top:1px solid var(--accent);border-bottom:1px solid var(--accent);font:700 11px/1.3 var(--l-ui);letter-spacing:.16em;text-transform:uppercase;color:var(--accent);scroll-margin-top:120px}
+.lett-chiusa{margin:28px 0 0;padding-top:14px;border-top:1px solid var(--ink);font:italic 400 17px/1.5 var(--l-serif);color:var(--ink-3)}
+.lett-lato{border-top:1px solid var(--ink);padding-top:14px;position:sticky;top:20px}
+.lett-lato h2{margin:0 0 12px;font:700 11px/1.3 var(--l-ui);letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}
+.lett-lato p{margin:0 0 14px;font:14px/1.55 var(--l-ui);color:var(--ink-2)}
+.lett-lato .gio-mini{max-width:270px;margin:0 0 12px}
+.lett-azioni{display:grid;gap:8px}
+.lett .gio-btn{min-height:var(--ctl-h-lg,44px);box-sizing:border-box}
+.lett-sommario{max-width:66ch}
+.lett-fonte{margin:28px 0 0}
+.lett-nota{margin:12px 0 0;font:13px/1.55 var(--l-ui);color:var(--ink-3)}
+.lett-vuoto{margin-top:36px;padding:48px 0;border-bottom:1px solid var(--rule);text-align:center}
+.lett-vuoto h1{margin:0 0 10px;font:500 clamp(24px,3.4vw,34px)/1.2 var(--l-serif);color:var(--ink)}
+.lett-vuoto p{margin:0 auto 22px;max-width:52ch;font:15px/1.6 var(--l-ui);color:var(--ink-2)}
+.lett-vuoto .gio-btn{margin:0 4px 8px}
+.lett-sk i{display:block;height:16px;margin:16px 0;background:var(--rule)}
+.lett-sk i:first-child{height:48px;width:70%;margin-top:34px}
+.lett-sk i:nth-child(2){height:auto;aspect-ratio:16/8.5}
+.lett-sk i:last-child{width:58%}
+.lett button:focus-visible,.lett a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:980px){
+  .lett-corpo{grid-template-columns:minmax(0,1fr)}
+  .lett-lato{position:static;max-width:66ch}
+}
+@media (max-width:600px){
+  .lett-in{padding:18px var(--gutter,14px) 56px}
+  .lett-foto{aspect-ratio:4/3;margin-left:calc(-1 * var(--gutter,14px));margin-right:calc(-1 * var(--gutter,14px))}
+  .lett-testo{font-size:18px;line-height:1.66}
+  .lett-marchio{font-size:22px}
+}
+</style>
+
+<section class="page lett" id="page-editoriale">
+  <div class="lett-in">
+    <button type="button" class="lett-indietro" onclick="OC.go('home')">&larr; Home</button>
+    <!-- contenitore fisso: CommentiV5.html lo osserva per aggiungere i commenti sotto il testo (ocEditoBody) -->
+    <div id="oc-edito-overlay"><div id="lettEditoriale" aria-live="polite"></div></div>
+  </div>
+</section>
+
+<section class="page lett" id="page-notizia">
+  <div class="lett-in">
+    <button type="button" class="lett-indietro" onclick="OC.go('home')">&larr; Home</button>
+    <div id="lettNotizia" aria-live="polite"></div>
+  </div>
+</section>
+
+<script>
+(function () {
+  var MARCHIO = '<span class="lett-marchio">OCS <em>news</em></span>';
+  var st = { ed: null, edFirma: '', ev: null, evFirma: '', giro: { ed: 0, ev: 0 }, riv: null, rivTok: null, rivGiro: 0 };
+  function h(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  function web(u) { u = String(u || '').trim(); return /^https?:\/\//i.test(u) ? u : ''; }
+  function foto(u) { u = String(u || '').trim(); return /^(https?:\/\/|data:image\/(jpe?g|png|webp|gif);base64,)/i.test(u) ? u : ''; }
+  function el(id) { return document.getElementById(id); }
+  function gas() { return typeof google !== 'undefined' && google.script && google.script.run; }
+  function tok() { return (window.OC_SESSION && window.OC_SESSION.token) || null; }
+  function dataIt(v) {
+    if (!v) return '';
+    var m = String(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    var d = m ? new Date(+m[3], +m[2] - 1, +m[1]) : new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T12:00:00' : v);
+    return isNaN(d.getTime()) ? '' : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function settimana(v) {
+    var m = String(v || '').match(/^(\d{4})-?W(\d{1,2})$/i);
+    return m ? 'Settimana ' + Number(m[2]) + ', ' + m[1] : String(v || '');
+  }
+  function testata(rubrica, quando) {
+    return '<header class="lett-testata">' + MARCHIO + '<span class="lett-rubrica">' + h(rubrica) + '</span><span class="lett-quando">' + h(quando) + '</span></header>';
+  }
+  function copertina(rubrica, sotto) {
+    return '<div class="lett-cop" role="img" aria-label="Copertina OCS news: ' + h(rubrica) + '"><b>OCS news</b><span><i style="font-style:normal">' + h(rubrica) + '</i><i style="font-style:normal">' + h(sotto) + '</i></span></div>';
+  }
+  function immagine(url, rubrica, sotto) {
+    var u = foto(url);
+    return '<figure class="lett-foto" style="margin-bottom:0" data-rub="' + h(rubrica) + '" data-sotto="' + h(sotto) + '">'
+      + (u ? '<img src="' + h(u) + '" alt="" referrerpolicy="no-referrer" onerror="OC_LETT._senzaFoto(this)">' : copertina(rubrica, sotto)) + '</figure>';
+  }
+  function scheletro() { return '<div class="lett-sk" aria-busy="true"><i></i><i></i><i></i><i></i><i></i></div>'; }
+  function vuoto(titolo, testo, azioni) {
+    return '<div class="lett-vuoto"><h1>' + h(titolo) + '</h1><p>' + h(testo) + '</p>' + azioni + '</div>';
+  }
+  function bottone(testo, js, primario) {
+    return '<button type="button" class="gio-btn' + (primario ? ' gio-btn--primary' : '') + '" onclick="' + js + '">' + testo + '</button>';
+  }
+  var ALTRE = '<button type="button" class="gio-btn" onclick="OC.go(\'news\')">Tutte le notizie</button><button type="button" class="gio-btn" onclick="OC.go(\'giornale\')">Vai a OCS news</button>';
+
+  // ---------------------------------------------------- la rivista (colonna) --
+  function rivistaHtml() {
+    var r = st.riv;
+    if (!gas() || !tok()) return '<p>La rivista si sfoglia e si scarica da registrati: è gratuito.</p><div class="lett-azioni">' + bottone('Accedi o registrati', 'OC.openRegistrationModal()', true) + '</div>';
+    if (!r) return '<p role="status">Cerco l\'ultimo numero…</p>';
+    if (r.errore) return '<p>In questo momento non riesco a raggiungere l\'archivio della rivista.</p><div class="lett-azioni">' + bottone('Riprova', 'OC_LETT.riprovaRivista()') + '</div>';
+    if (r.vietato) return '<p>La sessione non è più valida: accedi di nuovo per sfogliare e scaricare la rivista.</p><div class="lett-azioni">' + bottone('Accedi', 'OC.openRegistrationModal()', true) + '</div>';
+    if (!r.attiva) return '<p>OCS news non è ancora attivo per il tuo account.</p>';
+    var u = (r.numeri || [])[0];
+    if (!u) return '<p>Il primo numero non è ancora uscito: la rivista esce il lunedì.</p>';
+    var c = r.copertina && r.copertina.data === u.data ? r.copertina : null, quando = dataIt(u.data) || u.data;
+    var tit = (c && c.titolo) || 'Le notizie della settimana', pdf = web(u.pdfUrl), img = c ? web(c.foto) : '';
+    var apri = 'OC_GIO.apriArch(\'' + h(u.data) + '\')';
+    return '<button type="button" class="gio-mini" onclick="' + apri + '" aria-label="Sfoglia il numero del ' + h(quando) + '"><span class="gio-mini-in">'
+      + (img ? '<img src="' + h(img) + '" alt="" referrerpolicy="no-referrer" onerror="this.remove()">' : '')
+      + '<span class="gio-mini-x"><span class="gio-w">OCS <em>news</em></span><span class="t">' + h(tit.length > 90 ? tit.slice(0, 89) + '…' : tit) + '</span></span></span></button>'
+      + '<p>Il numero del ' + h(quando) + '</p><div class="lett-azioni">' + bottone('Sfoglia l\'ultimo numero', apri, true)
+      + (pdf ? '<a class="gio-btn" href="' + h(pdf) + '" target="_blank" rel="noopener">Scarica il PDF</a>' : '')
+      + '</div>' + (pdf ? '' : '<p class="lett-nota">Il PDF di questo numero non è ancora disponibile.</p>');
+  }
+  function disegnaRivista() {
+    var box = document.querySelectorAll('.lett [data-rivista]');
+    for (var i = 0; i < box.length; i++) box[i].innerHTML = rivistaHtml();
+  }
+  function caricaRivista(forza) {
+    var t = tok();
+    if (!forza && st.rivTok === t && st.riv && !st.riv.errore) { disegnaRivista(); return; }
+    var giro = ++st.rivGiro; st.rivTok = t; st.riv = null; disegnaRivista();
+    if (!gas() || !t) return;
+    function esito(r) { if (giro !== st.rivGiro) return; st.riv = r; disegnaRivista(); }
+    google.script.run.withSuccessHandler(function (r) {
+      if (r && r.ok) esito(r); else esito(r && r.error === 'forbidden' ? { vietato: true } : { errore: true });
+    }).withFailureHandler(function () { esito({ errore: true }); }).giornaleArchivioLista(t);
+  }
+  function lato() { return '<aside class="lett-lato" aria-label="La rivista OCS news"><h2>La rivista</h2><div data-rivista></div></aside>'; }
+
+  // ---------------------------------------------------------------- editoriale --
+  /** Paragrafi con il segno «continui a leggere da qui»: `segno` è l'offset in caratteri nel testo originale. */
+  function paragrafi(testo, segno) {
+    var out = [], re = /[^\n]+/g, m, primo = true, messo = !segno;
+    var SEGNO = '<span class="lett-segno" id="lettSegno">&#9656; continui a leggere da qui</span>';
+    function p(s) {
+      s = s.trim(); if (!s) return;
+      out.push('<p' + (primo ? ' class="lett-capo"' : '') + '>' + h(s) + '</p>'); primo = false;
+    }
+    while ((m = re.exec(testo))) {
+      var s = m[0], da = m.index;
+      if (/^\s*tempo di lettura:?\s*\d+\s*(minut[oi]|min\.?)\s*$/i.test(s)) continue;
+      if (!messo && segno < da + s.length) {
+        var k = Math.max(0, segno - da);
+        p(s.slice(0, k)); out.push(SEGNO); p(s.slice(k)); messo = true;
+      } else p(s);
+    }
+    return out.join('');
+  }
+  function disegnaEditoriale() {
+    var box = el('lettEditoriale'), ed = st.ed;
+    if (!ed || !ed.testo) {
+      box.innerHTML = testata('L\'editoriale', '') + vuoto('L\'editoriale è in preparazione', 'Non c\'è ancora un editoriale pubblicato. Nel frattempo trovi le notizie della settimana.', ALTRE);
+      return;
+    }
+    var testo = String(ed.testo), vecchio = ed.delCiclo === false;
+    var quando = vecchio ? (dataIt(ed.data) || settimana(ed.settimana)) : settimana(ed.settimana);
+    var rubrica = vecchio ? 'L\'editoriale' : 'L\'editoriale della settimana';
+    var segno = (window._edSegnoDa > 0 && window._edSegnoDa < testo.length) ? window._edSegnoDa : 0;
+    window._edSegnoDa = 0;   // solo alla prima apertura
+    var minuti = Math.max(1, Math.round(testo.split(/\s+/).length / 220));
+    var firma = String(ed.firma || '').trim().replace(/^di\s+/i, '');
+    // id ocEditoTit / ocEditoBody: agganci dei commenti (CommentiV5.html)
+    box.innerHTML = '<article>' + testata(rubrica, quando)
+      + '<h1 class="lett-tit" id="ocEditoTit">' + h(ed.titolo || rubrica) + '</h1>'
+      + '<p class="lett-firma">' + (firma ? '<span>di <b>' + h(firma) + '</b></span>' : '') + '<span>' + minuti + (minuti === 1 ? ' minuto' : ' minuti') + ' di lettura</span>'
+      + '<button type="button" data-revisiona onclick="OC_LETT.revisiona()" hidden>Revisiona</button></p>'
+      + immagine(ed.fotoUrl || ed.foto, 'L\'editoriale', quando)
+      + '<div class="lett-corpo"><div><div class="lett-testo" id="ocEditoBody">' + paragrafi(testo, segno) + '</div>'
+      + (firma ? '<p class="lett-chiusa">' + h(firma) + '</p>' : '') + '</div>' + lato() + '</div></article>';
+    redazione();
+    el('oc-edito-overlay').setAttribute('style', '');
+    caricaRivista(false);
+    commenti(0);
+    if (segno) setTimeout(function () { var s = el('lettSegno'); if (s) try { s.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} }, 300);
+  }
+  /** I commenti partono quando cambia lo stato dell'articolo: se arrivano dopo la pagina, lo segnalo di nuovo. */
+  function commenti(giri) {
+    clearTimeout(st.comT);
+    st.comT = setTimeout(function () {
+      var a = el('oc-edito-overlay'), m = el('comEditoMount');
+      if (!el('ocEditoBody') || (m && m.innerHTML)) return;
+      if (window._comOn) a.setAttribute('style', '');
+      if (giri < 8) commenti(giri + 1);
+    }, 800);
+  }
+  /** Il salvataggio della revisione è riservato agli admin (editorialeSalvaRevisione). */
+  function redazione() {
+    var b = document.querySelectorAll('.lett [data-revisiona]');
+    for (var i = 0; i < b.length; i++) b[i].hidden = !window._ocAdmin;
+  }
+
+  // ------------------------------------------------------------------ notizia --
+  function disegnaNotizia() {
+    var box = el('lettNotizia'), ev = st.ev;
+    if (!ev || !ev.titolo) {
+      box.innerHTML = testata('La notizia della settimana', '') + vuoto('Nessuna notizia in evidenza', 'Questa settimana la redazione non ha ancora scelto la notizia. Le trovi tutte nella sezione News.', ALTRE);
+      return;
+    }
+    var url = web(ev.url), quando = dataIt(ev.dataPubblicazione), somm = String(ev.sommario || '').trim();
+    box.innerHTML = '<article>' + testata('La notizia della settimana', quando)
+      + '<h1 class="lett-tit">' + h(ev.titolo) + '</h1>'
+      + (ev.fonte ? '<p class="lett-firma"><span>Fonte: <b>' + h(ev.fonte) + '</b></span></p>' : '')
+      + immagine(ev.ogImage, 'La notizia della settimana', ev.fonte || quando)
+      + '<div class="lett-corpo"><div class="lett-sommario">'
+      + (somm ? '<div class="lett-testo">' + paragrafi(somm, 0) + '</div>' : '<p class="lett-nota">Il sommario non è disponibile: la notizia completa è sul sito della fonte.</p>')
+      + (url ? '<p class="lett-fonte"><a class="gio-btn gio-btn--primary" href="' + h(url) + '" target="_blank" rel="noopener">Leggi alla fonte &rarr;</a></p>'
+        + '<p class="lett-nota">Il sommario è un aiuto alla lettura: per il testo vale sempre la fonte originale.</p>' : '')
+      + '</div>' + lato() + '</div></article>';
+    caricaRivista(false);
+  }
+
+  /** Mostra subito quello che ha già, poi aggiorna solo se il server dà qualcosa di diverso. */
+  function carica(chiave, boxId, rubrica, funzione, disegna) {
+    var box = el(boxId); if (!box) return;
+    var giro = ++st.giro[chiave], firmaK = chiave + 'Firma';
+    if (st[chiave]) disegna(); else box.innerHTML = scheletro();
+    function errore() {
+      if (giro !== st.giro[chiave] || st[chiave]) return;
+      box.innerHTML = testata(rubrica, '') + vuoto('Pagina non disponibile', 'Non è stato possibile caricare il contenuto. Controlla la connessione e riprova.',
+        bottone('Riprova', 'OC_LETT.' + (chiave === 'ed' ? 'editoriale' : 'notizia') + '()', true));
+    }
+    if (!gas()) { errore(); return; }
+    var run = google.script.run.withSuccessHandler(function (r) {
+      if (giro !== st.giro[chiave]) return;
+      var f = JSON.stringify(r || null);
+      if (st[chiave] && f === st[firmaK]) return;
+      st[chiave] = r || null; st[firmaK] = f; disegna();
+    }).withFailureHandler(errore);
+    run[funzione]();
+  }
+
+  window.OC_LETT = {
+    editoriale: function () { carica('ed', 'lettEditoriale', 'L\'editoriale', 'getEditorialeCorrente', disegnaEditoriale); },
+    notizia: function () { carica('ev', 'lettNotizia', 'La notizia della settimana', 'getTrendInEvidenza', disegnaNotizia); },
+    /** Dopo login, registrazione o cambio di ruolo. */
+    aggiorna: function () {
+      redazione();
+      if (document.querySelector('.lett.active [data-rivista]')) caricaRivista(false);
+    },
+    riprovaRivista: function () { caricaRivista(true); },
+    revisiona: function () {
+      OC.go('digest');
+      try { OC._switchDigestTab('approfondimento'); OC._loadEditoriale(); } catch (e) {}
+    },
+    _senzaFoto: function (img) {
+      var f = img.parentNode;
+      f.innerHTML = copertina(f.getAttribute('data-rub'), f.getAttribute('data-sotto'));
+    }
+  };
+})();
+</script>

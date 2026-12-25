@@ -22,7 +22,7 @@
 .gio-ult{display:grid;grid-template-columns:minmax(240px,380px) minmax(0,1fr);gap:24px 48px;align-items:start}
 /* Copertina in miniatura: la stessa della rivista, in scala sulla propria larghezza */
 .gio-mini{display:block;width:100%;padding:0;border:0;border-radius:0;background:none;text-align:left;cursor:pointer}
-.gio-mini-in{container-type:inline-size;position:relative;display:block;aspect-ratio:1/1.38;overflow:hidden;background:#141210;color:#FBFAF7}
+.gio-mini-in{container-type:inline-size;position:relative;display:block;aspect-ratio:1/1.38;overflow:hidden;background:#141210;color:#FBFAF7;outline:1px solid var(--rule-2);outline-offset:-1px}
 .gio-mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .6s cubic-bezier(.16,1,.3,1)}
 .gio-mini:hover img{transform:scale(1.03)}
 .gio-mini-x{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:6.5cqw 7cqw;background:linear-gradient(180deg,rgba(20,18,16,.72) 0%,rgba(20,18,16,.15) 36%,rgba(20,18,16,.4) 55%,rgba(20,18,16,.92) 100%)}
@@ -148,6 +148,19 @@
 .gio-pod .d{grid-column:2;grid-row:1;font:500 12px/1.4 var(--font-ui);font-variant-numeric:tabular-nums;color:var(--ink-2);white-space:nowrap}
 .is-bassa .gio-legge h2{font-size:36px;margin:12px 0 16px}
 .is-bassa .gio-sez+.gio-sez{margin-top:18px}
+/* Editoriale: facciate dedicate, testo completo */
+.gio-ed .gio-ed-k{flex:none;margin-top:4px;padding-top:9px;border-top:6px solid var(--accent);font:600 12px/1.4 var(--font-ui);color:var(--accent)}
+.gio-ed h2{margin:8px 0 0}
+.gio-ed h2.segue{font-size:20px}
+.gio-page .gio-ed-f{flex:none;margin-top:8px;font:12px/1.4 var(--font-ui);color:var(--ink-3)}
+.gio-ed-fig{flex:0 0 30%;margin:12px 0 0;overflow:hidden;background:var(--rule)}
+.gio-ed-fig img{width:100%;height:100%;object-fit:cover;display:block}
+.gio-ed-txt{flex:none;margin-top:14px}
+.gio-page .gio-ed-txt p{margin:0 0 10px;font:400 15px/1.55 var(--font-serif);color:var(--ink);hyphens:auto}
+.is-bassa .gio-page .gio-ed-txt p{font-size:14px}
+.gio-page .gio-ed-piede{flex:none;margin-top:auto;padding-top:9px;border-top:1px solid var(--ink);font:italic 13px/1.4 var(--font-serif);color:var(--ink-2)}
+.gio-scroll .gio-ed-fig{flex:none;aspect-ratio:16/10}
+
 /* Quarta di copertina: stesso nero della prima */
 .gio-quarta,.gio-quarta .gio-w{color:#FBFAF7}
 .gio-quarta{background:#141210}
@@ -251,8 +264,63 @@
   }
   function img(u) { return u ? '<img src="' + u + '" alt="" referrerpolicy="no-referrer" onerror="OC_GIO._senzaFoto(this)">' : ''; }
 
-  /** Le facciate di OCS news. Specchio di _gioPdfHtml_ in Giornale_v1.js. */
-  function pagine(num) {
+  // gemelle di _gioParagrafi_ e _gioOcchielloEd_ (Giornale_v1.js)
+  function paragrafi(testo) {
+    return String(testo || '').split(/\n+/).map(function (p) {
+      return p.replace(/^\s*#+\s*/, '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().replace(/^tempo di lettura:?\s*\d+\s*(minut[oi]|min\.?)\s*/i, '').trim();
+    }).filter(Boolean);
+  }
+  function occhiello(ed) {
+    return 'L\u2019editoriale' + (ed.delCiclo === false && ed.data ? ' del ' + dataEstesa(ed.data) : '')
+      + (ed.firma ? (' di ' + ed.firma).replace(/^ di (la )?redazione/i, ' della redazione') : '');
+  }
+  /** Una facciata dell'editoriale: n = indice (0 la prima, con la foto), tot = quante sono. */
+  function facciataEd(ed, par, n, tot, dataIt) {
+    var f = web(ed.foto), quando = ed.data ? 'Pubblicato il ' + dataEstesa(ed.data) : '';
+    return '<div class="gio-page gio-ed"><div class="gio-page-in">'
+      + '<div class="gio-run">' + MARCHIO + '<span>' + h(dataIt) + '<span class="n">' + (n + 2) + '</span></span></div>'
+      + '<p class="gio-ed-k">' + h(occhiello(ed)) + (n ? ' (segue)' : '') + '</p>'
+      + '<h2' + (n ? ' class="segue"' : '') + '>' + h(ed.titolo) + '</h2>'
+      + (n ? '' : '<p class="gio-ed-f">' + h([ed.firma, quando].filter(Boolean).join(' · ')) + '</p>'
+          + (f ? '<figure class="gio-ed-fig">' + img(f) + '</figure>' : ''))
+      + '<div class="gio-ed-txt">' + par.map(function (p) { return '<p>' + h(p) + '</p>'; }).join('') + '</div>'
+      + '<p class="gio-ed-piede">' + (n >= tot - 1 ? h(ed.firma || 'La redazione') : 'Continua a pagina ' + (n + 3)) + '</p>'
+      + '</div></div>';
+  }
+  /** Lettore a pagine: distribuisce il testo misurando facciate vere, così non si taglia nulla. */
+  function spezza(ed, dataIt, larg, alt, corpo) {
+    var coda = paragrafi(ed.testo), parti = [], banco = document.createElement('div');
+    banco.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden';
+    corpo.appendChild(banco);
+    while (coda.length && parti.length < 20) {
+      banco.innerHTML = facciataEd(ed, [], parti.length, 99, dataIt);
+      var g = banco.firstChild; g.style.width = larg + 'px'; g.style.height = alt + 'px';
+      var dentro = g.firstChild, txt = g.querySelector('.gio-ed-txt'), messi = [];
+      var sborda = function () { return dentro.scrollHeight > dentro.clientHeight + 1; };
+      while (coda.length) {
+        var p = document.createElement('p'); p.textContent = coda[0]; txt.appendChild(p);
+        if (!sborda()) { messi.push(coda.shift()); continue; }
+        var parole = coda[0].split(' '), da = 0, a = parole.length - 1;   // quante parole stanno ancora
+        while (da < a) {
+          var m = Math.ceil((da + a) / 2);
+          p.textContent = parole.slice(0, m).join(' ');
+          if (sborda()) a = m - 1; else da = m;
+        }
+        for (var k = da; k > da * 0.7; k--) { if (/[.!?…»]$/.test(parole[k - 1] || '')) { da = k; break; } }   // meglio a fine frase
+        if (da > 5 || (da && !messi.length)) { messi.push(parole.slice(0, da).join(' ')); coda[0] = parole.slice(da).join(' '); }
+        else if (!messi.length) messi.push(coda.shift());   // facciata senza spazio: non si perde il testo
+        break;
+      }
+      parti.push(messi);
+    }
+    if (coda.length) parti[parti.length - 1] = parti[parti.length - 1].concat(coda);
+    banco.remove();
+    return parti;
+  }
+
+  /** Le facciate di OCS news. Specchio di _gioPdfHtml_ in Giornale_v1.js.
+   *  parti = testo dell'editoriale già diviso per facciata; senza, una sola (lettura a scorrimento). */
+  function pagine(num, parti) {
     var GEO = { IT: 'Italia', EU: 'Europa', MONDO: 'Mondo' }, ORD = ['IT', 'MONDO', 'EU'], P = [], usate = {};
     var dataIt = dataEstesa(num.dataKey || num.data);
     function chiave(v) { return (v && (v.id || v.url || v.titolo)) || ''; }
@@ -282,20 +350,26 @@
     }).filter(Boolean);
 
     // ---- copertina ----
-    var ed = num.editoriale && num.editoriale.titolo ? num.editoriale : null, edFoto = ed ? web(ed.foto) : '', foto = edFoto || web(ev && ev.img);
+    var ed = num.editoriale && num.editoriale.titolo ? num.editoriale : null;
+    if (ed && !parti) { var tutto = paragrafi(ed.testo); parti = tutto.length ? [tutto] : []; }
+    var nEd = ed ? parti.length : 0, edFoto = ed ? web(ed.foto) : '', foto = edFoto || web(ev && ev.img);
     var incipit = ed ? String(ed.incipit || '').replace(/^\s*tempo di lettura:?\s*\d+\s*(minut[oi]|min\.?)\s*/i, '') : '';
     P.push(pagina('gio-cover', '',
       '<div class="gio-cov-photo">' + img(foto)
       + '<div class="gio-cov-top">' + MARCHIO + '<span>Osservatorio Culturale Sinopia<br>' + h(dataIt) + '</span></div>'
-      + '<div><p class="gio-cov-k">' + (ed ? 'L\'editoriale' + (ed.firma ? (' di ' + h(ed.firma)).replace(/^ di (la )?redazione/i, ' della redazione') : '') : 'In evidenza') + '</p>'
+      + '<div><p class="gio-cov-k">' + (ed ? h(occhiello(ed)) : 'In evidenza') + '</p>'
       + '<h1>' + (ed ? h(ed.titolo) : (ev ? link(ev, ev.titolo) : 'Il numero della settimana')) + '</h1>'
       + (ed ? (incipit ? '<p class="gio-cov-s">' + h(taglia(incipit, 130)) + '</p>' : '')
               + (ev ? '<p class="gio-cov-f">' + (!edFoto && foto ? 'Nella foto: ' : 'In evidenza: ') + link(ev, taglia(ev.titolo, 90)) + (ev.fonte ? ' (' + h(ev.fonte) + ')' : '') + '</p>' : '')
             : (ev && ev.fonte ? '<p class="gio-cov-s">Fonte: ' + h(ev.fonte) + '</p>' : ''))
       + '</div></div><ul class="gio-axes">'
+      + (nEd ? '<li class="gio-ax"><p class="k"><i class="gio-dot" style="--c:var(--accent)"></i>L\'editoriale</p><p class="t">' + h(taglia(ed.titolo, 78)) + '</p><span class="n" aria-label="pagina 2">2</span></li>' : '')
       + assi.map(function (x, i) {
-          return '<li class="gio-ax"><p class="k"><i class="gio-dot" style="--c:' + tintaPunto(x.n) + '"></i>' + h(nomeAsse(x.n)) + '</p><p class="t">' + link(x.lead, taglia(x.lead.titolo, 78)) + '</p><span class="n" aria-label="pagina ' + (i + 2) + '">' + (i + 2) + '</span></li>';
+          return '<li class="gio-ax"><p class="k"><i class="gio-dot" style="--c:' + tintaPunto(x.n) + '"></i>' + h(nomeAsse(x.n)) + '</p><p class="t">' + link(x.lead, taglia(x.lead.titolo, 78)) + '</p><span class="n" aria-label="pagina ' + (i + 2 + nEd) + '">' + (i + 2 + nEd) + '</span></li>';
         }).join('') + '</ul>'));
+
+    // ---- le facciate dell'editoriale ----
+    for (var n = 0; n < nEd; n++) P.push(facciataEd(ed, parti[n], n, nEd, dataIt));
 
     // ---- una facciata per asse ----
     assi.forEach(function (x) {
@@ -354,6 +428,7 @@
   }
   /** Fa stare ogni facciata nell'altezza data: accorcia il testo, poi toglie le correlate in fondo. */
   function adatta(pagina) {
+    if (pagina.classList.contains('gio-ed')) return;   // l'editoriale non si accorcia mai
     var dentro = pagina.querySelector('.gio-page-in'), apre = pagina.querySelector('.gio-apre'), p = pagina.querySelector('.gio-txt p:first-child, .gio-cov-s');
     var ultimo = pagina.querySelector(apre ? '.gio-txt p' : '.gio-pod li'), tagli = [300, 220, 150];
     function sborda() { return dentro.scrollHeight > dentro.clientHeight + 1 || (apre && apre.scrollHeight > apre.clientHeight + 6); }
@@ -367,12 +442,15 @@
   }
   function impagina(num) {
     var corpo = el('gioModalBody'); if (!corpo) return;
-    var html = pagine(num).join(''), giro = st.giro;
+    var giro = st.giro;
     var alt = Math.max(660, Math.min(820, corpo.clientHeight - 40)), larg = Math.round(alt / 1.38);
-    if (corpo.clientWidth < larg * 2 + 48 || riduci()) { scorri(corpo, html); return; }
+    function intero() { scorri(corpo, pagine(num).join('')); }
+    if (corpo.clientWidth < larg * 2 + 48 || riduci()) { intero(); return; }
     caricaFlip(function () {
       if (!st.aperto || giro !== st.giro) return;   // chiuso nel frattempo
       corpo.classList.add('is-flip'); corpo.classList.toggle('is-bassa', alt < 740);
+      var ed = num.editoriale && num.editoriale.titolo ? num.editoriale : null;
+      var html = pagine(num, ed ? spezza(ed, dataEstesa(num.dataKey || num.data), larg, alt, corpo) : null).join('');
       corpo.innerHTML = '<div class="gio-stage" id="gioStage" style="width:' + (larg * 2) + 'px"><div id="gioBook">' + html + '</div></div>';
       [].forEach.call(corpo.querySelectorAll('.gio-page'), function (g) { g.style.width = larg + 'px'; g.style.height = alt + 'px'; adatta(g); });
       try {
@@ -381,8 +459,8 @@
         st.tot = st.flip.getPageCount();
         st.flip.on('flip', segna); segna();
         el('gioNav').hidden = false;
-      } catch (e) { st.flip = null; scorri(corpo, html); }
-    }, function () { if (st.aperto && giro === st.giro) scorri(corpo, html); });
+      } catch (e) { st.flip = null; intero(); }
+    }, function () { if (st.aperto && giro === st.giro) intero(); });
   }
   function segna() {
     if (!st.flip) return;
@@ -519,7 +597,7 @@
         f.remove(); if (p) p.classList.add('no-foto');
         return;
       }
-      i.remove();
+      if (f && f.className === 'gio-ed-fig') f.remove(); else i.remove();
     },
     chiudi: function () {
       document.removeEventListener('keydown', tasti, true);
