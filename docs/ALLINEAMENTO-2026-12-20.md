@@ -3,6 +3,8 @@
 ## Esito
 Il repository GitHub è l'unico archivio di riferimento. Il 20/12/2026 `master` è stato portato al codice **live v4.65.3** (`clasp pull` del 20/12/2026, branch `gas-sync-2026-12-20`, PR #8).
 
+**Stato al 25/12/2026:** `master` è a **v4.65.5** (editoriale della settimana, pagina Notizia trend, prova Haiku 5.5 spenta; PR #14). Non pubblicata: in produzione resta v4.65.3.
+
 **Stato al 23/12/2026:** `master` è a **v4.65.4**, cioè **avanti rispetto alla produzione (v4.65.3)** per il lavoro prompt-audit (lotti 1-6, PR #11, ramo `lavoro/2026-12-22`). Quelle modifiche **non sono state pubblicate**: nessun `clasp push`, nessun deploy. Il codice live di riferimento resta `gas-sync-2026-12-20`.
 
 ## Due linee di sviluppo erano divergenti
